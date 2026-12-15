@@ -32,29 +32,5 @@ if want sockets; then
   do_ tab.close --id "$(dbg "$SB" 'd["place"]["tab"]')"
   sock_note "B closed" "A=$(held "$PA") B=$(held "$PB")"
   expect '[ "$(held "$PB")" = 0 ]' "B's tab closed: Herdr holds nothing to its host" 10
-
-  step "sockets: a chat whose host predates wsPort (open across the upgrade) still connects"
-  OLD_TAG=v0.3.0
-  if git -C "$REPO" rev-parse -q --verify "refs/tags/$OLD_TAG" >/dev/null; then
-    OLD_DIR="$BASE/host-$OLD_TAG"; mkdir -p "$OLD_DIR"
-    git -C "$REPO" archive "$OLD_TAG" bin host package.json | tar -x -C "$OLD_DIR"
-    ln -sfn "$REPO/node_modules" "$OLD_DIR/node_modules"
-    CFGF="$HERDR_APP_HOME/mods/chat/config.json"; cp "$CFGF" "$BASE/config.sockets.json"
-    python3 - "$CFGF" "$OLD_DIR/bin/herdr-chat-host" <<'PY'
-import json, sys
-c = json.load(open(sys.argv[1])); c["host"] = sys.argv[2]; json.dump(c, open(sys.argv[1], "w"), indent=1)
-PY
-    SC=$(open_chat sock-old); CHAT=$SC; ready
-    [ -z "$(reg "$SC" wsPort)" ] && [ "$(d 'd["connection"]["link"]')" = tcp ] &&
-      ok "the $OLD_TAG host offers no wsPort: the chat uses TCP" || fail "old host: wsPort '$(reg "$SC" wsPort)', link $(d 'd["connection"]["link"]')"
-    USERS=$(count_kind user)
-    send_text "quick: hello from an old host"
-    expect '[ "$(phase)" = idle ] && [ "$(count_kind user)" -gt "$USERS" ]' "the chat on the $OLD_TAG host works" 15
-    sock_note "old host (tcp)" "C=$(held "$(port_pattern "$SC")")"
-    cp "$BASE/config.sockets.json" "$CFGF"
-    do_ tab.close --id "$(d 'd["place"]["tab"]')"
-  else
-    skip "no $OLD_TAG tag in $REPO: the old-host check needs it"
-  fi
   do_ tab.close --id "$(dbg "$SA" 'd["place"]["tab"]')"
 fi

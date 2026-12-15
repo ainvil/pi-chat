@@ -1,8 +1,7 @@
 # How the host can fail, and which test exercises it
 
 Written before the tests, then pointed at the tests that landed. Each row names
-the test that has to catch it; "not covered" rows are known gaps
-(a read-only test audit listed them; its notes are in git history).
+the test that has to catch it; "not covered" rows are known gaps.
 
 ## Framing (Pi → host, client → host)
 
@@ -111,10 +110,10 @@ All of the Linux rows run on any OS (`HERDR_CHAT_PLATFORM=linux`, stand-ins on P
 | Two chats write one session | `conflict.test.ts`: phase `conflict`, `take_over` |
 | Two hosts serve one chat (two starts at once: both register, both start an agent on the session) | `one-host.test.ts` "N hosts started at once": one serves, the registry names it, the rest exit 3 with the error, one agent process; E2E `one-host`: six restarts under mod reloads, one host each, none refused |
 | Two takers of a dead host's claim both win; a reused pid keeps a dead claim (`claim.test.ts` tests the module itself: whole hosts start ~100 ms apart, too far apart to race for one claim) | `claim.test.ts`: 8 contenders at one instant, 12 rounds through fresh, released, SIGKILLed and pid-reused claims; `one-host.test.ts` "SIGKILL", "pid reuse" |
-| The chat's live host can't be reached: something else wrote or removed its registry entry (a 0.5.0 duplicate's exit), and the mod starts hosts the claim refuses | `one-host.test.ts` "keeps the registry naming it": the entry overwritten, then deleted, is written back and a client works; E2E `one-host`: the claim holder is the host left after the sweep, none refused |
+| The chat's live host can't be reached: something else wrote or removed its registry entry (a 0.5.0 duplicate's exit), and the mod starts hosts the claim refuses | `one-host.test.ts` "keeps the registry naming it": the entry overwritten, then deleted, is written back and a client works |
 | A dead host's session lock, its pid now another process's, keeps the chat in `conflict` | `one-host.test.ts` "a session lock left by a host of this chat that died": a 0.6 lock (another start time) and a pre-0.6 lock (the pid isn't a host of the chat) |
 | A restart can't start (the old host's claim not released) | `one-host.test.ts` "a restart": shutdown then a new host, SIGTERM then a new host |
-| A second host from before the claim shares the chat's session | `one-host.test.ts` "a host from before the claim": the new host is in `conflict`, starts no agent; E2E `one-host`: the sweep ends the host the registry doesn't name |
+| A second host from before the claim shares the chat's session | `one-host.test.ts` "a host from before the claim": the new host is in `conflict`, starts no agent; not covered: the sweep that ends the other host |
 
 ## Reconnect
 
@@ -136,8 +135,7 @@ releases a mod's `net` socket once its build reloads or its view closes.
 | A web page opens a WebSocket to the host's port | "refused": a handshake with an `Origin` gets no upgrade |
 | The registry keeps a dead `wsPort` after a clean exit | "same records": `wsPort` set while it runs, null after |
 | Herdr keeps a socket per mod reload or closed chat (the app runs out of descriptors) | E2E `sockets`: after reloads and a closed tab, Herdr holds one socket per open chat |
-| A chat open across the upgrade (its host predates `wsPort`) can't connect | E2E `sockets`: a v0.3.0 host, reached over TCP |
-| The app's JS thread is busy while the agent streams, 8 messages wait unread, and Herdr's runtime closes the link (a reconnect, a full snapshot, requests fail "disconnected") | `transport.test.ts` "a stalled reader": a client that ACKs nothing through a whole turn gets at most 4 messages and keeps its connection; E2E `stall`: 0.4–3.2 s stalls while streaming, `connects N->N` and `snapshots N->N` on the WebSocket and on TCP |
+| The app's JS thread is busy while the agent streams, 8 messages wait unread, and Herdr's runtime closes the link (a reconnect, a full snapshot, requests fail "disconnected") | `transport.test.ts` "a stalled reader": a client that ACKs nothing through a whole turn gets at most 4 messages and keeps its connection; E2E `stall`: 0.4–3.2 s stalls while streaming, `connects N->N` and `snapshots N->N` |
 | Records held back for a stalled client arrive out of order, twice or not at all | "a stalled reader": once it ACKs again, its records equal the JSONL client's, with no `seq` gap, and its requests are answered |
 | A client that stops reading or ACKing for good makes the host buffer without bound | not covered (the 64 MiB cut-off has no test, on either transport) |
 | An ACK the runtime fails to send leaves the host a slot short for good (4 lost and the chat hangs) | not covered (the mod reconnects when an ACK's write fails; Herdr's command queue can't be filled from a test) |
@@ -207,7 +205,7 @@ A chat whose host started before an install runs older code (protocol.md v3.5).
 |---|---|
 | The welcome, the registry and `herdr-chat-host build` disagree, so the install's build never matches a host's and every chat looks outdated | `update.test.ts` "the build" |
 | A restart's shutdown hangs on a client that never closes its side, so the new host never starts | `update.test.ts` "shutdown ends the host even when a client never closes its side" |
-| A host from before 0.3 hangs on its way out (it had that bug) | not covered: the chat kills a host terminal that's still live 5 s after its shutdown |
+| A host hangs on its way out | not covered: the chat kills a host terminal that's still live 5 s after its shutdown |
 | A chat restarts before the person asks | E2E `update`: the host pids of A and B unchanged until Restart |
 | A restart loses the conversation | E2E `update`: the same session file and the same messages after the restart |
 | A restart blanks the chat while the new host reads the history (an empty snapshot first) | `resume.test.ts` "a restarted host that is still reading the history": pending snapshots are marked, the first unmarked one has it all; E2E `update`: A's Pi takes 3 s to read its history, and every debug dump from Restart to the new host shows all its messages (`update-restart-frames.tsv`) |

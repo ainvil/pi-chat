@@ -51,7 +51,7 @@ between them.
 `box run` starts a fresh app for each run. To look into a bug by hand, keep one running:
 
 ```sh
-tests/box/box app up pr-33                 # a private app with the mods, a fake project, fake agents
+tests/box/box app up pr-33                 # a private app with the mods, a fake project, the fake pi
 tests/box/box chat pr-33 tools             # a chat tab on a fake-pi scenario
 tests/box/box click pr-33 480 700          # real X input, in the window's pixels
 tests/box/box type pr-33 "look around"; tests/box/box key pr-33 Return
@@ -120,9 +120,7 @@ The box runs code nobody has reviewed. Each of these is checked by `tests/box/ve
 ## Dependencies
 
 The box has no network, so `node_modules` comes from the worktree. For code you didn't write,
-install them on the host without running their scripts: `npm ci --ignore-scripts`. The box
-gets the worktree's git history and tags as a bundle, by `docker cp` (flows that run an old
-release's host use them).
+install them on the host without running their scripts: `npm ci --ignore-scripts`.
 
 ## On macOS, without the box
 

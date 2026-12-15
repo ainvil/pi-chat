@@ -4,7 +4,7 @@
 # their help live here only (`app.sh help`).
 #
 # The live app is tests/e2e/dev.sh, kept running: a private Herdr app with the
-# mods, herdr-core on its own session, a fake project space and the fake agents.
+# mods, herdr-core on its own session, a fake project space and the fake pi.
 # dev-ctl.sh drives it; its environment is $DEV/env. It runs from its own copy of
 # the snapshot (~/live/src, made at `up`), so a sync doesn't pull its files away,
 # and it holds the box's display (exclusive.sh): no run starts while it's up.

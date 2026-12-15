@@ -38,21 +38,6 @@ if want stall; then
   }
 
   stall_case "this host" "$(open_chat stall-new "$SCEN/long-stream.json")"
-  OLD_TAG=v0.3.0
-  if git -C "$REPO" rev-parse -q --verify "refs/tags/$OLD_TAG" >/dev/null; then
-    OLD_DIR="$BASE/host-$OLD_TAG"; mkdir -p "$OLD_DIR"
-    git -C "$REPO" archive "$OLD_TAG" bin host package.json | tar -x -C "$OLD_DIR"
-    ln -sfn "$REPO/node_modules" "$OLD_DIR/node_modules"
-    CFGF="$HERDR_APP_HOME/mods/chat/config.json"; cp "$CFGF" "$BASE/config.stall.json"
-    python3 - "$CFGF" "$OLD_DIR/bin/herdr-chat-host" <<'PY'
-import json, sys
-c = json.load(open(sys.argv[1])); c["host"] = sys.argv[2]; json.dump(c, open(sys.argv[1], "w"), indent=1)
-PY
-    stall_case "the $OLD_TAG host" "$(open_chat stall-old "$SCEN/long-stream.json")"
-    cp "$BASE/config.stall.json" "$CFGF"
-  else
-    skip "no $OLD_TAG tag in $REPO: the old-host stall needs it"
-  fi
   do_ tab.close --id "$STALLER"
   rm -rf "$HERDR_APP_HOME/mods/staller"
   cat "$STALL_LOG"

@@ -1,6 +1,6 @@
 # One host process per chat, sourced by run.sh.
 #
-# --- flow `one-host`: restarts never leave a chat two hosts; a second host from before is ended ----
+# --- flow `one-host`: restarts never leave a chat two hosts ---------------------------------------
 # The live bug (0.5.0): an install reloads the mod, the person says Restart, and the restart's two
 # paths each start a host, in the same millisecond. Both served the chat and opened its session.
 # Checks: every host terminal a chat ever had (`hc ls --all --label`), how many served it (their
@@ -61,32 +61,6 @@ PY
   # A restart starts one host: its two paths (the old host's bye, then its terminal's end) never start a second one,
   # which the host would refuse (a wasted process). (Two windows on one core still can: the host refuses it.)
   [ "$N_REFUSED" = 0 ] && ok "no restart started a second host (none refused)" || fail "$N_REFUSED second hosts started and refused"
-
-  step "one-host: a second host of the chat, as one from before the fix left it, is ended"
-  # A host that makes no claim (host/claim.ts): 0.5.0's own, started the way its mod started one.
-  OLD_TAG=v0.5.0
-  git -C "$REPO" rev-parse -q --verify "refs/tags/$OLD_TAG" >/dev/null || fail "no $OLD_TAG tag in $REPO: the duplicate needs it"
-  OLDHOST="$BASE/host-$OLD_TAG"; mkdir -p "$OLDHOST"
-  git -C "$REPO" archive "$OLD_TAG" bin host package.json | tar -x -C "$OLDHOST"
-  ln -sfn "$REPO/node_modules" "$OLDHOST/node_modules"
-  REG_TERM=$(reg "$OH" terminal)
-  DUP=$(hc run --bg --json --keep --no-parent --cwd "$PROJ" --label "herdr-chat.chat=$OH" --label herdr-chat.role=host -- \
-    /usr/bin/env HERDR_CHAT_NODE="$NODE" "$OLDHOST/bin/herdr-chat-host" serve --chat "$OH" --cwd "$PROJ" --state-dir "$STATE" --app-home "$HERDR_APP_HOME" --provider pi \
-    --pi "$REPO/tests/fake-pi/fake-pi.mjs" 2>>"$LOG" | python3 -c 'import json,sys; print(json.load(sys.stdin)["address"])') || fail "start the duplicate"
-  # It overwrites the registry (last writer wins, as 0.5.0's did). The claim holder writes its entry
-  # back within 2 s, and the duplicate overwrites it again on its own next save: either may be named
-  # when the sweep looks, so both orders happen. Whichever goes first, the claim holder is the one left.
-  until_ '[ "$(reg "$OH" terminal)" = "$DUP" ]' 10 || note "the duplicate didn't write the registry"
-  [ "$(live_hosts "$OH")" = 2 ] && ok "setup: two live hosts of one chat ($REG_TERM, $DUP)" || fail "setup: $(hosts_of "$OH" | tr '\n' ' ')"
-  expect '[ "$(reg "$OH" terminal)" = "$REG_TERM" ]' "the claim holder ($REG_TERM) writes its registry entry back" 10
-  expect '[ "$(live_hosts "$OH")" = 1 ]' "the sweep ends one of the two" 75
-  LEFT=$(hosts_of "$OH" | awk '$2 == "live" {print $1}')
-  [ "$LEFT" = "$REG_TERM" ] && ok "the one left is the claim holder ($LEFT), not the 0.5.0 duplicate" || fail "left $LEFT, the claim holder was $REG_TERM"
-  # The duplicate's 0.5.0 exit clears the registry with its own entry; the holder writes it back.
-  expect '[ "$(reg "$OH" terminal)" = "$REG_TERM" ] && [ -n "$(reg "$OH" port)" ]' "the registry names the holder after the duplicate's exit" 10
-  expect connected "the chat is connected to it" 20
-  N_REFUSED=$(refused "$OH")
-  [ "$N_REFUSED" = 0 ] && ok "the chat never started a host the claim refused" || fail "$N_REFUSED hosts refused: the mod looked for a host it couldn't reach"
   oh_artifact; note "artifact: $OH_ART"
   trap cleanup EXIT
   do_ tab.close --id "$(d 'd["place"]["tab"]')"

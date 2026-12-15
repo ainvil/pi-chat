@@ -106,16 +106,11 @@ bexec() { local item=$1; shift; docker exec -i -w /home/box "$(cname "$item")" b
 # The live app's verbs (image/app.sh owns them and their help).
 appv() { local item=$1; shift; check_item "$item"; need_box "$item"; bexec "$item" /opt/box/app.sh "$@"; }
 
-# The worktree into the box: its history and tags as a git bundle (docker cp: the box has no .git
-# of the worktree and no network), then the file list sync.sh copies from /work: what git tracks
+# The worktree into the box: the file list sync.sh copies from /work: what git tracks
 # or would track (not ignored), and node_modules. The same files `git status` reports, so the
 # run's stamp (.worktree-rev, "(dirty)") says what the box has.
 send_worktree() { # send_worktree <item> <worktree> <rev>; sync.sh under the box's lock
-  local item=$1 wt=$2 rev=$3 b
-  b=$(mktemp -d)
-  git -C "$wt" bundle create "$b/worktree.bundle" HEAD --tags >/dev/null 2>&1 || : >"$b/worktree.bundle"
-  docker cp -q "$b/worktree.bundle" "$(cname "$item"):/tmp/worktree.bundle"
-  rm -rf "$b"
+  local item=$1 wt=$2 rev=$3
   files_of "$wt" | bexec "$item" /opt/box/exclusive.sh src sync /opt/box/sync.sh "$rev"
 }
 files_of() { # NUL-separated paths relative to the worktree
@@ -242,9 +237,6 @@ cmd_run() {
     cp "$file" "$dir/script.sh"; chmod 0755 "$dir/script.sh"
     docker cp -q "$dir/script.sh" "$(cname "$item"):/tmp/run-script.sh"; script=/tmp/run-script.sh
   fi
-  local b; b=$(mktemp -d)
-  git -C "$wt" bundle create "$b/worktree.bundle" HEAD --tags >/dev/null 2>&1 || : >"$b/worktree.bundle"
-  docker cp -q "$b/worktree.bundle" "$(cname "$item"):/tmp/worktree.bundle"; rm -rf "$b"
   stop_on_interrupt "$item" display
   files_of "$wt" | bexec "$item" /opt/box/exclusive.sh display "run $run" /opt/box/exclusive.sh src "run $run" \
     /opt/box/runbox.sh "$rev" /home/box/out "$script" ${args[@]+"${args[@]}"} || rc=$?
