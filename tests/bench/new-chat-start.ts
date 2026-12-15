@@ -2,8 +2,7 @@
 //   node tests/bench/new-chat-start.ts [runs=15]
 // Prints, per provider, the median [min-max] of the time from spawning the host to (a) it being registered (the
 // chat mod can connect from then on) and (b) the chat being ready (a client connected, phase "idle"). The fake agents start instantly, so this is the host's own
-// cost; a real agent's startup (MCP servers, login) comes on top. Run it on two checkouts to compare;
-// HERDR_CHAT_TEST_HOST=<release>/host/main.js runs a built host (see tests/host/harness.ts).
+// cost; a real agent's startup (MCP servers, login) comes on top. Run it on two checkouts to compare.
 import { Host, startHost, idle } from "../host/harness.ts";
 import { startClaude } from "../fake-claude/host.ts";
 import { codexHost } from "../fake-codex/host.ts";

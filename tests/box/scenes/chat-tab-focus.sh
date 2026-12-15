@@ -10,8 +10,6 @@ until_() { for _ in $(seq 100); do eval "$1" && return 0; sleep 0.1; done; retur
 . /home/box/live/env
 case ${1:?setup, play, check or crop} in
   setup)
-    node "$REPO/install/layout.ts" install "$HERDR_APP_HOME" --app "$APP" >/dev/null
-    until_ '[ "$(app status | python3 -c "import json,sys; print(json.load(sys.stdin)[\"layout\"])")" = main-copy ]'
     app chat tools chatA >/dev/null
     until_ '[ "$(app dbg "d[\"connection\"][\"status\"]")" = connected ] && [ "$(app dbg "d[\"phase\"]")" = idle ] && [ "$(app dbg "d[\"hostHidden\"]")" = true ]'
     # The box's display has no window manager: give the Herdr window the X input focus,

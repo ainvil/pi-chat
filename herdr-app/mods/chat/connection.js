@@ -67,7 +67,7 @@ export function runsHost(t) {
 // labelled with the chat (a core restart reuses addresses). A chat has one host
 // (host/claim.ts), and only that host writes the registry, so a terminal that
 // only carries the chat's label (a second host from before that, one that is
-// starting or refusing) is not it. new-chat/update.js pairs them the same way.
+// starting or refusing) is not it.
 export function registeredHost(entry) {
   const a = entry?.terminal;
   return (a && terminals().find((t) => t.address === a && t.state === "live" && runsHost(t) && t.labels?.["herdr-chat.chat"] === entry.chat)) || null;

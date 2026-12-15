@@ -16,7 +16,7 @@
 // switch): Herdr's right-click menu (mod chat-menu) offers Continue as chat
 // for a Pi sub-agent with that label, which resumes the session in a chat.
 //
-// Installed by herdr-chat's install.sh into ~/.pi/agent/extensions/.
+// It belongs in ~/.pi/agent/extensions/.
 
 import { execFile } from "node:child_process";
 import { readFileSync, renameSync, writeFileSync, mkdirSync } from "node:fs";

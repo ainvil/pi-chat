@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, realpathSync } from "node:fs";
-import { join, dirname, resolve } from "node:path";
+import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { ChatClient } from "../../host/client.ts";
@@ -14,12 +14,9 @@ export const FAKE_PI = join(ROOT, "tests", "fake-pi", "fake-pi.mjs");
 export const SCENARIOS = join(ROOT, "tests", "fake-pi", "scenarios");
 export const FIXTURES = join(ROOT, "tests", "fixtures");
 export const ARTIFACTS = join(ROOT, "tests", "artifacts", "host");
-/**
- * The host under test: host/main.ts on this Node, or a built one (npm run test:built:
- * HERDR_CHAT_TEST_HOST=<release>/host/main.js, HERDR_CHAT_TEST_NODE=<an older node>).
- */
-export const HOST_ENTRY = process.env.HERDR_CHAT_TEST_HOST ? resolve(process.env.HERDR_CHAT_TEST_HOST) : join(ROOT, "host", "main.ts");
-export const HOST_NODE = process.env.HERDR_CHAT_TEST_NODE || process.execPath;
+/** The host under test: host/main.ts on this Node. */
+export const HOST_ENTRY = join(ROOT, "host", "main.ts");
+export const HOST_NODE = process.execPath;
 /** Herdr's hook variables, as a host started from a Herdr pane has them (Host.start drops the runner's own). */
 export const HERDR_HOOK_ENV = { HERDR_PANE_ID: "p-test", HERDR_SOCKET_PATH: "/tmp/herdr-test.sock", HERDR_ENV: "1" };
 

@@ -1,9 +1,7 @@
 // herdr-chat-host for Windows, where there's no sh for bin/herdr-chat-host: run with node,
 // `node herdr-chat-host.mjs [NAME=value]... <host args>`. The leading NAME=value arguments go
-// into the environment, as /usr/bin/env does on macOS and Linux; then host/main.js (a release)
-// or host/main.ts (a clone) runs with the rest.
-import { existsSync, readFileSync, rmSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+// into the environment, as /usr/bin/env does on macOS and Linux; then host/main.ts runs with the rest.
+import { readFileSync, rmSync } from "node:fs";
 
 const args = process.argv.slice(2);
 while (args.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(args[0])) {
@@ -20,8 +18,7 @@ if (process.env.HERDR_CHAT_ENTRY_RUN === "1") {
 if (args[0] === "core-rpc") await coreRpc(args.slice(1));
 else {
   process.argv.splice(2, process.argv.length - 2, ...args);
-  const js = new URL("../host/main.js", import.meta.url);
-  await import(existsSync(fileURLToPath(js)) ? js.href : new URL("../host/main.ts", import.meta.url).href);
+  await import(new URL("../host/main.ts", import.meta.url).href);
 }
 
 /**

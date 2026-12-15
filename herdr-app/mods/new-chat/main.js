@@ -9,20 +9,15 @@
 // choice, kept in <appHome>/data/herdr-chat/launcher.json), Esc closes. The dialog
 // fits its rows. Its commands: `new-chat.pick:<id>` (a row on screen), `new-chat.enter`.
 //
-// As the layout's empty floating block (props {role: "commands"},
-// install/layout.ts): always on screen at no size, so it takes the commands a
-// key or another mod runs while no launcher is open:
+// As the layout's empty floating block (props {role: "commands"}): always on
+// screen at no size, so it takes the commands a key or another mod runs while no
+// launcher is open:
 // - `new-chat.open`: the launcher (as mod.open:new-chat; again: closes it);
 // - `new-chat.pi`, `new-chat.claude`, `new-chat.codex`, `new-chat.agy`, `new-chat.omp`, `new-chat.devin`: that agent's chat, in a new tab
 //   (not in another machine's space or terminal: it says so); `new-chat.terminal`: a shell tab;
 // - `new-chat.continue:<terminal>`: chat-menu's Continue as chat (an agent's
 //   TUI handed over to a chat on its session, see continueAsChat);
-//   `new-chat.continue`: the same on the focused terminal (the "continue" key);
-// - `new-chat.update-check`: the update questions now, the release lookup too (update.js;
-//   they also run a few seconds after this block starts, an install reloads it, and
-//   once an hour, with the lookup at most once a day).
-//   The question (a window that leaves the app usable, one at a time) takes
-//   `new-chat.update:<button>` (restart, later, update, notes, output); `new-chat.focus` gives it the keys.
+//   `new-chat.continue`: the same on the focused terminal (the "continue" key).
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -30,7 +25,6 @@ import { appHome, closeOverlay, exec, focused, hc, knownAgents, nextCommand, not
 import * as fs from "fs/promises";
 import { randomBytes, randomUUID } from "crypto";
 import os from "os";
-import { UpdateQuestion, checkHosts, checkRelease, checkRunning } from "./update.js";
 
 // `n` random hex digits (chat's util.js has the same: mods can't import each other). Buffer.toString("hex") comes back empty in the app's runtime on Windows (Herdr 0.1.18):
 // randomUUID there, else Math.random (ids, not secrets).
@@ -308,21 +302,6 @@ async function stillRuns(address, cfg, group, cx) {
 // The floating block: commands only, nothing drawn.
 class Commands {
   constructor(cx) {
-    // After an install (which reloads this mod) or at start: an update that ran, chats on older
-    // code (asked first), else a newer release.
-    const updates = async (now = false) => {
-      try {
-        await checkRunning();
-        if (!(await checkHosts())) await checkRelease({ now });
-      } catch (e) {
-        toast({ title: "herdr-chat update", body: String(e?.message ?? e), level: "error" });
-      }
-    };
-    cx.timer.after(3000, () => void updates());
-    cx.timer.every(3600 * 1000, () => void updates());
-    // An update the question started: its end (checkRunning does nothing while none runs). On
-    // success question 2, once the question (it polls every second) has closed.
-    cx.timer.every(3000, () => void checkRunning().then((ok) => ok && cx.timer.after(1500, () => void checkHosts())).catch(() => {}));
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
@@ -331,7 +310,6 @@ class Commands {
           if (c === "open") run("mod.open", { name: "new-chat" });
           else if (choice) await openChoice(choice);
           else if (c === "continue" || c.startsWith("continue:")) await continueAsChat(c.slice(9), cx);
-          else if (c === "update-check") await updates(true);
         } catch (e) {
           toast({ title: c.startsWith("continue") ? "Continue as chat" : failTitle(choice), body: String(e?.message ?? e), level: "error" });
         }
@@ -343,21 +321,6 @@ class Commands {
 export default class NewChat extends View {
   init(_props, cx) {
     if (props()?.role === "commands") { this.commands = new Commands(cx); return; }
-    if (props()?.role === "update") {
-      this.handle = cx.focus_handle();
-      this.update = new UpdateQuestion(props(), cx);
-      // No focus of its own (update.js): a click on it, or `new-chat.focus`, gives it the keys.
-      // Its buttons by command (`new-chat.update:restart|later|update|notes|output`), as a click.
-      cx.spawn(async (cx) => {
-        for (;;) {
-          const c = await nextCommand();
-          if (c === "focus") this.handle.focus();
-          else if (c.startsWith("update:")) this.update.answer(c.slice(7), cx);
-          cx.notify();
-        }
-      });
-      return;
-    }
     this.picked = null; // the row the person moved to with ↑↓ (an id), else null
     this.last = null; // the last choice (launcher.json)
     this.done = false;
@@ -442,7 +405,6 @@ export default class NewChat extends View {
 
   render() {
     if (this.commands) return div();
-    if (this.update) return this.update.render(this.handle);
     const t = theme();
     const mark = (c) => {
       const path = c.isTerminal ? `mods/chat/icons/${c.icon}.svg` : `mods/chat/icons/providers/${c.icon}.svg`;

@@ -14,5 +14,5 @@
     "allowJs": true,
     "types": ["node"]
   },
-  "include": ["host/**/*.ts", "install/**/*.ts", "tests/host/**/*.ts", "tests/fixtures/**/*.ts"]
+  "include": ["host/**/*.ts", "tests/host/**/*.ts", "tests/fixtures/**/*.ts"]
 }

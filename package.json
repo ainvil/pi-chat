@@ -1,60 +1,21 @@
 {
-  "name": "herdr-chat",
-  "version": "0.7.0",
+  "name": "pi-chat",
+  "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Native GUI chat for Pi, Claude Code and Codex in the Herdr desktop app",
+  "description": "Chats with pi in the Herdr desktop app, with pi running on a remote machine",
   "license": "MIT",
-  "author": "Adam Chmara",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/ChmaraX/herdr-chat.git"
-  },
-  "homepage": "https://github.com/ChmaraX/herdr-chat#readme",
-  "bugs": {
-    "url": "https://github.com/ChmaraX/herdr-chat/issues"
-  },
   "engines": {
     "node": ">=24"
   },
-  "herdr": {
-    "tested": {
-      "app": "0.1.14",
-      "core": "0.1.19"
-    },
-    "minimum": {
-      "app": "0.1.12",
-      "why": "it needs mods that take the keyboard, for the composer, and agents that run in herdr-core: both new in 0.1.12"
-    }
-  },
-  "bin": {
-    "herdr-chat-host": "bin/herdr-chat-host",
-    "herdr-chat-subagent": "bin/herdr-chat-subagent"
-  },
-  "files": [
-    "bin/",
-    "host/",
-    "install/",
-    "install.sh",
-    "herdr-app/mods/",
-    "extension/",
-    "LICENSE",
-    "README.md",
-    "CHANGELOG.md"
-  ],
   "scripts": {
     "test": "node --test --test-concurrency=4 'tests/host/*.test.ts'",
-    "test:built": "HERDR_CHAT_TEST_HOST=\"dist/herdr-chat-$npm_package_version/host/main.js\" npm test",
-    "test:install": "tests/release/install-e2e.sh",
     "typecheck": "tsc --noEmit -p .",
-    "build": "node scripts/build.mjs",
-    "release": "npm run typecheck && npm test && npm run build && npm run test:built",
     "e2e": "tests/e2e/run.sh"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",
     "@types/ws": "^8.18.2",
-    "esbuild": "^0.28.2",
     "typescript": "^5.9.3"
   },
   "dependencies": {

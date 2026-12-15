@@ -1,7 +1,6 @@
 // Streaming benchmark: one long markdown answer through the real host on fake-claude.
 //   node tests/bench/streaming.ts [runs=3] [paragraphs=60]
 //   BENCH_DELTAS=1 asks the host for streaming deltas (the mod always does).
-//   HERDR_CHAT_TEST_HOST=dist/herdr-chat-X/host/main.js node tests/bench/streaming.ts   (the built host)
 // Prints, per run and as medians: patches received, bytes of patch JSON, wire bytes / answer bytes,
 // the host's CPU time (from /proc, Linux) and peak RSS while the answer streams.
 import { readFileSync } from "node:fs";
@@ -62,7 +61,7 @@ for (let i = 0; i < RUNS; i++) {
   }
 }
 
-console.log(`node ${process.version}, host ${process.env.HERDR_CHAT_TEST_HOST ?? "host/main.ts"}, answer ${text.length} chars, ${RUNS} runs`);
+console.log(`node ${process.version}, answer ${text.length} chars, ${RUNS} runs`);
 for (const r of rows) console.log(JSON.stringify(r, (_k, v) => (typeof v === "number" ? Math.round(v * 10) / 10 : v)));
 const med = (k: string) => Math.round(median(rows.map((r) => r[k]!)) * 10) / 10;
 console.log(`median: patches ${med("patches")}, patch bytes ${med("bytes")} (x${med("ratio")} of the answer), host cpu ${med("cpuMs")} ms, peak rss ${med("peakRssMb")} MB`);

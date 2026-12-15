@@ -72,8 +72,7 @@ export async function loadShortcuts() {
   const mine = await readJson(overridesPath());
   const out = {};
   for (const a of Object.keys(SHORTCUTS)) out[a] = chords(a in mine ? mine[a] : a in defaults ? defaults[a] : FALLBACK[a]);
-  // "global": the keys that open a chat, which install.sh puts in Herdr's keys.json (install/keys.ts).
-  for (const a of Object.keys(mine)) if (a !== "global" && !(a in SHORTCUTS)) errors.push(`keys.json: unknown action "${a}"`);
+  for (const a of Object.keys(mine)) if (!(a in SHORTCUTS)) errors.push(`keys.json: unknown action "${a}"`);
   // A chord you give one action leaves the action that had it by default
   // ({"cycleEffort": "shift-tab"} takes Shift+Tab from cycleMode), so two never fight for it.
   const yours = new Map(); // chord → your action

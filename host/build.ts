@@ -1,9 +1,8 @@
 // Which herdr-chat a host runs: package.json's version, and `build`, a hash of
-// the host's own code (host/, the TypeScript in a clone, the built JS in a
-// release). The install writes the same into mods/chat/config.json
-// (`herdr-chat-host build`), so the chat can tell a host started before the
-// install from one started after it. Only the host's code counts: the mods
-// reload by themselves.
+// the host's own code (host/). An install writes the same into
+// mods/chat/config.json (`herdr-chat-host build`), so the chat can tell a host
+// started before the install from one started after it. Only the host's code
+// counts: the mods reload by themselves.
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -28,7 +27,7 @@ let cached: Build | null = null;
 /** Read once, at start: what this process loaded. */
 export function hostBuild(): Build {
   if (cached) return cached;
-  let version = "0.0.0"; // no package.json beside host/ (never in a clone or a release)
+  let version = "0.0.0"; // no package.json beside host/ (never in a clone)
   try {
     const pkg: unknown = JSON.parse(readFileSync(join(HOST_DIR, "..", "package.json"), "utf8"));
     if (pkg && typeof pkg === "object" && "version" in pkg && typeof pkg.version === "string") version = pkg.version;

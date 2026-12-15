@@ -1,6 +1,5 @@
 // Herdr's chord syntax ("cmd-shift-m", "ctrl-j a"): one reading of it for the
-// chat (shortcuts.js, platform.js) and the installer (install/keys.ts imports
-// this file). No imports: it runs in the app and in Node alike.
+// chat (shortcuts.js, platform.js). No imports: it runs in the app and in Node alike.
 //
 // `cmd` is GPUI's platform key: ⌘ on macOS, Super on Linux (not Ctrl).
 // `super`/`win` are other spellings of it; `secondary` is ⌘ on macOS, Ctrl elsewhere.

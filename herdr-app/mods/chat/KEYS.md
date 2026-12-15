@@ -86,19 +86,12 @@ rows have no ×, ⇄ or click. Antigravity takes no steers: Enter while it
 works queues a follow-up too. Follow-ups always do: the chat holds them, not
 the agent.
 
-The keys that open a chat (the launcher, ⌘I by default, and one per agent)
-aren't chat keys: they are Herdr's global keys. Set them in the `"global"`
-part of the same file, then run `./install.sh` again (it puts them in Herdr's
-`keys.json`):
+The key that opens a chat isn't a chat key: it is one of Herdr's global keys.
+Set it in Herdr's own `keys.json`:
 
 ```json
-{ "global": { "open": "cmd-i", "pi": "cmd-j p", "claude": null, "codex": null } }
+{ "global": { "cmd-i": "mod.open:new-chat" } }
 ```
-
-`open` is the launcher (`mod.open:new-chat`), `pi`/`claude`/`codex` open that
-agent's chat at once (`new-chat.pi`…). Left out: the default (⌘I for `open`,
-⌘J A when ⌘I is taken; on Linux and Windows Ctrl+Alt+Shift+P; the others unbound). A chord you choose replaces what
-had it, and uninstall puts that back. In the launcher, P, C and X pick.
 
 macOS turns ⌘. into Esc before an app sees it, so `stop` uses ⌃C.
 
@@ -122,7 +115,7 @@ same shape as `keys.default.json` in this folder, and goes over the defaults
 - Chords use Herdr's spelling: `cmd`, `ctrl`, `alt`, `shift`, joined with `-`.
   A space separates the steps of a sequence. `cmd` is the platform key: ⌘ on
   macOS, Super on Linux (where the desktop often takes it), so on Linux you
-  usually want `ctrl`. The chat and the installer show `cmd` as "Super" there.
+  usually want `ctrl`. The chat shows `cmd` as "Super" there.
 - On Linux a chord that is a text field's own key (Ctrl+C, Ctrl+A, Ctrl+Z,
   Ctrl+End and the other Ctrl editing keys) works outside the chat's text
   fields only, whatever action you bind it to: inside them it stays theirs.

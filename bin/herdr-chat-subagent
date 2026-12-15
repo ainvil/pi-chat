@@ -15,5 +15,4 @@ if [ -z "${HERDR_CHAT_NODE:-}" ]; then
   cfg="${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/chat/config.json"
   HERDR_CHAT_NODE=$(sed -n 's/.*"node": *"\([^"]*\)".*/\1/p' "$cfg" 2>/dev/null | head -1)
 fi
-main="$root/host/main.js"; [ -f "$main" ] || main="$root/host/main.ts"  # a release's build, else a clone's source
-exec "${HERDR_CHAT_NODE:-node}" "$main" run "$@"
+exec "${HERDR_CHAT_NODE:-node}" "$root/host/main.ts" run "$@"
