@@ -740,10 +740,8 @@ fi
 
 # --- LIVE=1: one real Pi chat (anthropic/claude-haiku-4-5, temp session dir) ------------------
 if want live && [ -n "${LIVE:-}" ]; then
-  step "real Pi: a prompt with a bash call, through the launcher"
-  launch_pick 1
-  expect '[ -n "$(newest_chat)" ]' "the launcher opened a chat" 15
-  CHAT=$(newest_chat)
+  step "real Pi: a prompt with a bash call"
+  new_chat
   ready
   [ "$(d 'd["model"]')" = anthropic/claude-haiku-4-5 ] && ok "model haiku" || note "model $(d 'd["model"]')"
   shot live-1-open 0.4

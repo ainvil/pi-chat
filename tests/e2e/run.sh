@@ -6,7 +6,7 @@
 #
 #   tests/e2e/run.sh [artifacts dir] [flows...]     (default: every flow)
 #
-# Flows drive the chat as a person does: the launcher key, typing (keys.py
+# Flows drive the chat as a person does: the new-chat key, typing (keys.py
 # posts keys to the private app only; x11input.py in the test box), Enter, Esc;
 # clicks go through the mod's own commands (`chat.click:<control>`,
 # `chat.toggle:<id>`), which run the click handlers' code. Checks read the host
@@ -20,8 +20,7 @@ set -euo pipefail
 ART_ARG="${1:-}"
 shift || true
 FLOWS="${*:-}"
-# LIVE=1 [PROVIDER=pi|claude|codex]: one flow on that real agent (live, live-claude, live-codex).
-[ -z "${LIVE:-}" ] || FLOWS="${FLOWS:-live$([ "${PROVIDER:-pi}" = pi ] || echo "-$PROVIDER")}"
+[ -z "${LIVE:-}" ] || FLOWS="${FLOWS:-live}"
 . "$(dirname "$0")/lib.sh" "$ART_ARG"
 FAKE="$REPO/tests/fake-pi"
 SCEN="$FAKE/scenarios"
@@ -38,10 +37,9 @@ while IFS= read -r line; do [ "\$line" = q ] && exit 0; echo "> \$line"; done
 EOF
 chmod +x "$BASE/fake-tui.sh"
 if [ -n "${LIVE:-}" ]; then
-  # Real agents with the person's own logins: Pi and Claude on their cheapest models, Codex picked in the chat (luna, low).
+  # Real Pi with the person's own login, on its cheapest model.
   TUI='"tui": ["'"$BASE"'/fake-tui.sh"]'
-  CONFIG='{"pi": {'"$TUI"', "args": ["--model", "anthropic/claude-haiku-4-5", "--session-dir", "'"$BASE"'/pi-sessions"]},
-    "claude": {"args": ["--model", "haiku"]}}'
+  CONFIG='{"pi": {'"$TUI"', "args": ["--model", "anthropic/claude-haiku-4-5", "--session-dir", "'"$BASE"'/pi-sessions"]}}'
 else
   # Every provider runs on the real host, with a fake agent: fake-pi, fake-claude, fake-codex.
   # Each TUI hand-off runs the fake TUI with the adapter's arguments (`--session <f>`, `--resume <id>`, `resume --no-daemon <id>`).
@@ -73,7 +71,7 @@ sleep 1; do_ pane.focus --terminal "$SHELL_T"; sleep 0.3; keys 56:shift
 # locked screen): the frame checks must SKIP and the rest still pass.
 if [ -n "${E2E_NO_FRAMES:-}" ]; then do_ window.minimize; note "E2E_NO_FRAMES: the window is minimized (no frames)"; fi
 
-# Bind the launcher to a key in the private keys.json.
+# Bind the command that opens a chat to a key in the private keys.json.
 python3 - "$HERDR_APP_HOME/keys.json" <<'EOF'
 import json, os, sys
 p = sys.argv[1]
@@ -100,25 +98,17 @@ open_chat_p() {
   "$APP" do tab.new "{\"name\":\"$1\",\"space\":\"$SPACE\",\"mod\":\"chat\",\"props\":{\"chat\":\"$chat\",\"provider\":\"$2\",\"cwd\":\"$PROJ\",\"hostEnv\":$env}}" >>"$LOG" 2>&1 || fail "tab.new $1"
   echo "$chat"
 }
-# The launcher key (cmd-alt-p) opens the chooser, checked as $1; a dropped key: mod.open by command
-# (by_command: that check is a SKIP).
-open_launcher() {
+# The ids of the chats that wrote a debug dump.
+dumped_chats() { ls "$STATE/debug/" 2>/dev/null | sed -nE 's/^(c-[0-9a-f]{8})\.json$/\1/p' | sort; }
+# The new-chat key (cmd-alt-p) opens a chat: CHAT is its id. A dropped key: mod.open by command
+# (by_command: the check is a SKIP).
+new_chat() {
+  local before; before=$(dumped_chats)
   do_ pane.focus --terminal "$SHELL_T"; sleep 0.4; keys 56:shift 35:cmd,alt
-  until_ 'overlay_open new-chat' 4 || { by_command "the launcher key didn't land"; do_ mod.open --name new-chat; }
-  expect 'overlay_open new-chat' "$1" 8
+  until_ '[ "$(dumped_chats)" != "$before" ]' 6 || { by_command "the new-chat key didn't land"; do_ mod.open --name new-chat; }
+  expect '[ "$(dumped_chats)" != "$before" ]' "the new-chat key opened a chat tab (its debug dump appeared)" 15
+  CHAT=$(comm -13 <(echo "$before") <(dumped_chats) | head -1)
 }
-# The launcher's chooser, then choose with a key ($1: enter, or a digit), else (a dropped key) by its
-# command, and the next check is a SKIP (by_command).
-launch_pick() {
-  open_launcher "the launcher shows its chooser (Pi / Claude Code / Codex / Terminal)"
-  if [ "$1" = enter ]; then keys enter; else keys "text:$1"; fi
-  until_ '! overlay_open new-chat' 3 || { by_command "the chooser didn't take $1"; do_ new-chat.enter; }
-  expect '! overlay_open new-chat' "the chooser took $1 (it closes)" 3
-}
-# knownAgents' answer as the launcher keeps it (shared new-chat.installed) for agent $1: true, false, none (not yet).
-cached_installed() { python3 -c 'import json,sys; print(str((json.load(open(sys.argv[1])).get("new-chat.installed") or {}).get(sys.argv[2])).lower())' "$HERDR_APP_HOME/shared.json" "$1" 2>/dev/null; }
-# The newest chat id the launcher made (from the debug dumps).
-newest_chat() { ls -t "$STATE/debug/" 2>/dev/null | grep -E '^c-[0-9a-f]{8}\.json$' | head -1 | sed 's/\.json$//'; }
 d() { dbg "$CHAT" "$1"; }
 host() { inspect_chat "$CHAT" "$@"; }
 connected() { [ "$(d 'd["connection"]["status"]')" = connected ]; }
@@ -215,12 +205,11 @@ type_text() {
   until_ '[ "$(d "d[\"composer\"][\"text\"]")" = "$want" ]' 3 || true
 }
 
-# --- flow: open with the launcher key, send by typing, stream, tools -------------------------
+# --- flow: open with the new-chat key, send by typing, stream, tools -------------------------
 if want basic; then
-  step "open a chat with the launcher key (cmd-alt-p), in the focused terminal's folder"
-  launch_pick enter # the default, Pi (nothing chosen before)
-  expect '[ -n "$(newest_chat)" ]' "the launcher opened a chat tab (its debug dump appeared)" 15
-  CHAT=$(newest_chat)
+  step "open a chat with the new-chat key (cmd-alt-p), in the focused terminal's folder"
+  new_chat
+  ! overlay_open new-chat && ok "nothing is left open over the chat" || fail "the new-chat window stayed open"
   echo "chat $CHAT" >>"$LOG"
   expect connected "the mod started the host and connected" 25
   expect '[ "$(reg "$CHAT" port)" != "" ]' "the host wrote its registry entry"
@@ -258,7 +247,7 @@ EOF
   cmd "toggle:$EDIT"
   cmd "toggle:$BASH"
   need '[ "$(d "sorted(d[\"expanded\"])")" = "$(python3 -c "import json; print(json.dumps(sorted([\"$EDIT\",\"$BASH\"])))")" ]' "toggle: the edit and bash cards"
-  expect '[ "$(d "d[\"tabName\"]")" = "$(d "d[\"name\"]")" ] && [ "$(d "d[\"name\"]")" != "New chat" ]' "the launcher's tab \"pi\" took the chat's name ($(d 'd["name"]'))" 5
+  expect '[ "$(d "d[\"tabName\"]")" = "$(d "d[\"name\"]")" ] && [ "$(d "d[\"name\"]")" != "New chat" ]' "the new tab \"pi\" took the chat's name ($(d 'd["name"]'))" 5
   shot basic-1-cards-expanded 0.6
 fi
 
