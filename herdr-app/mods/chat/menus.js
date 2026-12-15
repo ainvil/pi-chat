@@ -1,5 +1,5 @@
 // The composer's menus (slash commands, @files) and the pickers (model,
-// thinking level, permission mode, sessions). Menus filter by what's typed
+// thinking level, sessions). Menus filter by what's typed
 // in the composer; a picker has its own filter field and takes the keyboard
 // while open. Both are drawn as an overlay above the composer (main.js puts
 // the card in a Popup anchored to it), never in the layout's flow: a

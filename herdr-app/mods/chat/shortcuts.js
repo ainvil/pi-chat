@@ -6,7 +6,7 @@
 // unbind. They're bound in the chat's own key contexts only (the chat root,
 // "HerdrChat", and the inputs inside it), so a terminal pane never loses a key
 // to them, and they don't clash with Herdr's keys or the person's keys.json.
-// Every agent gets the same actions; one the agent can't do says so (main.js).
+// One the model can't do (a thinking level) says so (main.js).
 
 import { appHome, readTextFile } from "herdr";
 import { MOD } from "./util.js";
@@ -20,27 +20,23 @@ export const SHORTCUTS = {
   model: "Choose the model",
   effort: "Choose the thinking level (effort)",
   cycleEffort: "Next thinking level (effort)",
-  mode: "Choose the permission mode",
-  cycleMode: "Next permission mode (next thinking level for an agent without modes)",
   stop: "Stop the agent",
   tui: "Continue in the agent's terminal UI",
   resume: "Resume another session",
   latest: "Scroll to the latest message",
   focusComposer: "Focus the composer",
-  newChat: "New chat in this folder, same agent",
+  newChat: "New chat in this folder",
 };
 
 export const actionName = (a) => `herdrchat_k_${a}`;
 
 // The inputs inside the chat (composer.js, menus.js, dialogs.js): a chord
 // must be bound "<ctx> > Input" too, or the input's own keys win.
-const INPUTS = ["HerdrChatMenu", "HerdrChatEmpty", "HerdrChatComposer", "HerdrChatAsk", "HerdrChatQuestions", "HerdrChatDialog", "HerdrChatEditor"];
-// The cycles (Shift+Tab) work only in the composer, and not while a menu is open.
-const COMPOSER = ["HerdrChatEmpty > Input", "HerdrChatComposer > Input", "HerdrChatAsk > Input", "HerdrChatQuestions > Input"];
-// Sending is the composer's with text in it (or images): in a menu Enter picks,
-// on an empty composer with an approval card it answers (composer.js).
-const SENDING = ["HerdrChatEmpty > Input", "HerdrChatComposer > Input"];
-const ONLY = { cycleMode: COMPOSER, cycleEffort: COMPOSER, steer: SENDING, followUp: SENDING };
+const INPUTS = ["HerdrChatMenu", "HerdrChatEmpty", "HerdrChatComposer", "HerdrChatDialog", "HerdrChatEditor"];
+// Sending and the cycle (Shift+Tab) work only in the composer, and not while a menu is open:
+// there Enter picks (composer.js).
+const COMPOSER = ["HerdrChatEmpty > Input", "HerdrChatComposer > Input"];
+const ONLY = { cycleEffort: COMPOSER, steer: COMPOSER, followUp: COMPOSER };
 // The composer can't send without these: used when keys.default.json can't be read.
 const FALLBACK = { steer: "enter", followUp: "alt-enter" };
 
@@ -74,7 +70,7 @@ export async function loadShortcuts() {
   for (const a of Object.keys(SHORTCUTS)) out[a] = chords(a in mine ? mine[a] : a in defaults ? defaults[a] : FALLBACK[a]);
   for (const a of Object.keys(mine)) if (!(a in SHORTCUTS)) errors.push(`keys.json: unknown action "${a}"`);
   // A chord you give one action leaves the action that had it by default
-  // ({"cycleEffort": "shift-tab"} takes Shift+Tab from cycleMode), so two never fight for it.
+  // ({"effort": "shift-tab"} takes Shift+Tab from cycleEffort), so two never fight for it.
   const yours = new Map(); // chord → your action
   for (const a of Object.keys(SHORTCUTS)) {
     if (!(a in mine)) continue;

@@ -27,17 +27,13 @@ export type ToolDetail =
   | { type: "edit"; path: string; diff: string | null; added?: number; removed?: number; diffLines?: DiffLine[] }
   | { type: "write"; path: string; bytes?: number }
   | { type: "search"; tool: string; query?: string; path?: string }
-  | { type: "web"; tool: "fetch" | "search"; url?: string; query?: string }
-  | { type: "agent"; description: string; agentType?: string }
   | { type: "generic"; server?: string; tool: string };
 
-/** Every item may carry `parent`: the id of the tool item (a subagent) whose run produced it. */
-type Nested = { parent?: string };
 /**
  * `skills`: the skills the message invokes, in order, drawn as pills; `text` is then what the person wrote after them.
  * `from`: who sent it, when not the person (sender.ts): an `hc send` sender, or "an extension".
  */
-export type UserItem = Nested & {
+export type UserItem = {
   id: string; kind: "user"; ts: number; text: string; images: number; imageFiles?: ImageFile[];
   source: UserSource; from?: string; skills?: SkillRef[];
 };
@@ -47,24 +43,19 @@ export type Block =
   | { type: "code"; lang: string | null; code: string; open: boolean; lines?: Span[][] }
   | { type: "mermaid"; source: string; open: boolean; svg?: string; ascii?: Span[][]; error?: string };
 export type Usage = { input: number; output: number; cacheRead: number; cacheWrite: number; cost: number | null };
-export type AssistantItem = Nested & {
+export type AssistantItem = {
   id: string; kind: "assistant"; ts: number; text: string; streaming: boolean; stopReason?: StopReason; error?: string; autonomous?: true;
   blocks?: Block[]; model?: string; durationMs?: number; usage?: Usage;
 };
-export type ThinkingItem = Nested & { id: string; kind: "thinking"; ts: number; text: string; streaming: boolean; durationMs?: number };
-export type ToolItem = Nested & {
+export type ThinkingItem = { id: string; kind: "thinking"; ts: number; text: string; streaming: boolean; durationMs?: number };
+export type ToolItem = {
   id: string; kind: "tool"; ts: number; toolCallId: string; name: string; title: string;
-  status: "pending" | "running" | "done" | "error" | "declined"; args: string; output: string; outputTruncated: boolean;
+  status: "pending" | "running" | "done" | "error"; args: string; output: string; outputTruncated: boolean;
   durationMs?: number; imageFiles?: ImageFile[]; outputLines?: Span[][]; detail: ToolDetail;
 };
-export type NoticeItem = Nested & { id: string; kind: "notice"; ts: number; level: "info" | "warning" | "error"; source: "notify" | "retry" | "compaction" | "extension_error" | "host" | "queue" | "plan"; text: string; spans?: Span[] };
-export type CustomItem = Nested & { id: string; kind: "custom"; ts: number; customType: string; text: string };
-export type PlanStep = { text: string; status: "pending" | "in_progress" | "completed" };
-/** A list of steps: the agent's plan (chat state, shown above the composer), or a subagent's card. */
-export type Plan = { explanation?: string; steps: PlanStep[] };
-/** A subagent's plan: a card in its group. */
-export type PlanItem = Nested & { id: string; kind: "plan"; ts: number } & Plan;
-export type Item = UserItem | AssistantItem | ThinkingItem | ToolItem | NoticeItem | CustomItem | PlanItem;
+export type NoticeItem = { id: string; kind: "notice"; ts: number; level: "info" | "warning" | "error"; source: "notify" | "retry" | "compaction" | "extension_error" | "host" | "queue"; text: string; spans?: Span[] };
+export type CustomItem = { id: string; kind: "custom"; ts: number; customType: string; text: string };
+export type Item = UserItem | AssistantItem | ThinkingItem | ToolItem | NoticeItem | CustomItem;
 
 /**
  * An item as the wire carries it. Saved images go as parallel arrays, paths
@@ -119,23 +110,6 @@ function addUsage(a: Usage | undefined, b: Usage | undefined): Usage | undefined
 
 const STOP_REASONS = new Set<string>(["stop", "length", "toolUse", "error", "aborted"]);
 
-const planDone = (p: Plan): boolean => p.steps.every((s) => s.status === "completed");
-const sameTexts = (a: Plan, b: Plan): boolean => a.steps.length === b.steps.length && a.steps.every((s, i) => s.text === b.steps[i]?.text);
-
-function planOf(ev: EventOf<"plan" | "subagent_plan">): Plan {
-  return { ...(ev.explanation !== undefined ? { explanation: ev.explanation } : {}), steps: ev.steps.map((s) => ({ ...s, text: bounded(s.text, 4096) })) };
-}
-
-/** The turn's plan marker row; `created`: the turn started a new plan. */
-type TurnMarker = { id: string; created: boolean };
-
-/** The transcript's row for a turn's plan change. */
-function markerText(plan: Plan | null, created: boolean): string {
-  if (!plan) return "Plan cleared";
-  const n = plan.steps.length;
-  return `${created ? "Plan created" : "Plan updated"} · ${n} ${n === 1 ? "step" : "steps"}`;
-}
-
 export class Timeline {
   items: Item[] = [];
   byId = new Map<string, Item>();
@@ -152,18 +126,8 @@ export class Timeline {
   /** Set by the session while a run nobody prompted is active. */
   autonomous = false;
   saveImage: ImageSaver | null = null;
-  /** The message being streamed, per parent (a subagent streams beside the main agent). */
-  private msgs = new Map<string, MsgCtx>();
-  /** The top-level agent's plan. A new one replaces it; a finished one goes at the next user message. Never changed in place. */
-  plan: Plan | null = null;
-  /** `plan` changed since the chat last read it. */
-  planChanged = false;
-  private turnMarker: TurnMarker | null = null;
-  /** What the last top-level user message reset, until the plan changes again: removing that message puts it back. */
-  private turnStart: { userId: string; plan: Plan | null; marker: TurnMarker | null } | null = null;
-  private cardsByKey = new Map<string, string>();
-  /** The callId of the event being applied's parent, if any. */
-  private parentCall: string | undefined;
+  /** The message being streamed. */
+  private msg: MsgCtx | null = null;
 
   constructor(cwd: string, saveImage: ImageSaver | null = null, tools: ToolMap = NO_TOOLS) {
     this.cwd = cwd;
@@ -183,8 +147,6 @@ export class Timeline {
   }
 
   private add<T extends Item>(item: T): T {
-    const parent = this.parentCall !== undefined ? this.toolsByCall.get(this.parentCall) : undefined;
-    if (parent) item.parent = parent;
     this.items.push(item);
     this.byId.set(item.id, item);
     this.dirty.add(item.id);
@@ -203,11 +165,6 @@ export class Timeline {
     this.carry = {};
     const { text, from } = senderOf(raw, source, sender);
     const item = this.add<UserItem>({ id: newId("u"), kind: "user", ts, text: bounded(text), images: Math.max(images, blocks.length), source, ...(from ? { from } : {}), ...(skills?.length ? { skills } : {}) });
-    if (!item.parent) {
-      this.turnStart = { userId: item.id, plan: this.plan, marker: this.turnMarker };
-      this.turnMarker = null;
-      if (this.plan && planDone(this.plan)) this.replacePlan(null);
-    }
     this.attachImages(item, blocks);
     return item;
   }
@@ -237,11 +194,6 @@ export class Timeline {
     this.byId.delete(id);
     this.dirty.delete(id);
     this.removed.add(id);
-    if (this.turnStart?.userId === id) {
-      if (this.plan !== this.turnStart.plan) this.replacePlan(this.turnStart.plan);
-      this.turnMarker = this.turnStart.marker;
-      this.turnStart = null;
-    }
     return true;
   }
 
@@ -269,55 +221,10 @@ export class Timeline {
     return this.add({ id: newId("c"), kind: "custom", ts, customType, text: bounded(stripAnsi(text)) });
   }
 
-  private replacePlan(plan: Plan | null): void {
-    this.plan = plan;
-    this.planChanged = true;
-  }
-
-  /** The agent's new plan (null: no steps). A turn that adds, removes or renames steps gets one marker row, kept up to date. */
-  private setPlan(next: Plan | null, ts: number): void {
-    const prev = this.plan;
-    if (!prev && !next) return;
-    this.replacePlan(next);
-    this.turnStart = null;
-    const kept = prev !== null && next !== null && next.steps.some((s) => prev.steps.some((p) => p.text === s.text));
-    if (kept && sameTexts(prev, next)) return;
-    const marker = this.turnMarker;
-    if (marker && this.byId.has(marker.id)) {
-      marker.created ||= !kept;
-      this.updateNotice(marker.id, { text: markerText(next, marker.created) });
-      return;
-    }
-    this.turnMarker = { id: this.addNotice("info", "plan", markerText(next, !kept), ts).id, created: !kept };
-  }
-
-  private setCard(key: string, plan: Plan, ts: number): void {
-    const known = this.cardsByKey.get(key);
-    const it = known ? this.byId.get(known) : undefined;
-    if (it && it.kind === "plan") {
-      it.steps = [...plan.steps];
-      if (plan.explanation !== undefined) it.explanation = plan.explanation;
-      else delete it.explanation;
-      this.dirty.add(it.id);
-      return;
-    }
-    const item = this.add<PlanItem>({ id: newId("p"), kind: "plan", ts, ...plan, steps: [...plan.steps] });
-    this.cardsByKey.set(key, item.id);
-  }
-
   // ---------------- assistant messages ----------------
 
-  private get msgKey(): string {
-    return this.parentCall ?? "";
-  }
-
   private ctx(): MsgCtx {
-    let m = this.msgs.get(this.msgKey);
-    if (!m) {
-      m = { blocks: new Map(), thinkingStart: new Map(), toolArgsText: new Map(), autonomous: this.autonomous };
-      this.msgs.set(this.msgKey, m);
-    }
-    return m;
+    return (this.msg ??= { blocks: new Map(), thinkingStart: new Map(), toolArgsText: new Map(), autonomous: this.autonomous });
   }
 
   private blockItem(index: number, kind: "text" | "thinking", ts = Date.now()): AssistantItem | ThinkingItem {
@@ -377,24 +284,15 @@ export class Timeline {
   }
 
   private static finished(t: ToolItem): boolean {
-    return t.status === "done" || t.status === "error" || t.status === "declined";
+    return t.status === "done" || t.status === "error";
   }
 
   /**
-   * Applies one item-building event (messages, tools, plans, notices, custom
-   * items). Returns true when it was one. Run, ask, decoration and session
-   * events are the session's.
+   * Applies one item-building event (messages, tools, notices, custom items).
+   * Returns true when it was one. Run, ask, decoration and session events are
+   * the session's.
    */
   apply(ev: NormalizedEvent, now = ev.ts ?? Date.now()): boolean {
-    this.parentCall = ev.parent;
-    try {
-      return this.applyEvent(ev, now);
-    } finally {
-      this.parentCall = undefined;
-    }
-  }
-
-  private applyEvent(ev: NormalizedEvent, now: number): boolean {
     switch (ev.type) {
       case "user_message":
         this.addUser(ev.text, ev.images, ev.source ?? "extension", ev.from, now, ev.imageBlocks ?? [], ev.skills);
@@ -405,15 +303,8 @@ export class Timeline {
       case "notice":
         this.addNotice(ev.level, ev.source, ev.text, now);
         return true;
-      case "plan":
-        this.setPlan(ev.steps.length ? planOf(ev) : null, now);
-        return true;
-      case "subagent_plan":
-        // A subagent whose card isn't on the timeline (cut from the history) has nowhere to show its plan.
-        if (this.toolsByCall.has(ev.parent)) this.setCard(ev.key, planOf(ev), now);
-        return true;
       case "assistant_start":
-        this.msgs.delete(this.msgKey);
+        this.msg = null;
         this.ctx().startedAt = now;
         return true;
       case "assistant_block_start":
@@ -432,7 +323,7 @@ export class Timeline {
         if (typeof ev.text === "string") it.text = bounded(ev.text);
         if (it.kind === "thinking") {
           it.streaming = false;
-          const t0 = this.msgs.get(this.msgKey)?.thinkingStart.get(ev.index);
+          const t0 = this.msg?.thinkingStart.get(ev.index);
           if (t0 !== undefined) it.durationMs = Math.max(0, now - t0);
         }
         this.dirty.add(it.id);
@@ -498,10 +389,10 @@ export class Timeline {
     if (ev.lostBytes) t.outputTruncated = true;
     if (!t.imageFiles && ev.images?.length) this.attachImages(t, ev.images);
     const ran = t.status !== "pending";
-    t.status = ev.declined ? "declined" : ev.isError ? "error" : "done";
+    t.status = ev.isError ? "error" : "done";
     if (ev.durationMs !== undefined) t.durationMs = ev.durationMs;
     else if (ran) t.durationMs ??= Math.max(0, Date.now() - t.ts);
-    t.detail = applyResult(this.tools, t.name, t.detail, ev.result, ev.isError, text, this.cwd);
+    t.detail = applyResult(this.tools, t.name, t.detail, ev.result, ev.isError, text);
     this.dirty.add(t.id);
   }
 
@@ -573,7 +464,7 @@ export class Timeline {
     } else {
       this.carry = { ...(usage ? { usage } : {}), ...(durationMs !== undefined ? { durationMs } : {}) };
     }
-    this.msgs.delete(this.msgKey);
+    this.msg = null;
   }
 
   /** Closes whatever is still open after a run ends (abort, crash, lost records). `agent` names it in notes. */
@@ -594,7 +485,7 @@ export class Timeline {
         this.dirty.add(it.id);
       }
     }
-    this.msgs.clear();
+    this.msg = null;
   }
 
   // ---------------- history ----------------
@@ -609,7 +500,7 @@ export class Timeline {
         it.output = it.output || "No result was recorded.";
       }
     }
-    this.msgs.clear();
+    this.msg = null;
   }
 
   /** Items before `beforeId`, newest `limit`. */

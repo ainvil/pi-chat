@@ -17,7 +17,7 @@ export type Command = {
 
 /** What the built-ins depend on. */
 export type BuiltinContext = {
-  /** "Pi", "Claude Code", "Codex". */
+  /** "Pi". */
   name: string;
   capabilities: Capabilities;
   /** The adapter's terminal utility for /login, /settings, /scoped-models, or null. */

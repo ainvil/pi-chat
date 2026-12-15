@@ -7,7 +7,7 @@ import { commandLine, startStamp } from "./process.ts";
 export type RegistryEntry = {
   v: 1;
   chat: string;
-  /** The provider (pi, claude, codex); reopening the chat uses the same one. Absent in entries written before v3 (= pi). */
+  /** The provider (pi); reopening the chat uses the same one. Absent in entries written before v3 (= pi). */
   provider?: string;
   pid: number | null;
   /** JSONL over TCP (the CLI, tests, other hosts). */

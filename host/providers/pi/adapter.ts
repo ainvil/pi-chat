@@ -150,7 +150,7 @@ export class PiAdapter implements ProviderAdapter {
   readonly name = "Pi";
   readonly tools = PI_TOOLS;
   readonly capabilities: Capabilities = {
-    steer: true, followUp: true, thinkingLevels: PI_THINKING_LEVELS, permissions: false, permissionModes: [],
+    steer: true, followUp: true, thinkingLevels: PI_THINKING_LEVELS,
     extensionUi: true, compact: true, compactInstructions: true, rename: true, fork: true, images: true, cost: true, tui: true,
   };
   private opts: AdapterOptions;
@@ -602,8 +602,7 @@ export class PiAdapter implements ProviderAdapter {
   }
 
   answer(askId: string, a: AskAnswer): void {
-    const resp = "cancelled" in a || "confirmed" in a || "value" in a ? a : { cancelled: true };
-    this.proc?.write({ type: "extension_ui_response", id: askId, ...resp });
+    this.proc?.write({ type: "extension_ui_response", id: askId, ...a });
   }
 
   async history(): Promise<NormalizedEvent[]> {
@@ -613,7 +612,6 @@ export class PiAdapter implements ProviderAdapter {
 
   // As Pi's own picker (Tab for `all`), plus the current session's folder (a --session given by path).
   readonly sessions: SessionSource = {
-    kind: "files",
     files: (current, scope) => jsonlFiles([...sessionDirs(this.opts.cwd, this.opts.args, scope), ...(current ? [dirname(current)] : [])]),
     describe: describeSession,
   };
@@ -704,10 +702,6 @@ export class PiAdapter implements ProviderAdapter {
     await this.require().request("set_thinking_level", { level }, 15_000);
     this.emit({ type: "thinking", level });
     await this.refreshState();
-  }
-
-  async setPermissionMode(): Promise<void> {
-    throw new Error("Pi has no permission modes");
   }
 
   async compact(instructions?: string): Promise<void> {

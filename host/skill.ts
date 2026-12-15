@@ -2,9 +2,9 @@
 // the person typed after them. As typed, a message runs its skills from the
 // front: `/a /b rest`. The core splits it once, by the chat's skill commands,
 // and hands that split to the adapter, which says the skills its agent's way.
-// Read back, an agent that echoes skills its own way is named by its adapter
-// (`user_message.skills`: Pi's expanded blocks, Codex's skill inputs);
-// otherwise the message is as typed, and this split runs again.
+// Read back, the adapter names the skills that the agent echoes its own way
+// (`user_message.skills`: Pi's expanded blocks); otherwise the message is as
+// typed, and this split runs again.
 import type { SkillLead, SkillRef } from "./providers/types.ts";
 
 export type { SkillLead, SkillRef };

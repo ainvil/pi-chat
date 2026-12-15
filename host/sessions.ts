@@ -1,20 +1,18 @@
 // /resume's list: every session of a scope, newest first, searched by name,
-// first message and folder (as Codex's and Claude Code's own pickers search;
-// not the messages). An adapter says where sessions come from (SessionSource);
-// the catalog reads them, remembers each file's description until it changes,
-// and answers a query from that. A pass over files yields between files, so a
-// long first pass (every Pi session ever) never holds up the agent's events;
-// the client asks again while `loading` says how far it got.
+// first message and folder (not the other messages). An adapter says where
+// sessions come from (SessionSource); the catalog reads them, remembers each
+// file's description until it changes, and answers a query from that. A pass
+// over files yields between files, so a long first pass (every Pi session
+// ever) never holds up the agent's events; the client asks again while
+// `loading` says how far it got.
 import { statSync } from "node:fs";
 import { realDir } from "./jsonl.ts";
 import type { SessionInfo, SessionScope, SessionSource } from "./providers/types.ts";
 
 export type ListedSession = SessionInfo & { here: boolean };
-/** `loading`: still reading; `total` 0 while the agent hasn't said how many (Codex's pages). */
+/** `loading`: still reading. */
 export type SessionList = { sessions: ListedSession[]; loading: { done: number; total: number } | null };
 
-type FileSource = Extract<SessionSource, { kind: "files" }>;
-type AgentSource = Extract<SessionSource, { kind: "agent" }>;
 type Pass = { done: number; total: number; found: SessionInfo[]; finished: boolean; error: unknown; ended: Promise<void> };
 
 /** How long a request waits for its pass before answering with what's there. */
@@ -68,21 +66,15 @@ export class SessionCatalog {
 
   private start(scope: SessionScope): Pass {
     const pass: Pass = { done: 0, total: 0, found: [], finished: false, error: null, ended: Promise.resolve() };
-    const src = this.source;
-    pass.ended = (src.kind === "agent" ? this.ask(src, scope, pass) : this.read(src, scope, pass))
+    pass.ended = this.read(scope, pass)
       .catch((e) => void (pass.error = e))
       .finally(() => void (pass.finished = true));
     return pass;
   }
 
-  private async ask(src: AgentSource, scope: SessionScope, pass: Pass): Promise<void> {
-    pass.found = await src.list(scope);
-    pass.done = pass.total = pass.found.length;
-  }
-
-  private async read(src: FileSource, scope: SessionScope, pass: Pass): Promise<void> {
+  private async read(scope: SessionScope, pass: Pass): Promise<void> {
     const files: { path: string; size: number; mtime: number }[] = [];
-    for (const path of new Set(src.files(this.current(), scope))) {
+    for (const path of new Set(this.source.files(this.current(), scope))) {
       try {
         const st = statSync(path);
         files.push({ path, size: st.size, mtime: st.mtimeMs });
@@ -94,7 +86,7 @@ export class SessionCatalog {
     for (const f of files) {
       let k = this.known.get(f.path);
       if (!k || k.size !== f.size || k.mtime !== f.mtime) {
-        k = { size: f.size, mtime: f.mtime, info: src.describe(f.path) };
+        k = { size: f.size, mtime: f.mtime, info: this.source.describe(f.path) };
         this.known.set(f.path, k);
       }
       if (k.info && k.info.messageCount !== 0) pass.found.push(k.info);

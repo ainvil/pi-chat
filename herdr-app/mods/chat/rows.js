@@ -20,50 +20,23 @@ export function visible(it) {
 
 const WORK = new Set(["tool", "thinking"]);
 
-// Items a subagent's run produced (`parent`, protocol v3), by parent id, in
-// order. They're drawn inside the parent's agent card, never as rows.
-export function childrenOf(items) {
-  const kids = new Map();
-  for (const it of items) if (it.parent) (kids.get(it.parent) ?? kids.set(it.parent, []).get(it.parent)).push(it);
-  return kids;
-}
-
-// A work group's open state when the person hasn't chosen: open while it
-// failed or was declined (the cards say what), else closed.
+// A work group's open state when the person hasn't chosen: open when a step
+// failed (the cards say what), else closed.
 export function defaultOpen(r) {
-  return r.items.some((x) => x.status === "error" || x.status === "declined");
+  return r.items.some((x) => x.status === "error");
 }
 
 const atWork = (it) => (it.kind === "thinking" ? Boolean(it.streaming) : it.kind === "tool" && (it.status === "running" || it.status === "pending"));
 
-// The steps at work in `it`: the deepest among the steps its run produced,
-// else `it` itself while it works. A closed group shows each card that has one
-// and a folded agent card shows them on its live rows, so a streaming thinking
-// always has its seconds on screen, however deep it nests.
-export function liveSteps(it, children) {
-  const below = (children.get(it.id) ?? []).flatMap((k) => liveSteps(k, children));
-  return below.length ? below : atWork(it) ? [it] : [];
+// The cards a work group shows: all of them while open; closed, the ones at
+// work, so a streaming thinking always has its seconds on screen.
+export function groupCards(r, open) {
+  return open ? r.items : r.items.filter(atWork);
 }
 
-// The cards a work group shows: all of them while open; closed, the ones at work.
-export function groupCards(r, open, children) {
-  return open ? r.items : r.items.filter((x) => liveSteps(x, children).length);
-}
-
-// What a folded agent card shows under its head: the steps at work inside it;
-// while it runs and none is, its newest tool.
-export function cardLive(card, children) {
-  const kids = children.get(card.id) ?? [];
-  const live = kids.flatMap((k) => liveSteps(k, children));
-  if (live.length || (card.status !== "running" && card.status !== "pending")) return live;
-  return kids.filter((k) => k.kind === "tool").slice(-1);
-}
-
-// state: ChatState. Returns rows: {id, kind: "item"|"group"|"footer"|"activity", ...},
-// with `rows.children` (childrenOf) for the agent cards.
+// The timeline's rows for the items and a ChatState: {id, kind: "item"|"group"|"footer"|"activity", ...}.
 export function buildRows(items, state) {
   const rows = [];
-  rows.children = childrenOf(items);
   let group = null;
   const notified = new Set();
   const flush = () => {
@@ -91,7 +64,6 @@ export function buildRows(items, state) {
       endRun(true);
       run = { assistants: [] };
     }
-    if (it.parent) continue; // nested under its agent card
     // An extension's notify that repeats an earlier one word for word (a startup
     // warning again after a resume): the first one says it.
     if (it.kind === "notice" && it.source === "notify") {
@@ -136,7 +108,7 @@ function footerOf(list) {
 
 const VERB = {
   bash: ["Ran", "command"], read: ["read", "file"], edit: ["edited", "file"], write: ["wrote", "file"],
-  search: ["searched", "time"], web: ["made", "web lookup"], agent: ["ran", "agent"], generic: ["called", "tool"],
+  search: ["searched", "time"], generic: ["called", "tool"],
 };
 
 // A work group's summary: "Ran 3 commands · read 2 files · edited 1 file", its
@@ -144,7 +116,7 @@ const VERB = {
 export function groupSummary(items) {
   const n = {};
   const paths = { edit: new Set(), write: new Set(), read: new Set() };
-  let thinking = 0, failed = false, declined = false, running = false, start = Infinity, end = 0;
+  let thinking = 0, failed = false, running = false, start = Infinity, end = 0;
   for (const it of items) {
     start = Math.min(start, it.ts ?? Infinity);
     end = Math.max(end, (it.ts ?? 0) + (it.durationMs ?? 0));
@@ -158,7 +130,6 @@ export function groupSummary(items) {
     if (paths[k] && it.detail?.path) paths[k].add(it.detail.path);
     n[k] = (n[k] ?? 0) + 1;
     if (it.status === "error") failed = true;
-    if (it.status === "declined") declined = true;
     if (it.status === "running" || it.status === "pending") running = true;
   }
   const parts = [];
@@ -171,5 +142,5 @@ export function groupSummary(items) {
   if (!parts.length && thinking) parts.push("Thought");
   let text = parts.join(" · ");
   text = text.charAt(0).toUpperCase() + text.slice(1);
-  return { text, failed, declined, running, ms: end > start && start !== Infinity ? end - start : null };
+  return { text, failed, running, ms: end > start && start !== Infinity ? end - start : null };
 }

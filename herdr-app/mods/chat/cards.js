@@ -14,7 +14,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { absTime, alpha, baseName, count, duration, fileChip, icon, money, plural, relTime, shortPath, skillsOf, spinner, thumbnail, typedText } from "./util.js";
 import { blocks, copyButton, diffView, markdown, outputTail, prose, textDiff } from "./rich.js";
-import { cardLive, defaultOpen, groupCards, groupSummary } from "./rows.js";
+import { defaultOpen, groupCards, groupSummary } from "./rows.js";
 import { SPACE } from "./space.js";
 
 const secsSince = (ts, c) => Math.max(0, Math.floor((c.now - ts) / 1000));
@@ -49,7 +49,6 @@ export function item(it, c, footer, slot = true) {
     case "tool": return tool(it, c);
     case "notice": return notice(it, c);
     case "custom": return custom(it, c);
-    case "plan": return plan(it, c);
     default: return div().text_color(c.t.dim).child(`(${it.kind})`);
   }
 }
@@ -235,13 +234,12 @@ export function thinking(it, c) {
       .text_color(t.dim).italic().child(prose(`th-${it.id}`, it.text || " ", c.openLink))));
 }
 
-const TOOL_ICON = { bash: "terminal", read: "file-text", edit: "pencil", write: "file-plus", search: "search", web: "globe", agent: "bot", generic: "wrench" };
+const TOOL_ICON = { bash: "terminal", read: "file-text", edit: "pencil", write: "file-plus", search: "search", generic: "wrench" };
 const VERB = { read: "Read", edit: "Edit", write: "Write" };
 
 export function statusIcon(status, t, size = 13) {
   if (status === "running" || status === "pending") return spinner(size - 1, t.working);
   if (status === "error") return icon("x", size).text_color(t.ansi1);
-  if (status === "declined") return icon("ban", size - 1).text_color(t.blocked);
   return icon("check", size).text_color(t.ansi2);
 }
 
@@ -257,8 +255,8 @@ export function lineOf(d) {
 }
 
 // A tool's one-line title, detail-aware: "$ cmd", "Read <path link> :10-40",
-// "mcp server · tool". `it`: a tool item, or a permission dialog's `tool`.
-export function toolTitle(it, d, c) {
+// "mcp server · tool".
+function toolTitle(it, d, c) {
   const t = c.t;
   if (VERB[d.type] && d.path) {
     const rest = (it.title ?? "").replace(/^\S+\s+/, "").slice(String(d.path).length);
@@ -275,12 +273,9 @@ export function toolTitle(it, d, c) {
   }
 }
 
-export const toolIcon = (d) => TOOL_ICON[d?.type] ?? "wrench";
-
 export function tool(it, c) {
   const t = c.t;
   const d = it.detail ?? { type: "generic", tool: it.name };
-  if (d.type === "agent") return agentCard(it, d, c);
   const open = c.expanded.has(it.id);
   const title = toolTitle(it, d, c);
   const added = d.added ?? null, removed = d.removed ?? null;
@@ -301,14 +296,13 @@ export function tool(it, c) {
     body = div().border_t_1().border_color(c.line).px(10).py(6).child(outputTail(`${it.id}-tail`, lines, c));
   }
   return v_flex().rounded(10).overflow_hidden().border_1()
-    .border_color(it.status === "error" ? alpha(t.ansi1, 0.45) : it.status === "declined" ? alpha(t.blocked, 0.45) : t.border).bg(t.surface)
+    .border_color(it.status === "error" ? alpha(t.ansi1, 0.45) : t.border).bg(t.surface)
     .child(head).children(body ? [body] : [])
-    .when(it.status === "declined", (e) => e.child(div().border_t_1().border_color(c.line).px(10).py(5).text_size(11.5).text_color(t.blocked).child("Declined: not run")))
     .children(it.images?.length ? [div().px(10).pb(10).child(images(it.images, it.imageSizes, it.id, c))] : []);
 }
 
-// A bash command in full, wrapped: "$ <command>" (a tool card's body, a permission card's command).
-export function commandLine(command, c) {
+// A bash command in full, wrapped: "$ <command>".
+function commandLine(command, c) {
   const t = c.t;
   return h_flex().gap(8).font_family(c.mono).text_size(12.5).line_height("19px")
     .child(div().flex_none().text_color(t.dim).child("$")).child(div().flex_1().min_w(0).text_color(t.foreground).child(command ?? ""));
@@ -320,7 +314,7 @@ export function commandLine(command, c) {
 export function toolOutput(it, fullText) {
   const d = it.detail ?? { type: "generic" };
   const out = fullText ?? it.output ?? "";
-  if (!out || d.type === "agent" || (d.type === "edit" && (d.diffLines?.length || d.diff))) return null;
+  if (!out || (d.type === "edit" && (d.diffLines?.length || d.diff))) return null;
   const lines = fullText == null && it.outputLines?.length ? it.outputLines : asLines(out);
   const numbered = d.type === "read" && !/^\s*\d+[\t│|:]/.test(lines[0]?.map?.((s) => s.text).join("") ?? "");
   return { lines, first: numbered ? d.offset ?? 1 : null, color: d.type === "read" ? "foreground" : "muted" };
@@ -369,14 +363,14 @@ function group(r, c) {
   const t = c.t;
   const s = groupSummary(r.items);
   const open = c.groupOpen(r.id) ?? defaultOpen(r);
-  const members = groupCards(r, open, c.children);
+  const members = groupCards(r, open);
   const head = h_flex().id(`grp-${r.id}`).h(30).px(6).gap(7).items_center().rounded(8).cursor_pointer()
     .text_size(12.5).text_color(t.muted).hover((x) => x.bg(t.hover).text_color(t.foreground))
     .on_click((_e, cx) => c.toggle(r.id, cx))
     .child(icon(open ? "chevron-down" : "chevron-right", 12).text_color(t.dim))
     .child(div().flex_none().max_w_full().truncate().child(s.text))
     .when(s.ms != null && s.ms >= 1000 && !s.running, (e) => e.child(div().flex_none().text_size(11.5).text_color(t.dim).child(duration(s.ms))))
-    .child(statusIcon(s.failed ? "error" : s.declined ? "declined" : s.running ? "running" : "done", t, 12));
+    .child(statusIcon(s.failed ? "error" : s.running ? "running" : "done", t, 12));
   // Opening and closing animate the cards' height (main.js `groupAnim`):
   // an explicit height that changes once, with a native transition.
   const anim = c.groupAnim(r.id);
@@ -412,7 +406,7 @@ function notice(it, c) {
   const t = c.t;
   const color = it.level === "error" ? t.ansi1 : it.level === "warning" ? t.blocked : t.dim;
   return h_flex().gap(8).items_start().text_size(12)
-    .child(div().pt(2).child(icon(it.source === "plan" ? "list-checks" : it.level === "info" ? "info" : "alert", 12).text_color(color)))
+    .child(div().pt(2).child(icon(it.level === "info" ? "info" : "alert", 12).text_color(color)))
     .child(div().flex_1().min_w(0).text_color(t.muted).child(it.spans?.length ? spansOrText(it, c, t.muted) : it.text ?? ""));
 }
 
@@ -426,84 +420,4 @@ function custom(it, c) {
     .child(v_flex().gap(4).px(12).py(8).rounded(10).border_1().border_color(t.border)
       .child(div().text_size(11).text_color(t.dim).child(it.customType ?? "message"))
       .child(div().text_size(13.5).child(prose(`cu-${it.id}`, it.text || " ", c.openLink))));
-}
-
-// A subagent (ToolDetail "agent"): its description, then the steps its run
-// produced (items with `parent` = this card), folded to "N steps" until opened.
-function agentCard(it, d, c) {
-  const t = c.t;
-  const kids = (c.children?.get(it.id) ?? []).filter((k) => k.kind !== "assistant" || k.text?.trim());
-  const open = c.expanded.has(`kids:${it.id}`);
-  const live = open ? [] : cardLive(it, c.children);
-  const head = h_flex().id(`agent-${it.id}`).h(34).px(10).gap(8).items_center().cursor_pointer()
-    .hover((s) => s.bg(t.hover)).on_click((_e, cx) => c.toggle(`kids:${it.id}`, cx))
-    .child(icon("bot", 13).text_color(t.dim))
-    .child(div().flex_none().text_size(12.5).text_color(t.muted).child("Agent"))
-    .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(d.description || it.title || it.name))
-    .when(Boolean(d.agentType), (e) => e.child(chip(d.agentType, t.muted, t)))
-    .child(h_flex().flex_none().gap(4).items_center().text_size(11.5).text_color(t.dim)
-      .child(plural(kids.length, "step")).child(icon(open ? "chevron-down" : "chevron-right", 11)))
-    .when(it.durationMs != null && it.durationMs >= 100, (e) => e.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(it.durationMs))))
-    .child(statusIcon(it.status, t));
-  let body = null;
-  if (open && kids.length) {
-    body = v_flex().border_t_1().border_color(c.line).pl(12).pr(8).py(8).gap(6)
-      .children(kids.map((k) => (k.kind === "tool" ? tool(k, c) : k.kind === "thinking" ? thinking(k, c)
-        : k.kind === "assistant" ? div().px(2).text_size(13.5).line_height("20px").child(blocks(k, c)) : item(k, c))));
-  } else if (live.length) {
-    body = v_flex().border_t_1().border_color(c.line).px(10).py(6).gap(4).children(live.map((k) => liveRow(k, c)));
-  }
-  return v_flex().rounded(10).overflow_hidden().border_1().border_color(it.status === "error" ? alpha(t.ansi1, 0.45) : t.border).bg(t.surface)
-    .child(head).children(body ? [body] : []);
-}
-
-// A step at work inside a folded agent card: a tool's title, or a thinking's seconds.
-function liveRow(k, c) {
-  const t = c.t;
-  const row = h_flex().gap(8).items_center().text_size(12).text_color(t.dim).child(spinner(11, t.working));
-  if (k.kind === "thinking") return row.child(div().flex_none().text_color(t.muted).child("Thinking…")).child(div().flex_none().child(`${secsSince(k.ts, c)}s`));
-  return row.child(div().flex_1().min_w(0).truncate().font_family(c.mono).child(k.title || k.name));
-}
-
-// A subagent's plan (item kind "plan"), replaced in place as it changes.
-function plan(it, c) {
-  const t = c.t;
-  const { done, total } = planProgress(it);
-  return v_flex().rounded(10).border_1().border_color(t.border).bg(t.surface).px(12).py(10).gap(6)
-    .child(h_flex().gap(8).items_center()
-      .child(icon("list-checks", 13).text_color(t.dim))
-      .child(div().flex_1().text_size(12.5).font_medium().text_color(t.foreground).child("Plan"))
-      .child(div().text_size(11.5).text_color(t.dim).child(`${done} of ${total} done`)))
-    .child(planSteps(it, t));
-}
-
-// A plan's progress (a subagent's card, or the strip's state.plan): how many
-// steps are done, and the step it's on (in progress, else the first pending one).
-export function planProgress(plan) {
-  const steps = plan.steps ?? [];
-  const done = steps.filter((x) => x.status === "completed").length;
-  const current = steps.find((x) => x.status === "in_progress") ?? steps.find((x) => x.status === "pending") ?? null;
-  return { done, total: steps.length, current: current?.text ?? null };
-}
-
-// Whether `next` carries on `prev` (a step's text kept), as the host's markers count it.
-export function samePlan(prev, next) {
-  return Boolean(prev && next) && next.steps.some((x) => prev.steps.some((y) => y.text === x.text));
-}
-
-export function planSteps(p, t) {
-  return v_flex().gap(6)
-    .when(Boolean(p.explanation), (e) => e.child(div().text_size(12.5).text_color(t.muted).child(p.explanation)))
-    .child(v_flex().gap(3).children((p.steps ?? []).map((x) => {
-      const st = x.status;
-      const mark = st === "completed" ? icon("circle-check", 13).text_color(t.ansi2)
-        : st === "in_progress" ? icon("circle-half", 13).text_color(t.accent) : icon("circle", 13).text_color(t.dim);
-      return h_flex().gap(8).items_start().text_size(13)
-        .child(div().pt(3).child(mark))
-        .child(div().flex_1().min_w(0).line_height("20px")
-          .text_color(st === "completed" ? t.dim : st === "in_progress" ? t.foreground : t.muted)
-          .when(st === "completed", (e) => e.line_through())
-          .when(st === "in_progress", (e) => e.font_medium())
-          .child(x.text));
-    })));
 }

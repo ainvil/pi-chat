@@ -142,8 +142,8 @@ if want keys; then
   press_sc $EK:$PK,shift effort '[ "$(d "d[\"picker\"][\"kind\"]")" = thinking ]'
   expect '[ "$(d "d[\"picker\"][\"kind\"]")" = thinking ]' "the effort key opens the thinking (effort) picker" 5
   keys esc; until_ '[ "$(d "d[\"picker\"]")" = null ]' 3 || cmd key:escape # (setup)
-  press_sc 0:$PK,shift mode '[ "$(d "d[\"flash\"] is not None")" = true ]'
-  expect '[ "$(d "d[\"flash\"]")" = "Pi has no permission modes" ]' "$(label mode): Pi has no permission modes, said in the hint line" 5
+  press_sc 48:shift cycleEffort '[ "$(d "str(d[\"flash\"]).startswith(\"Thinking: \")")" = true ]'
+  expect '[ "$(d "str(d[\"flash\"]).startswith(\"Thinking: \")")" = true ]' "Shift+Tab: the next thinking level, said in the hint line" 5
   send_text "sleep a while"
   expect '[ "$(phase)" = working ]' "Pi works" 8
   press_sc 8:ctrl stop '[ "$(phase)" = idle ]'

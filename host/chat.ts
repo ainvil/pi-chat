@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { commandLines, execFileResolved, programName, unwrapEnv } from "./process.ts";
 import { randomUUID } from "node:crypto";
 import { Timeline, toWire } from "./timeline.ts";
-import type { Item, WireItem, UserSource, ImageBlock, ToolDetail, NoticeItem, Plan } from "./timeline.ts";
+import type { Item, WireItem, UserSource, ImageBlock, NoticeItem } from "./timeline.ts";
 import { toSpans, toSpanLines, stripAnsi } from "./ansi.ts";
 import type { Span } from "./ansi.ts";
 import { mergeCommands, parseBuiltin, builtins } from "./commands.ts";
@@ -24,14 +24,13 @@ import type { SessionList } from "./sessions.ts";
 import { loadImages } from "./clipboard.ts";
 import type { Attachments } from "./attachments.ts";
 import type { ImageFile } from "./imagesize.ts";
-import { Renderer, diffLines, warmRender } from "./render.ts";
-import { presentTool, prettyArgs } from "./tools.ts";
+import { Renderer, warmRender } from "./render.ts";
 import { AgentError } from "./providers/types.ts";
 import type {
-  ProviderAdapter, AdapterHost, NormalizedEvent, EventOf, Capabilities, Ask, AskAnswer, ModelInfo, PermissionChoice, Question, AgentModel, ForkPoint, UsageLimit,
+  ProviderAdapter, AdapterHost, NormalizedEvent, EventOf, Capabilities, Ask, AskAnswer, ModelInfo, AgentModel, ForkPoint,
 } from "./providers/types.ts";
 
-export type { ModelInfo, Capabilities, UsageLimit };
+export type { ModelInfo, Capabilities };
 
 export const MAX_SNAPSHOT_ITEMS = 200;
 const MAX_SNAPSHOT_BYTES = 6 * 1024 * 1024;
@@ -45,23 +44,11 @@ const CHAT_HOST = /herdr-chat-host(\.mjs)?$|host[\\/]main\.[jt]s$/;
 export type Phase = "starting" | "idle" | "working" | "compacting" | "handoff" | "conflict" | "exited" | "error";
 /** The session is in the agent's TUI: `argv` runs it, `terminal` is the TUI's terminal once the client reports it. */
 export type Handoff = { argv: string[]; terminal: string | null; since: number };
-/** Another live writer has the session: a chat's host (`chat`, `terminal`), or an agent process outside any chat (`chat: null`). */
+/** Another live writer has the session, by its lock: a chat's host (`chat`, `terminal`), or an agent process outside any chat (`chat: null`). */
 export type Conflict = { chat: string | null; terminal: string | null; pid: number | null };
-export type ExtensionDialog = {
+export type Dialog = {
   id: string; method: "select" | "confirm" | "input" | "editor"; title: string;
   message?: string; options?: string[]; placeholder?: string; prefill?: string; timeoutAt?: number;
-};
-export type PermissionDialog = {
-  id: string; method: "permission"; title: string; message?: string;
-  tool?: { name: string; title: string; detail?: ToolDetail; args?: string };
-  choices: PermissionChoice[]; timeoutAt?: number;
-};
-export type QuestionsDialog = { id: string; method: "questions"; title: string; questions: Question[]; timeoutAt?: number };
-export type Dialog = ExtensionDialog | PermissionDialog | QuestionsDialog;
-
-const diffLinesOf = (diff: string, path: string) => {
-  const r = diffLines(diff, path);
-  return { diffLines: r.lines, added: r.added, removed: r.removed };
 };
 export type ChatState = {
   phase: Phase;
@@ -72,11 +59,7 @@ export type ChatState = {
   agentVersion: string | null;
   model: ModelInfo | null;
   thinking: string | null;
-  /** The agent's current plan (Timeline.plan), shown above the composer; null: none. */
-  plan: Plan | null;
   usage: { contextTokens: number | null; contextWindow: number | null; percent: number | null; cost: number | null } | null;
-  /** The account's usage limits (a subscription's windows, as the agent reports them: the `limits` event); null: none yet. */
-  limits: UsageLimit[] | null;
   queue: Queue;
   dialog: Dialog | null;
   dialogsPending: number;
@@ -88,7 +71,6 @@ export type ChatState = {
   provider: string;
   providerName: string;
   capabilities: Capabilities;
-  permissionMode: string | null;
   handoff: Handoff | null;
   conflict: Conflict | null;
   /** The branch of the folder (git.ts); null outside a repo. */
@@ -227,9 +209,9 @@ export class Chat {
     this.catalog = new SessionCatalog(opts.adapter.sessions, opts.cwd, () => this.state.sessionFile);
     this.state = {
       phase: "starting", error: null, cwd: opts.cwd, sessionFile: opts.session, sessionName: null, agentVersion: null,
-      model: null, thinking: null, plan: null, usage: null, limits: null, queue: { steering: [], followUp: [] }, dialog: null, dialogsPending: 0,
+      model: null, thinking: null, usage: null, queue: { steering: [], followUp: [] }, dialog: null, dialogsPending: 0,
       statuses: [], widgets: [], title: null, editorText: null, commands: [],
-      provider: this.adapter.id, providerName: this.adapter.name, capabilities: structuredClone(this.adapter.capabilities), permissionMode: null,
+      provider: this.adapter.id, providerName: this.adapter.name, capabilities: structuredClone(this.adapter.capabilities),
       // Until start() knows the session: a client may connect before it runs (main.ts listens first).
       handoff: null, conflict: null, git: null, historyPending: true,
     };
@@ -251,7 +233,7 @@ export class Chat {
     return mergeCommands(builtin, this.agentCommands);
   }
 
-  /** The agent's display name, for messages ("Pi", "Claude Code"). */
+  /** The agent's display name, for messages ("Pi"). */
   private get agent(): string {
     return this.adapter.name;
   }
@@ -304,11 +286,6 @@ export class Chat {
     if (this.flushTimer) clearTimeout(this.flushTimer);
     this.flushTimer = null;
     this.urgentQueued = false;
-    if (this.timeline.planChanged) {
-      this.timeline.planChanged = false;
-      this.state.plan = this.timeline.plan;
-      this.dirtyState.add("plan");
-    }
     if (!this.dirtyState.size && !this.timeline.dirty.size && !this.timeline.removed.size) return;
     const state: Partial<ChatState> = {};
     for (const k of this.dirtyState) (state as Record<string, unknown>)[k] = this.state[k];
@@ -336,8 +313,7 @@ export class Chat {
       start--;
     }
     items = items.slice(start);
-    // The timeline's plan: `state.plan` catches up at the next flush.
-    return { state: structuredClone({ ...this.state, plan: this.timeline.plan }), items: items.map(toWire), hasOlder: items.length < all.length };
+    return { state: structuredClone(this.state), items: items.map(toWire), hasOlder: items.length < all.length };
   }
 
   /**
@@ -350,8 +326,6 @@ export class Chat {
     this.timeline = t;
     Object.assign(this.state, state);
     t.dirty.clear();
-    t.planChanged = false;
-    this.state.plan = t.plan;
     this.dirtyState.clear();
     for (const s of this.sinks) s.snapshot();
     // The old items' image files are no longer referenced.
@@ -392,23 +366,21 @@ export class Chat {
 
   /**
    * Starts the agent on `sessionFile`, unless another live writer has it
-   * (phase "conflict"). `agentGuard: false` skips the agent's own guard: after
-   * a hand-off the holder is the chat's own TUI on its way out.
+   * (phase "conflict").
    */
-  start(sessionFile: string | null = this.state.sessionFile, opts: { agentGuard?: boolean } = {}): void {
+  start(sessionFile: string | null = this.state.sessionFile): void {
     const gen = ++this.generation;
     this.git.refresh();
     this.stopping = false;
     this.runActive = false;
     this.expectRun = 0;
     this.ready = new Promise((r) => (this.readyResolve = r));
-    const conflict = sessionFile ? this.findConflict(sessionFile, opts.agentGuard !== false) : null;
+    const conflict = sessionFile ? this.lockHolder(sessionFile) : null;
     if (conflict) {
       this.enterConflict(sessionFile!, conflict);
       return;
     }
-    // limits: the agent may come back on another account (/login), so it reports them again.
-    this.set({ phase: "starting", error: null, sessionFile, conflict: null, historyPending: sessionFile !== null, limits: null });
+    this.set({ phase: "starting", error: null, sessionFile, conflict: null, historyPending: sessionFile !== null });
     this.warm = warmRender().catch((e) => this.opts.log(`render warm-up failed: ${errText(e)}`)); // while the agent starts
     void this.boot(gen, sessionFile);
   }
@@ -429,22 +401,14 @@ export class Chat {
     return { chat: l.chat ?? null, terminal: l.terminal ?? null, pid: l.pid };
   }
 
-  private findConflict(file: string, agentGuard: boolean): Conflict | null {
-    const host = this.lockHolder(file);
-    if (host) return host;
-    if (!agentGuard) return null;
-    const agent = this.adapter.sessionHolder?.(file);
-    return agent ? { chat: null, terminal: null, pid: agent.pid } : null;
-  }
-
-  private enterConflict(file: string, c: Conflict, why?: string): void {
+  private enterConflict(file: string, c: Conflict): void {
     for (const t of this.startupTimers) clearTimeout(t);
     this.releaseLock();
     if (file !== this.state.sessionFile && this.timeline.items.length) this.replaceTimeline(this.newTimeline());
     const again = this.state.phase === "conflict" && JSON.stringify(this.state.conflict) === JSON.stringify(c);
     this.set({ phase: "conflict", conflict: c, sessionFile: file, error: null, handoff: null, historyPending: false });
     this.dropQueue();
-    if (!again) this.notice("warning", `${why ? why + "\n" : ""}${this.conflictText(c)} ${this.conflictWayOut(c)}`);
+    if (!again) this.notice("warning", `${this.conflictText(c)} ${this.conflictWayOut(c)}`);
     this.terminalState("idle");
     this.opts.onSessionFile?.(file);
     this.readyResolve?.();
@@ -527,12 +491,6 @@ export class Chat {
       info = await this.adapter.start(sessionFile, this.hostFor(gen));
     } catch (e) {
       if (gen !== this.generation) return;
-      if (e instanceof AgentError && e.sessionBusy && sessionFile) {
-        // The agent's own guard refused a second writer (Codex "active writer").
-        await this.stopAgent();
-        this.enterConflict(sessionFile, this.lockHolder(sessionFile) ?? { chat: null, terminal: null, pid: null }, errText(e));
-        return;
-      }
       if (this.adapter.alive) this.fatal(`${this.agent} failed to start: ${errText(e)}`);
       return;
     }
@@ -679,8 +637,8 @@ export class Chat {
         this.publishQueue();
         return;
       case "user_message":
-        if (ev.source || ev.parent) {
-          this.timeline.apply({ ...ev, ...this.withSkills(ev.text, ev.skills), source: ev.source ?? "extension" });
+        if (ev.source) {
+          this.timeline.apply({ ...ev, ...this.withSkills(ev.text, ev.skills) });
           this.schedule();
         } else this.onUserEcho(ev);
         return;
@@ -702,17 +660,10 @@ export class Chat {
       case "ask":
         this.onAsk(ev.ask);
         return;
-      case "ask_closed":
-        this.removeDialog(ev.id);
-        return;
       case "status":
         if (ev.text !== null) this.statusMap.set(ev.key, toSpans(ev.text.replace(/\n/g, " ")));
         else this.statusMap.delete(ev.key);
         this.set({ statuses: [...this.statusMap].map(([k, spans]) => ({ key: k, spans })) });
-        return;
-      case "limits":
-        // The account's, not the session's: kept across a session change, like the statuses.
-        this.set({ limits: ev.limits.length ? ev.limits : null });
         return;
       case "widget":
         if (ev.lines) this.widgetMap.set(ev.key, { placement: ev.placement, lines: toSpanLines(ev.lines.slice(0, 200)) });
@@ -740,9 +691,6 @@ export class Chat {
       case "thinking":
         this.set({ thinking: ev.level });
         return;
-      case "permission_mode":
-        this.set({ permissionMode: ev.mode });
-        return;
       case "capabilities":
         this.set({ capabilities: { ...this.state.capabilities, ...ev.capabilities } });
         this.set({ commands: this.menu() });
@@ -750,9 +698,6 @@ export class Chat {
       case "version":
         this.set({ agentVersion: ev.version });
         this.opts.onVersion?.(ev.version);
-        return;
-      case "commands_changed":
-        this.refreshCommands();
         return;
       case "exited":
         this.onExit(ev);
@@ -927,8 +872,8 @@ export class Chat {
     const shown = p?.item ? this.timeline.get(p.item) : undefined;
     const { text, skills } = this.withSkills(ev.text, ev.skills);
     if (shown?.kind === "user") this.timeline.confirmUser(shown, text, ev.imageBlocks ?? [], ev.ts, skills);
-    // Not one the chat sent: the agent's own route when the adapter names its sender (an extension, a
-    // background task), else from outside (typed in the agent's TUI, a send the chat no longer tracks).
+    // Not one the chat sent: the agent's own route when the adapter names its sender (an extension),
+    // else from outside (typed in the agent's TUI, a send the chat no longer tracks).
     else this.timeline.addUser(text, ev.images, p ? p.source : ev.from ? "extension" : "external", p?.from ?? ev.from, ev.ts ?? Date.now(), ev.imageBlocks ?? [], skills);
     if (p?.from) this.setCause(`Started by a message from ${p.from}.`);
     else if (!p && this.adapter.unsentMessageCause) this.setCause(this.adapter.unsentMessageCause);
@@ -967,34 +912,11 @@ export class Chat {
   private onAsk(ask: Ask): void {
     const id = ask.id;
     const title = stripAnsi(ask.title) || `${this.agent} asks`;
-    let d: Dialog;
-    switch (ask.kind) {
-      case "permission": {
-        let tool: PermissionDialog["tool"];
-        if (ask.tool) {
-          const p = presentTool(this.adapter.tools, ask.tool.name, ask.tool.args, this.opts.cwd);
-          // An edit to approve shows its change, highlighted like an edit card's.
-          const detail = p.detail.type === "edit" && p.detail.diff ? { ...p.detail, ...diffLinesOf(p.detail.diff, p.detail.path) } : p.detail;
-          tool = { name: ask.tool.name, title: p.title, detail, ...(ask.tool.args !== undefined ? { args: prettyArgs(ask.tool.args) } : {}) };
-        }
-        d = {
-          id, method: "permission", title, ...(ask.message !== undefined ? { message: stripAnsi(ask.message) } : {}),
-          ...(tool ? { tool } : {}), choices: ask.choices.map((c) => ({ ...c, label: stripAnsi(c.label) })),
-        };
-        break;
-      }
-      case "questions":
-        d = { id, method: "questions", title, questions: ask.questions };
-        break;
-      default: {
-        const x: ExtensionDialog = { id, method: ask.kind, title };
-        if (typeof ask.message === "string") x.message = stripAnsi(ask.message);
-        if (Array.isArray(ask.options)) x.options = ask.options.map((o) => stripAnsi(o));
-        if (typeof ask.placeholder === "string") x.placeholder = ask.placeholder;
-        if (typeof ask.prefill === "string") x.prefill = ask.prefill;
-        d = x;
-      }
-    }
+    const d: Dialog = { id, method: ask.kind, title };
+    if (typeof ask.message === "string") d.message = stripAnsi(ask.message);
+    if (Array.isArray(ask.options)) d.options = ask.options.map((o) => stripAnsi(o));
+    if (typeof ask.placeholder === "string") d.placeholder = ask.placeholder;
+    if (typeof ask.prefill === "string") d.prefill = ask.prefill;
     if (ask.timeoutAt !== undefined) {
       d.timeoutAt = ask.timeoutAt;
       // The agent resolves it itself at the timeout; drop it then.
@@ -1329,7 +1251,7 @@ export class Chat {
     return {};
   }
 
-  dialogAnswer(args: { dialog?: string; value?: unknown; confirmed?: unknown; cancelled?: unknown; choice?: unknown; message?: unknown; answers?: unknown }): Record<string, never> {
+  dialogAnswer(args: { dialog?: string; value?: unknown; confirmed?: unknown; cancelled?: unknown }): Record<string, never> {
     const id = String(args.dialog ?? "");
     const d = this.dialogs.find((x) => x.id === id);
     if (!d) throw new Error("That dialog is no longer open");
@@ -1339,18 +1261,6 @@ export class Chat {
     else if (d.method === "confirm") {
       if (typeof args.confirmed !== "boolean") throw new Error("confirm needs `confirmed: true|false`");
       resp = { confirmed: args.confirmed };
-    } else if (d.method === "permission") {
-      if (typeof args.choice !== "string" || !d.choices.some((c) => c.id === args.choice)) throw new Error("permission needs `choice`: one of the choice ids");
-      resp = { choice: args.choice, ...(typeof args.message === "string" && args.message ? { message: args.message } : {}) };
-    } else if (d.method === "questions") {
-      const a = args.answers;
-      if (!a || typeof a !== "object" || Array.isArray(a)) throw new Error("questions needs `answers: {questionId: string | string[]}`");
-      const answers: Record<string, string | string[]> = {};
-      for (const [k, v] of Object.entries(a as Rec)) {
-        if (typeof v === "string" || (Array.isArray(v) && v.every((x) => typeof x === "string"))) answers[k] = v;
-        else throw new Error(`Answer for ${k} must be a string or a list of strings`);
-      }
-      resp = { answers };
     } else {
       if (typeof args.value !== "string") throw new Error(`${d.method} needs a string \`value\``);
       if (d.method === "select" && d.options && !d.options.includes(args.value)) throw new Error("Not one of the options");
@@ -1377,13 +1287,6 @@ export class Chat {
 
   async setThinking(level: string): Promise<void> {
     await this.requireAgent().setThinking(level);
-  }
-
-  async setPermissionMode(mode: string): Promise<void> {
-    if (!mode) throw new Error("set_permission_mode needs `mode`");
-    const known = this.state.capabilities.permissionModes;
-    if (!known.some((m) => m.id === mode)) throw new Error(known.length ? `Not one of the permission modes: ${known.map((m) => m.id).join(", ")}` : `${this.agent} has no permission modes`);
-    await this.requireAgent().setPermissionMode(mode);
   }
 
   async compact(instructions?: string): Promise<void> {
@@ -1429,9 +1332,6 @@ export class Chat {
 
   async switchSession(path: string): Promise<void> {
     if (!path) throw new Error("switch_session needs `path`");
-    // Before anything stops (a run, the agent for a conflict, or a start in conflict): a refusal leaves the chat as it was.
-    const cant = this.adapter.cantResume?.(path);
-    if (cant) throw new Error(cant);
     if (this.state.phase === "conflict") {
       if (path !== this.state.sessionFile) this.replaceTimeline(this.newTimeline());
       this.start(path);
@@ -1439,7 +1339,7 @@ export class Chat {
       return;
     }
     const agent = this.requireAgent();
-    const conflict = path === this.state.sessionFile ? null : this.findConflict(path, true);
+    const conflict = path === this.state.sessionFile ? null : this.lockHolder(path);
     if (conflict) {
       if (this.runActive) await this.abort();
       await this.stopAgent();
@@ -1447,14 +1347,7 @@ export class Chat {
       return;
     }
     if (this.runActive) await this.abort();
-    try {
-      await agent.switchSession(path);
-    } catch (e) {
-      if (!(e instanceof AgentError && e.sessionBusy)) throw e;
-      await this.stopAgent();
-      this.enterConflict(path, this.lockHolder(path) ?? { chat: null, terminal: null, pid: null }, errText(e));
-      return;
-    }
+    await agent.switchSession(path);
     await this.afterSessionChange();
   }
 
@@ -1613,13 +1506,10 @@ export class Chat {
     });
   }
 
-  /** A live TUI process on the session: the pid the lock extension reported, the agent's own guard, else a process scan. */
+  /** A live TUI process on the session: the pid the lock extension reported, else a process scan. */
   private async tuiHolder(): Promise<number | null> {
     const f = this.readHandoffFile();
     if (typeof f?.pid === "number" && f.pid !== process.pid && pidAlive(f.pid)) return f.pid;
-    const file = this.state.sessionFile;
-    const agent = file ? this.adapter.sessionHolder?.(file) : null;
-    if (agent) return agent.pid;
     return this.processHolder(this.state.handoff?.argv ?? []);
   }
 
@@ -1630,7 +1520,7 @@ export class Chat {
     const run = unwrapEnv(argv).argv;
     const program = programName(run[0] ?? "") === "node" && run[1] ? run[1] : run[0];
     if (!token || !program) return Promise.resolve(null);
-    const names = new Set(["pi", "claude", "codex", programName(program)]);
+    const names = new Set(["pi", programName(program)]);
     return commandLines().then((procs) => {
       for (const { pid, args } of procs) {
         if (pid === process.pid || !args.includes(token)) continue;
@@ -1698,7 +1588,7 @@ export class Chat {
       this.set({ handoff: null });
     }
     if (this.adapter.alive) await this.stopAgent();
-    this.start(file, { agentGuard: !fromHandoff });
+    this.start(file);
     await this.whenReady(30_000);
     if (this.state.phase === "error") throw new Error(this.state.error ?? `${this.agent} failed to start`);
   }
@@ -1756,9 +1646,6 @@ export class Chat {
       }
       case "set_thinking":
         await this.setThinking(String(a.level ?? ""));
-        return {};
-      case "set_permission_mode":
-        await this.setPermissionMode(String(a.mode ?? ""));
         return {};
       case "compact":
         await this.compact(typeof a.instructions === "string" && a.instructions ? a.instructions : undefined);

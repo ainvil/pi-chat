@@ -199,11 +199,8 @@ export class Terminal {
   /** Prints each item once it's final (and again if a final notice's text changes). */
   observe(items: WireItem[]): void {
     for (const it of items) {
-      const own = this.render(it);
-      if (own === null) continue;
-      // A subagent's items (nested under its card) are indented.
-      const line = it.parent ? own.replace(/^/gm, "  ") : own;
-      if (this.printed.get(it.id) === line) continue;
+      const line = this.render(it);
+      if (line === null || this.printed.get(it.id) === line) continue;
       this.printed.set(it.id, line);
       this.line(line);
     }
@@ -236,8 +233,6 @@ export class Terminal {
         return `${it.level === "info" ? "·" : "!"} ${it.text}`;
       case "custom":
         return `· [${it.customType}] ${it.text.split("\n")[0]}`;
-      case "plan":
-        return null;
     }
   }
 }

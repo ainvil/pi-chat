@@ -1,4 +1,4 @@
-// chat (the herdr-chat mod): an agent (Pi, Claude Code, Codex) as a native chat in a Herdr tab. A `tab.new {mod: "chat",
+// The chat mod of herdr-chat: Pi as a native chat in a Herdr tab. A `tab.new {mod: "chat",
 // props: {chat, cwd}}` pane. It finds (or starts) the chat's herdr-chat-host in
 // a herdr-core terminal whose pane sits in this tab, hidden (hostpane.js: the
 // tab and the agents list show the agent's status, nothing draws the host),
@@ -8,7 +8,7 @@
 // (items → timeline rows: work groups, footers, activity), timeline (own
 // measured scroller), cards (rows), rich (blocks, code, diffs, output),
 // composer (text, keys, the card), chrome (footer controls, statuses,
-// widgets, queue, the plan strip, empty state), menus (slash/@ menus, pickers), dialogs,
+// widgets, queue, empty state), menus (slash/@ menus, pickers), dialogs,
 // files (open in an editor), keymap (its key bindings, kept when Herdr rebuilds
 // the app's keymap), debug (E2E dump).
 //
@@ -17,12 +17,12 @@
 //   · scroll:up|down · scroll:by:<dy> (the timeline by dy layout px: a wheel event of dy × the UI zoom pt) · hover:<itemId> · svghover:<itemId>:<k> (a diagram's ⤢ hint) · key:<k> · drop:<paths> · clear · type:<text>
 //   · wheel:<dy> (the open menu or picker, as the mouse wheel does) · outside (a press outside it)
 //   · shortcut:<action> (keys.default.json's actions, as their keys do)
-//   controls: chip:model|thinking|permission, latest, send, stop, restart,
-//   dialog:submit|cancel|choice:<id>|reason:<text>|other:<q>:<text>,
+//   controls: chip:model|thinking, latest, send, stop, restart,
+//   dialog:submit|cancel|value:<text> (the text of an input or editor dialog),
 //   picker:<n>, picker:scope:<n> (its scope tabs: /resume's folder/all, /model's accounts), copy:<itemId>, edit:<itemId>, open:<itemId>, enlarge:<itemId>:<k> (the viewer: viewer.js, its own viewer:… commands),
 //   enlarge:chip:<i>, chip-x:<i> (a composer image chip's thumbnail and ✕),
 //   widget:<key>, status:hide|show:<key>, queue:edit|move|remove:<message id> (a queued row),
-//   status:toggle-hidden, statuses (the +N popover), plan (opens or closes the plan strip's steps),
+//   status:toggle-hidden, statuses (the +N popover),
 //   handoff:return|show|close|cancel (the hand-off banner), conflict:go|take
 
 import { View, div } from "gpui-kit";
@@ -36,10 +36,10 @@ import { keepKeys } from "./keymap.js";
 import { Connection, NotTaken, readConfig, readRegistry, registeredHost, runsHost } from "./connection.js";
 import { Store } from "./store.js";
 import { Timeline } from "./timeline.js";
-import { lineOf, planProgress, row, samePlan, toolOutput } from "./cards.js";
-import { buildRows, cardLive, defaultOpen, groupCards } from "./rows.js";
+import { lineOf, row, toolOutput } from "./cards.js";
+import { buildRows, defaultOpen, groupCards } from "./rows.js";
 import { space } from "./space.js";
-import { branchChip, emptyState, footerControls, planStrip, queueChips, queueLabels, widgetTray } from "./chrome.js";
+import { branchChip, emptyState, footerControls, queueChips, queueLabels, widgetTray } from "./chrome.js";
 import { openFile } from "./files.js";
 import { linkTarget } from "./links.js";
 import { Composer } from "./composer.js";
@@ -61,8 +61,8 @@ let VIEWS = 0;
 const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
 
 // A model provider's name for the model picker's scope tabs: its id with the dashes
-// out. The agent names its providers (two Claude Code logins are two providers, so an
-// account is a tab); the mod names none of them.
+// out. The agent names its providers (two logins are two providers, so an account is a
+// tab); the mod names none of them.
 const modelTab = (p) => p.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
 export default class HerdrChat extends View {
@@ -852,11 +852,8 @@ export default class HerdrChat extends View {
 
   afterState(cx) {
     const s = this.store.state;
-    // A permission or questions card leaves the keyboard in the composer
-    // (number keys, Enter and Esc answer while it's empty).
     this.dialog.sync(s.dialog);
     this.composer.dialogKeys = s.dialog?.method === "select" || s.dialog?.method === "confirm";
-    this.composer.askCard = s.dialog?.method === "permission" || s.dialog?.method === "questions" ? s.dialog.method : null;
     if (s.editorText != null && s.editorText !== this.editorAcked) {
       // The host piles up text until it is acknowledged: only what this view hasn't added yet goes in.
       const added = this.editorAcked && s.editorText.startsWith(`${this.editorAcked}\n\n`) ? s.editorText.slice(this.editorAcked.length + 2) : s.editorText;
@@ -865,9 +862,6 @@ export default class HerdrChat extends View {
       this.req("ack_editor_text", {}, cx);
     } else if (s.editorText == null) this.editorAcked = null;
     if (this.composer.menu?.kind === "slash") this.updateMenu(cx);
-    // The strip's steps stay open while the same plan is on, not for the next one.
-    if (!samePlan(this.planShown, s.plan)) this.planOpen = false;
-    this.planShown = s.plan;
   }
 
   // ---- ops ------------------------------------------------------------------------
@@ -1176,8 +1170,8 @@ export default class HerdrChat extends View {
     if (moved) cx.notify();
   }
 
-  // The chat-scoped shortcuts (shortcuts.js, KEYS.md). The same actions for
-  // every agent; one it can't do says so.
+  // The chat-scoped shortcuts (shortcuts.js, KEYS.md). One the model can't do
+  // (a thinking level) says so.
   shortcut(a, cx) {
     this.lastShortcut = { action: a, at: Date.now() };
     this.log(`shortcut ${a}`);
@@ -1191,8 +1185,6 @@ export default class HerdrChat extends View {
         if (!this.hasThinking()) return this.flash(`${this.providerName()} has no thinking levels for this model`, cx);
         return toggle("thinking", () => this.openThinkingPicker(cx));
       case "cycleEffort": return this.cycleEffort(cx);
-      case "mode": return toggle("permission", () => this.openModePicker(cx));
-      case "cycleMode": return this.cycleMode(cx);
       case "stop":
         if (!this.store.working()) return this.flash("Nothing to stop", cx);
         return this.abort(cx);
@@ -1216,19 +1208,7 @@ export default class HerdrChat extends View {
     return this.thinkingLevels().length > 0;
   }
 
-  // Shift+Tab: the agent's next permission mode (Ask → Accept edits → Plan → …);
-  // an agent with none (Pi) cycles the thinking level instead, as its own TUI does.
-  cycleMode(cx) {
-    const s = this.store.state;
-    const modes = this.caps()?.permissionModes ?? [];
-    if (!modes.length) return this.cycleEffort(cx);
-    const i = modes.findIndex((m) => m.id === s.permissionMode);
-    const next = modes[(i + 1) % modes.length];
-    this.flash(`Mode: ${next.label}`, cx);
-    this.fire("set_permission_mode", { mode: next.id }, cx);
-  }
-
-  // The next thinking level (effort) the current model allows, wrapping around.
+  // Shift+Tab: the next thinking level (effort) the current model allows, wrapping around.
   cycleEffort(cx) {
     if (!this.hasThinking()) return this.flash(`${this.providerName()} has no thinking levels for this model`, cx);
     const levels = this.thinkingLevels();
@@ -1312,17 +1292,6 @@ export default class HerdrChat extends View {
     }, { hint: keyHint("effort") }), cx);
   }
 
-  // Permission modes (capabilities.permissionModes): Ask, Accept edits, Plan… as the agent names them.
-  openModePicker(cx) {
-    const s = this.store.state;
-    const items = (s.capabilities?.permissionModes ?? []).map((m) => ({ value: m.id, label: m.label, detail: m.description ?? "", current: m.id === s.permissionMode }));
-    if (!items.length) return this.flash(`${this.providerName()} has no permission modes`, cx);
-    this.openPicker(new Picker("permission", "Permission mode", items, (it, cx) => {
-      this.closePicker(cx);
-      this.fire("set_permission_mode", { mode: it.value }, cx);
-    }, { hint: keyHint("mode") }), cx);
-  }
-
   // What the agent can do (state.capabilities); null until the host says.
   caps() {
     return this.store.state.capabilities ?? null;
@@ -1332,12 +1301,6 @@ export default class HerdrChat extends View {
   // (`"cost": false`; readConfig, as the updater last read it: at start and on each welcome).
   costShown() {
     return this.caps()?.cost !== false && this.updater.cfg?.showCost !== false;
-  }
-
-  // Whether the usage limits chip may show: settings.json doesn't hide it (`"limits": false`). Not before the
-  // settings are read, so a restored chat's chip never flashes in and out.
-  limitsShown() {
-    return this.updater.cfg?.showLimits === true;
   }
 
   thinkingLevels() {
@@ -1436,12 +1399,6 @@ export default class HerdrChat extends View {
     const pk = this.picker;
     const m = this.composer.menu?.items?.length ? this.composer.menu : null;
     const dlg = this.store.state.dialog;
-    // A permission or questions card, the composer empty: 1–9, ↑↓, Space, Enter, Esc answer it.
-    if (!pk && !m && dlg && this.composer.askCard && !this.composer.value.trim() && this.askAction(a, dlg, cx)) {
-      this.debug.mark();
-      cx.notify();
-      return;
-    }
     if (!pk && !m && dlg && this.composer.dialogKeys && !this.composer.value.trim() && ["herdrchat_up", "herdrchat_down", "herdrchat_enter"].includes(a)) {
       const n = dlg.method === "select" ? (dlg.options ?? []).length : 2;
       if (a === "herdrchat_enter") {
@@ -1471,32 +1428,6 @@ export default class HerdrChat extends View {
     cx.notify();
   }
 
-  askAction(a, d, cx) {
-    const digit = /^herdrchat_digit_(\d)$/.exec(a);
-    if (d.method === "permission") {
-      const n = (d.choices ?? []).length;
-      if (digit) return this.answer("choice", this.dialog.choiceFor(d, Number(digit[1])), cx), true;
-      if (a === "herdrchat_enter") return this.answer("choice", this.dialog.choiceFor(d, "enter"), cx), true;
-      if (a === "herdrchat_escape") {
-        const deny = this.dialog.choiceFor(d, "escape");
-        if (deny) this.answer("choice", deny, cx); else this.answer("cancel", null, cx);
-        return true;
-      }
-      if ((a === "herdrchat_up" || a === "herdrchat_down") && n) { this.dialog.sel = (this.dialog.sel + (a === "herdrchat_up" ? -1 : 1) + n) % n; return true; }
-      return false;
-    }
-    if (d.method === "questions") {
-      const key = /^herdrchat_(up|down|space|enter)$/.exec(a)?.[1];
-      if (a === "herdrchat_escape") this.answer("cancel", null, cx);
-      else if (digit) this.dialog.form.digit(Number(digit[1]));
-      else if (key) { const ans = this.dialog.form.key(key); if (ans) this.answer("answers", ans, cx); }
-      else return false;
-      this.dialog.reveal(); // the highlight's question on screen, when the card scrolls
-      return true;
-    }
-    return false;
-  }
-
   answer(kind, value, cx) {
     const d = this.store.state.dialog;
     if (!d) return;
@@ -1504,8 +1435,6 @@ export default class HerdrChat extends View {
     if (kind === "cancel") args = { dialog: d.id, cancelled: true };
     else if (kind === "confirm") args = { dialog: d.id, confirmed: Boolean(value) };
     else if (kind === "submit") args = { dialog: d.id, value: this.dialog.value() };
-    else if (kind === "choice") { if (!value) return; args = { dialog: d.id, ...value }; }
-    else if (kind === "answers") { if (!value) return; args = { dialog: d.id, answers: value }; }
     else args = { dialog: d.id, value };
     this.lastAnswer = { ...args, at: Date.now() };
     this.fire("dialog_answer", args, cx);
@@ -1716,11 +1645,9 @@ export default class HerdrChat extends View {
   // The click handlers' code, by name (also `chat.click:<name>`).
   control(name, cx) {
     const what = name;
-    const d = this.store.state.dialog;
     switch (what) {
       case "chip:model": return this.openModelPicker(cx);
       case "chip:thinking": return this.openThinkingPicker(cx);
-      case "chip:permission": return this.openModePicker(cx);
       case "handoff:return": return this.returnToChat(cx);
       case "handoff:show": return this.showHandoff(cx);
       case "handoff:close": return this.closeTui(cx);
@@ -1738,7 +1665,6 @@ export default class HerdrChat extends View {
         return this.flash(`Copied ${what}`, cx);
       }
       case "status:toggle-hidden": this.showHidden = !this.showHidden; break;
-      case "plan": this.planOpen = !this.planOpen; break;
       case "latest": this.timeline.toBottom(); break;
       case "send": return this.send(cx);
       case "stop": return this.abort(cx);
@@ -1749,17 +1675,7 @@ export default class HerdrChat extends View {
       case "dialog:submit": return this.answer("submit", null, cx);
       case "dialog:cancel": return this.answer("cancel", null, cx);
       default:
-        if (what.startsWith("dialog:choice:")) {
-          const ch = d?.choices?.find((x) => x.id === what.slice(14));
-          if (ch) return this.answer("choice", this.dialog.choiceAnswer(ch), cx);
-          break;
-        }
-        if (what.startsWith("dialog:reason:")) { this.dialog.field?.set_value?.(what.slice(14)); break; }
-        if (what.startsWith("dialog:other:")) { // dialog:other:<question index>:<text>
-          const [qi, ...rest] = what.slice(13).split(":");
-          this.dialog.form?.setOther(Number(qi), rest.join(":"));
-          break;
-        }
+        if (what.startsWith("dialog:value:")) { this.dialog.field?.set_value?.(what.slice(13)); break; }
         if (what.startsWith("picker:scope:")) return this.picker?.scope(Number(what.slice(13)), cx);
         if (what.startsWith("picker:")) return this.picker?.choose(Number(what.slice(7)), cx);
         if (what.startsWith("copy:")) {
@@ -2049,23 +1965,20 @@ export default class HerdrChat extends View {
     const rows = buildRows(this.store.items, s);
     const group = (r) => {
       const open = this.groups.get(r.id) ?? defaultOpen(r);
-      return { items: r.items.map((x) => x.id), open, cards: groupCards(r, open, rows.children).map((x) => x.id) };
+      return { items: r.items.map((x) => x.id), open, cards: groupCards(r, open).map((x) => x.id) };
     };
     return {
       chat: this.chat, cwd: this.cwd, props: props(), renders: this.renders ?? 0,
       connection: { status: this.conn.status, error: this.conn.error, connects: this.conn.connects, autoStart: this.conn.autoStart, link: this.conn.link?.kind ?? null },
       seq: this.store.seq, snapshots: this.store.snapshots,
       provider: s.provider ?? this.conn.provider ?? this.provider ?? null, providerName: this.providerName(),
-      capabilities: s.capabilities ?? null, permissionMode: s.permissionMode ?? null,
+      capabilities: s.capabilities ?? null,
       phase: s.phase, error: s.error, model: s.model ? `${s.model.provider}/${s.model.id}` : null, thinking: s.thinking,
-      sessionFile: s.sessionFile, sessionName: s.sessionName, usage: s.usage, limits: s.limits ?? null, queue: s.queue,
-      plan: s.plan?.steps?.length ? { ...planProgress(s.plan), steps: s.plan.steps.map((x) => [x.text, x.status]), open: Boolean(this.planOpen) } : null,
-      dialog: s.dialog ? { id: s.dialog.id, method: s.dialog.method, title: s.dialog.title, value: this.dialog.field ? this.dialog.value() : null, commandShown: this.dialog.commandShown ?? null,
-        ...this.dialog.form?.debugState() } : null,
+      sessionFile: s.sessionFile, sessionName: s.sessionName, usage: s.usage, queue: s.queue,
+      dialog: s.dialog ? { id: s.dialog.id, method: s.dialog.method, title: s.dialog.title, value: this.dialog.field ? this.dialog.value() : null } : null,
       statuses: s.statuses.map((x) => ({ key: x.key, text: x.spans.map((y) => y.text).join("") })),
       widgets: s.widgets.map((w) => w.key), commands: s.commands.length, commandNames: s.commands.map((c) => c.name),
-      items: this.store.items.map((it) => ({ id: it.id, kind: it.kind, ...(it.parent ? { parent: it.parent } : {}), ...(it.status ? { status: it.status } : {}), ...(it.streaming ? { streaming: true } : {}),
-        ...(it.detail?.type === "agent" ? { live: cardLive(it, rows.children).map((x) => x.id) } : {}),
+      items: this.store.items.map((it) => ({ id: it.id, kind: it.kind, ...(it.status ? { status: it.status } : {}), ...(it.streaming ? { streaming: true } : {}),
         ...(it.kind === "user" ? { text: it.text.slice(0, 200), source: it.source, from: it.from ?? null, skills: skillsOf(it).map((s) => s.name) } : {}),
         ...(it.kind === "tool" ? { name: it.name, title: it.title, images: it.images ?? [] } : {}),
         ...(it.kind === "assistant" ? { len: it.text.length, stopReason: it.stopReason ?? null } : {}),
@@ -2101,7 +2014,7 @@ export default class HerdrChat extends View {
         ...(r.footer ? { footer: r.footer } : {}), ...(r.kind === "item" ? { item: r.item.kind } : {}) })),
       activity: this.activity(), lastCopy: this.lastCopy ?? null,
       codeViews: [...this.codeViews.keys()], codeBlocks: [...this.codeSel].map(([key, v]) => ({ key, linesW: Math.round(v.linesW), viewW: Math.round(v.viewW), sel: v.sel, focused: Boolean(v.focus?.is_focused?.()) })), lastOpen: this.lastOpen ?? null, editorTerm: this.editorTerm ?? null,
-      statusesShown: this.visibleStatuses().map((x) => x.key), statusesHidden: this.prefs.hiddenStatuses, footerChips: this.footerChips ?? null, footerLimits: this.footerLimits ?? null, branch: this.branchShown ?? null,
+      statusesShown: this.visibleStatuses().map((x) => x.key), statusesHidden: this.prefs.hiddenStatuses, footerChips: this.footerChips ?? null, branch: this.branchShown ?? null,
       update: { ...this.updater.dump(this.conn.welcome), healing: this.healing ?? null },
       widgetsOpen: this.prefs.widgetsOpen, themeSent: Boolean(this.themeSent), themeOk: this.themeOk ?? null,
       enlarged: this.enlarged ?? null, svgHover: this.svgHover ?? null, svgSizes: Object.fromEntries(this.svgSizes),
@@ -2167,7 +2080,7 @@ export default class HerdrChat extends View {
     for (let i = items.length - 1; i >= 0 && i >= items.length - 40; i--) {
       const it = items[i];
       if (it.kind === "tool" && (it.status === "running" || it.status === "pending")) return { text: `Running ${it.name}`, since: it.ts };
-      // Its row counts the seconds, or the live row of the folded card it's in (rows.js liveSteps).
+      // Its row counts the seconds.
       if (it.kind === "thinking" && it.streaming) return { text: "Working", since: null };
       if (it.kind === "assistant" && it.streaming) return { text: it.text ? "Writing" : "Working", since: null };
       if (it.kind === "user") break;
@@ -2214,7 +2127,7 @@ export default class HerdrChat extends View {
       setSvgHover: (key, on, cx) => this.setSvgHover(key, on, cx), groupOpen: (id) => this.groups.get(id),
       groupAnim: (id) => this.groupAnims.get(id) ?? null, groupMeasured: (id, h, cx) => this.groupMeasured(id, h, cx),
       modelName: (m) => this.modelName(m), showCost: this.costShown(),
-      children: this.children, color: (fg) => (fg?.startsWith("#") ? fg : theme()[fg] ?? null),
+      color: (fg) => (fg?.startsWith("#") ? fg : theme()[fg] ?? null),
     };
   }
 
@@ -2253,7 +2166,6 @@ export default class HerdrChat extends View {
     const t = theme();
     const s = this.store.state;
     const rows = (this.rows = space(buildRows(this.store.items, s)));
-    this.children = rows.children;
     const c = this.ctx(t);
     const empty = this.isEmpty();
     const banner = this.banner(t);
@@ -2270,7 +2182,7 @@ export default class HerdrChat extends View {
     const keyName = (a, plain) => (chordOf(a) === "enter" ? plain : keyHint(a));
     const sendKey = keyName("steer", "Enter");
     const followKey = keyName("followUp", null);
-    const hintText = this.flashText?.text ?? (s.dialog ? (s.dialog.method === "permission" ? "Answer above · Esc denies" : "Answer above · Esc cancels") : working
+    const hintText = this.flashText?.text ?? (s.dialog ? "Answer above · Esc cancels" : working
       ? [sendKey && `${sendKey} ${s.capabilities?.steer === false ? "queues" : "steers"}`, followKey && `${followKey} after this run`, "Esc stops"].filter(Boolean).join(" · ")
       : this.composer.focused && !this.composer.value ? [sendKey && `${sendKey} sends`, "Shift+Enter new line", "/ commands", "@ files"].filter(Boolean).join(" · ") : null);
     const composer = Popup.new("composer-anchor", this.composer.view(t, { ...c, working, footer, action: (a, cx) => this.action(a, cx) }))
@@ -2280,7 +2192,7 @@ export default class HerdrChat extends View {
     const bottom = v_flex().id("chat-bottom").w_full().gap(8)
       .on_size_change((sz, cx) => { if (sz.height !== this.bottomH) { this.bottomH = sz.height; this.debug.mark(); } })
       .when(Boolean(s.dialog), (e) => e.child(this.dialog.view(s.dialog, s.dialogsPending, t, (k, v, cx) => this.answer(k, v, cx), c)))
-      .children([widgetTray(this, above, t), queueChips(this, s, t), planStrip(this, s, t)].filter(Boolean))
+      .children([widgetTray(this, above, t), queueChips(this, s, t)].filter(Boolean))
       .child(composer)
       .children([widgetTray(this, below, t)].filter(Boolean))
       // The hint line, and the branch at its right end.
@@ -2315,8 +2227,8 @@ export default class HerdrChat extends View {
         .when(!this.timeline.sticky, (e) => e.child(div().absolute().bottom(0).left(0).right(0).h(16).bg(alpha(t.background, 0.92)))))
       // ↓ Latest sits on the timeline's bottom edge, over the gap above the composer, not the text.
       // pt: room between the last output and the composer (feedback row 5)
-      // It shrinks to the chat's height when a dialog card is taller than that (many questions, long
-      // options): the card's list scrolls (dialogs.js), and its Submit and the composer stay on screen.
+      // It shrinks to the chat's height when a dialog card is taller than that (many or long
+      // options): the card's list scrolls (dialogs.js), and the composer stays on screen.
       .child(div().relative().flex_shrink_1().min_h(0).flex().flex_col().pt(20).pb(6).child(this.column(bottom).min_h(0))
         .when(!this.timeline.sticky, (e) => e.child(div().absolute().top(-14).left(0).right(0).flex().justify_center()
           .child(h_flex().id("latest").h(26).px(11).gap(6).items_center()

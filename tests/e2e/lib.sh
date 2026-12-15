@@ -203,8 +203,8 @@ stop_pump() { [ -z "$PUMP_PID" ] || { kill "$PUMP_PID" 2>/dev/null; wait "$PUMP_
 # own chord.js: then a broken label would pass). $1: one of the chords the flows check.
 label() {
   case "$OS:$1" in
-    Darwin:model) echo "⇧⌘M" ;; Darwin:model-y) echo "⇧⌘Y" ;; Darwin:mode) echo "⇧⌘A" ;; Darwin:focus) echo "⌘L" ;; Darwin:copy) echo "⌘C" ;;
-    *:model) echo "Ctrl+Shift+M" ;; *:model-y) echo "Ctrl+Shift+Y" ;; *:mode) echo "Ctrl+Shift+A" ;; *:focus) echo "Ctrl+L" ;; *:copy) echo "Ctrl+C" ;;
+    Darwin:model) echo "⇧⌘M" ;; Darwin:model-y) echo "⇧⌘Y" ;; Darwin:focus) echo "⌘L" ;; Darwin:copy) echo "⌘C" ;;
+    *:model) echo "Ctrl+Shift+M" ;; *:model-y) echo "Ctrl+Shift+Y" ;; *:focus) echo "Ctrl+L" ;; *:copy) echo "Ctrl+C" ;;
     *) echo "label: no label for $1" >&2; return 1 ;;
   esac
 }

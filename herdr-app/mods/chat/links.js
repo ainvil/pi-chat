@@ -1,4 +1,4 @@
-// A link clicked in markdown the chat draws (an answer, a dialog, a question): what it points at.
+// A link clicked in markdown the chat draws (an answer, a dialog): what it points at.
 // Links come from agent output, so only two kinds open: a web page (http/https, the app's own
 // opener) and a local file (the editor, as a tool card's path: main.js openFile). Every other
 // scheme, and a network path (Windows would sign in to that server), is refused.

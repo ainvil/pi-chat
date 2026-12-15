@@ -22,7 +22,7 @@ if want dialogs; then
     note "the dialog field had \"$(d 'd["dialog"]["value"]')\": retyping"
     cmd focus; sleep 0.3; keys 0:$PK backspace; type_slow nightly
   done
-  until_ '[ "$(d "d[\"dialog\"][\"value\"]")" = nightly ]' 1 || { by_command "the dialog's field took no keys"; cmd "click:dialog:reason:nightly"; }
+  until_ '[ "$(d "d[\"dialog\"][\"value\"]")" = nightly ]' 1 || { by_command "the dialog's field took no keys"; cmd "click:dialog:value:nightly"; }
   shot dialogs-2-input 0.3
   [ "$(d 'd["composer"]["text"]')" = "" ] && ok "typing went to the dialog's field, not the composer" || fail "composer got: $(d 'd["composer"]["text"]')"
   cmd click:dialog:submit

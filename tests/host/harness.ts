@@ -232,5 +232,3 @@ export async function startHost(opts: HostOptions): Promise<Host> {
 }
 
 export const idle = (c: ChatClient) => c.state.phase === "idle";
-/** The chat's plan as the strip shows it: [text, status] per step, or null. */
-export const strip = (c: { state: any }): [string, string][] | null => c.state.plan?.steps.map((s: any) => [s.text, s.status]) ?? null;
