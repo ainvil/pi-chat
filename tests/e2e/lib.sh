@@ -296,14 +296,6 @@ for s in doc.get("spaces", []):
 # Terminal $2 has one pane, in tab $1, hidden.
 hidden_in() { [ "$(node_of "$2" | awk -v t="$1" '$1 == t && $3 == "hidden"' | wc -l | tr -d ' ')" = 1 ] && [ "$(node_of "$2" | wc -l | tr -d ' ')" = 1 ]; }
 app_ls() { "$APP" ls; }
-# Whether the app (not only the core) knows terminal $1 as an idle or done agent: Herdr's app
-# learns a terminal's status a moment after the core, and new-chat.continue reads the app's
-# view. Wait on this before running a command that looks at an agent's status.
-app_sees_agent() {
-  app_ls | python3 -c 'import json,sys
-t = [x for s in json.load(sys.stdin)["spaces"] for tb in s["tabs"] for x in tb["terminals"] if x["terminal"] == sys.argv[1]]
-sys.exit(0 if t and t[0].get("app") and t[0].get("status") in ("idle", "done") else 1)' "$1"
-}
 active_tab() { "$APP" ls | python3 -c "import json,sys; d=json.load(sys.stdin); print([t['id'] for s in d['spaces'] for t in s['tabs'] if t['active'] and s['active']][0])"; }
 # $1 file name: the app's current frame (`herdr-app shot` draws it, even for
 # a hidden window, since herdr-app 0.1.16); $2: a moment to settle first.
@@ -328,9 +320,6 @@ install_mods() {
   for m in "$REPO"/herdr-app/mods/*/; do
     [ -f "$m/main.js" ] || continue
     local name; name=$(basename "$m")
-    # chat-agents / chat-side / chat-menu extend the app's shipped agents list, sheet-side and menu: only once the app
-    # wrote them (it does at start), and only a Herdr that ships them (sheet-side: 0.1.19+).
-    case "$name" in chat-agents) [ -f "$HERDR_APP_HOME/mods/agents/main.js" ] || continue ;; chat-side) [ -f "$HERDR_APP_HOME/mods/sheet-side/main.js" ] || continue ;; chat-menu) [ -f "$HERDR_APP_HOME/mods/menu/main.js" ] || continue ;; esac
     mkdir -p "$HERDR_APP_HOME/mods/$name"
     # Files only (no jsconfig/d.ts the app writes); copy then replace keeps reloads atomic enough.
     (cd "$m" && find . -type f ! -name '*.d.ts' ! -name 'jsconfig.json' ! -name 'config.json' | while read -r f; do

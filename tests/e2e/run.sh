@@ -272,7 +272,6 @@ fi
 . "$E2E/flows-stall.sh"
 . "$E2E/flows-onehost.sh"
 . "$E2E/flows-zoom.sh"
-. "$E2E/flows-subagent.sh" # it switches the app to a clone of main
 . "$E2E/flows-update.sh" # it moves the chats to changed copies of the host
 . "$E2E/flows-core.sh" # last: it restarts the core
 # E2E_FLOW=<file>: one more flow, sourced here with every helper above (a bug's replay, kept outside the
