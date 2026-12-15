@@ -110,7 +110,8 @@ test("same records: the WebSocket client gets what the JSONL client gets, and it
     const wsTurnOf = () => withoutPings(ws!.records.slice(wsFrom)).filter((r) => r.t !== "res");
     const tcpTurn = withoutPings(tcp.records.slice(tcpFrom));
     await ws.until(() => wsTurnOf().length >= tcpTurn.length, 5000, "the WebSocket client catches up");
-    const wsTurn = wsTurnOf();
+    // Only as many as the JSONL client had when the turn ended: the usage record that follows may have come since.
+    const wsTurn = wsTurnOf().slice(0, tcpTurn.length);
     const kinds = wsTurn.flatMap((r) => (r.upsert ?? []).map((i: Rec) => i.kind));
     assert.ok(kinds.includes("tool") && kinds.at(-1) === "assistant", `the turn's items came over the WebSocket: ${kinds}`);
     assert.deepEqual(wsTurn.map(withoutSeq), tcpTurn.map(withoutSeq));
