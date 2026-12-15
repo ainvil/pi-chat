@@ -6,7 +6,6 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { lockPath } from "../../host/registry.ts";
 import { ROOT, sleep } from "./harness.ts";
@@ -25,7 +24,7 @@ async function load(t: TestContext, env: { HERDR_CHAT_HOST?: string; HERDR_CHAT_
     t.after(() => set(was));
   }
   const handlers: Record<string, Handler> = {};
-  const mod = await import(pathToFileURL(EXT).href);
+  const mod = await import(EXT);
   mod.default({ on: (name: string, fn: Handler) => (handlers[name] = fn) });
   return handlers;
 }

@@ -1,8 +1,9 @@
 // The Pi child process: spawn in its own process group, LF framing with a size
 // cap, request correlation, stderr tail, checked teardown.
+import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { LineFramer, MAX_RECORD_BYTES, MAX_REPLY_BYTES } from "../../framing.ts";
-import { groupAlive, killGroup, spawnResolved } from "../../process.ts";
+import { groupAlive, killGroup } from "../../process.ts";
 import type { Oversized } from "../../framing.ts";
 import { AgentError } from "../types.ts";
 
@@ -44,7 +45,7 @@ export class PiProcess {
   onBadLine: (line: string) => void = () => {};
 
   constructor(opts: SpawnOptions) {
-    this.child = spawnResolved(opts.command, opts.args, { cwd: opts.cwd, env: opts.env, stdio: ["pipe", "pipe", "pipe"], ownGroup: true });
+    this.child = spawn(opts.command, opts.args, { cwd: opts.cwd, env: opts.env, stdio: ["pipe", "pipe", "pipe"], detached: true });
     this.pid = this.child.pid;
     // Replies frame up to MAX_REPLY_BYTES (get_messages carries a whole session); events keep
     // the record cap, as a larger one couldn't be shown anyway.

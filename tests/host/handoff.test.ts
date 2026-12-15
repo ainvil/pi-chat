@@ -33,13 +33,9 @@ function setTerminal(hc: string, address: string, state: "live" | "finished" | n
   else rmSync(f, { force: true });
 }
 
-/**
- * The hand-off argv's env and program, past its env wrapper (`env K=V …`, or node's on Windows) and the node
- * that runs a script there (process.ts withEnv, resolveCommand).
- */
+/** The hand-off argv's env and program, past its `env K=V …` (process.ts withEnv). */
 function tuiLaunch(argv: string[]): { env: Record<string, string>; prog: string; args: string[] } {
-  const { env, argv: run } = unwrapEnv(argv);
-  const [prog, ...args] = run[0] === process.execPath && run[1] ? run.slice(1) : run;
+  const { env, argv: [prog, ...args] } = unwrapEnv(argv);
   return { env, prog: prog!, args };
 }
 
@@ -49,8 +45,7 @@ function runTui(h: Host, given: string[], opts: { reportSession?: boolean } = {}
   const env: Record<string, string> = { ...(process.env as Record<string, string>), FAKE_PI_SPEED: "4", ...(opts.reportSession !== false ? launch.env : {}) };
   delete env.HERDR_CHAT_HOST;
   assert.equal(launch.prog, FAKE_PI);
-  // The script through node, as the env wrapper's resolved command runs it on Windows.
-  const proc = spawn(process.execPath, [launch.prog, "--mode", "rpc", ...launch.args, "--session-dir", join(h.dir, "sessions")], { stdio: ["pipe", "pipe", "inherit"], env, cwd: h.cwd });
+  const proc = spawn(launch.prog, ["--mode", "rpc", ...launch.args, "--session-dir", join(h.dir, "sessions")], { stdio: ["pipe", "pipe", "inherit"], env, cwd: h.cwd });
   let out = "";
   proc.stdout!.on("data", (d) => (out += d));
   return {
@@ -81,7 +76,7 @@ test("hand-off: the TUI forks and exits; the host resumes by itself on the sessi
     const { argv } = await c.req("handoff");
     const report = join(h.stateDir, "handoff", "c-test.json");
     assert.deepEqual(tuiLaunch(argv), { env: { HERDR_CHAT_HANDOFF: report }, prog: FAKE_PI, args: ["--session", original] });
-    if (process.platform !== "win32") assert.deepEqual(argv, ["env", `HERDR_CHAT_HANDOFF=${report}`, FAKE_PI, "--session", original], "env runs it on macOS and Linux");
+    assert.deepEqual(argv, ["env", `HERDR_CHAT_HANDOFF=${report}`, FAKE_PI, "--session", original]);
     assert.equal(c.state.phase, "handoff");
     assert.equal(readLock(original), null, "lock released for the TUI");
     assert.deepEqual({ ...c.state.handoff, since: typeof c.state.handoff.since }, { argv, terminal: null, since: "number" });

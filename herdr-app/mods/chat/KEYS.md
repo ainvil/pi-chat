@@ -8,7 +8,7 @@ composer.
 
 The defaults below are macOS's (`keys.default.json`).
 
-**On Linux and Windows** `keys.default.linux.json` replaces the chords that differ there:
+**On Linux** `keys.default.linux.json` replaces the chords that differ there:
 Ctrl where macOS has ⌘ (Super belongs to the desktop), on chords that Herdr's
 own Linux keys, the desktop and the chat's text fields leave free:
 

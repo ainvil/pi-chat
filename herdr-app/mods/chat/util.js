@@ -3,7 +3,6 @@
 import { div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { appHome, settings } from "herdr";
-import { randomBytes, randomUUID } from "crypto";
 
 export const MOD = "chat"; // the folder: mods/chat (also the pane title)
 export const icon = (name, size = 14) => svg(`mods/${MOD}/icons/${name}.svg`).size(size).flex_none();
@@ -161,33 +160,15 @@ export function absTime(ts) {
 
 export const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 
-// Paths with either separator (Windows writes \, and C:/… works there too) compared as /-paths;
-// with a drive letter, case aside, as Windows does.
-const slashed = (p) => String(p ?? "").replace(/\\/g, "/");
-const fold = (p) => (/^[A-Za-z]:\//.test(p) ? p.toLowerCase() : p);
-/** Whether `p` is `dir` or under it, and the rest after it ("" for `dir` itself), else null; both with either separator. */
+/** The rest of `p` after the folder `dir` ("" for `dir` itself), or null when `p` isn't under it. */
 function under(p, dir) {
-  const a = slashed(p), d = slashed(dir).replace(/\/+$/, "");
+  const a = String(p ?? ""), d = String(dir ?? "").replace(/\/+$/, "");
   if (!d) return null;
-  if (fold(a) === fold(d)) return "";
-  return fold(a).startsWith(fold(d) + "/") ? a.slice(d.length + 1) : null;
+  if (a === d) return "";
+  return a.startsWith(d + "/") ? a.slice(d.length + 1) : null;
 }
-/** A path's last part, with either separator. */
-export const baseName = (p) => slashed(p).split("/").pop();
-
-// `n` random hex digits. Buffer.toString("hex") comes back empty in the app's runtime on Windows (Herdr 0.1.18):
-// randomUUID there, else Math.random (ids, not secrets).
-export function hexId(n) {
-  let s = "";
-  try {
-    s = randomBytes(Math.ceil(n / 2)).toString("hex");
-  } catch {}
-  if (s.length < n) try {
-    s = randomUUID().replace(/-/g, "");
-  } catch {}
-  while (s.length < n) s += Math.random().toString(16).slice(2);
-  return s.slice(0, n);
-}
+/** A path's last part. */
+export const baseName = (p) => String(p ?? "").split("/").pop();
 
 // A path under the app home, relative to it (what image() takes), else null.
 export function homeRel(p, appHomeDir) {
@@ -218,7 +199,7 @@ export function tildePath(p, homeDir) {
   const rest = homeDir ? under(p, homeDir) : null;
   const t = rest === null ? p : rest ? `~/${rest}` : "~";
   if (t.length <= 36) return t;
-  return "…/" + slashed(t).split("/").filter(Boolean).slice(-2).join("/");
+  return "…/" + t.split("/").filter(Boolean).slice(-2).join("/");
 }
 
 export function shortPath(p, cwd) {
