@@ -247,7 +247,6 @@ A chat whose host started before an install runs older code (protocol.md v3.5).
 | A long session's history (over 8 MiB) doesn't load after a restart | `resume.test.ts` "a session whose history is over 8 MiB": an 11 MiB session, every turn back, no warning |
 | A restart unpins the chat in the agents list (the pin was the old host terminal's) | E2E `update`: A pinned, restarted on a new host terminal, still pinned |
 | A working chat is cut off mid-turn | E2E `update`: B, asked while it works, keeps its old host and restarts once stopped |
-| A sub-agent's host is restarted (its parent loses it) | E2E `update`: the sub-agent's pid and terminal unchanged |
 | A chat waiting on its own sub-agents restarts, and their reports go to a dead terminal | not covered (quiet() requires no live child of the host's terminal) |
 | A new host still on another build restarts again and again | E2E `update`: no second restart; not covered: a host that comes back on another build |
 | A clone's edited host code makes every chat look outdated | not covered (a host started after `installedAt` never counts) |

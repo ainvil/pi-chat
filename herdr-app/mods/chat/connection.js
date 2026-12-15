@@ -47,11 +47,9 @@ export async function readRegistry(chat) {
   }
 }
 
-// Whether a terminal runs a host (herdr-chat-host, or herdr-chat-subagent for a
-// sub-agent; a template runs it as `sh -c '…/herdr-chat-subagent …'`). After
-// herdr-core restarts, it brings a kept terminal back as a login shell with
-// the same labels: that shell is no host.
-const HOST_BIN = /herdr-chat-(host|subagent)\b/;
+// Whether a terminal runs a host. After herdr-core restarts, it brings a kept
+// terminal back as a login shell with the same labels: that shell is no host.
+const HOST_BIN = /herdr-chat-host\b/;
 
 // The host's argv with NAME=value env first: /usr/bin/env and the sh shim on macOS and Linux;
 // on Windows (no sh) the install names bin/herdr-chat-host.mjs, which node runs and which
@@ -96,7 +94,7 @@ const START_MAX = 60000;
 export class NotTaken extends Error {}
 
 export class Connection {
-  // opts: {chat, cwd, attachOnly (never start a host), place: () => ({space, tab}) | null (a host starts only once the chat's tab is known), session, hostEnv, onRecord(rec, cx), onChange(cx), log}
+  // opts: {chat, cwd, place: () => ({space, tab}) | null (a host starts only once the chat's tab is known), session, hostEnv, onRecord(rec, cx), onChange(cx), log}
   constructor(opts) {
     this.o = opts;
     this.status = "connecting"; // connecting | starting | connected | reconnecting | stopped | failed
@@ -176,7 +174,7 @@ export class Connection {
   startingUp() {
     if (this.connects || this.closed) return false;
     if (this.started) return Date.now() - this.started.at < 4000;
-    return !this.o.attachOnly && this.autoStart && !this.startFailed && !this.o.place?.();
+    return this.autoStart && !this.startFailed && !this.o.place?.();
   }
 
   // One connection attempt and, when it works, its whole read loop.
@@ -243,12 +241,6 @@ export class Connection {
   // Two starts at once can still happen (two windows on one core): the host
   // refuses to be a chat's second (host/claim.ts), so this only saves a process.
   async ensureHost(cx, entry) {
-    // A sub-agent's chat only attaches: its host is the parent's to start and end.
-    if (this.o.attachOnly) {
-      if (this.hostTerminal()) this.set(this.connects ? "reconnecting" : "starting", null, cx);
-      else this.set("stopped", "The sub-agent ended", cx);
-      return;
-    }
     // A start that failed stays failed (its error shown) until Retry (restart).
     if (this.startFailed) return;
     if (this.hostTerminal() || this.startPending()) {

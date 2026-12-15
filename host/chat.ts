@@ -40,7 +40,7 @@ const STARTUP_DIALOG_HINT_MS = 10_000;
 const STARTUP_TIMEOUT_MS = 45_000;
 const COMMAND_HINT_MS = 10_000;
 // A chat host's own command line (bin/herdr-chat-host or its .mjs, or host/main.ts/.js run by node): not a TUI.
-const CHAT_HOST = /herdr-chat-(host|subagent)(\.mjs)?$|host[\\/]main\.[jt]s$/;
+const CHAT_HOST = /herdr-chat-host(\.mjs)?$|host[\\/]main\.[jt]s$/;
 
 export type Phase = "starting" | "idle" | "working" | "compacting" | "handoff" | "conflict" | "exited" | "error";
 /** The session is in the agent's TUI: `argv` runs it, `terminal` is the TUI's terminal once the client reports it. */

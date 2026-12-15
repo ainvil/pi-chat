@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// herdr-chat-host: serve | run | inspect | send | op | build
+// herdr-chat-host: serve | inspect | send | op | build
 import { randomBytes } from "node:crypto";
 import { appendFileSync, mkdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -15,16 +15,12 @@ import { ChatClient, parseWait } from "./client.ts";
 import { createAdapter, DEFAULT_PROVIDER, herdrApp, providerNames } from "./providers/index.ts";
 import { parseArgs } from "./args.ts";
 import type { Args } from "./args.ts";
-import { appHomeOf, labelSelf, newChatId, planSubagent } from "./subagent.ts";
-import { readChatConfig } from "./settings.ts";
 import { PaneWatch } from "./panewatch.ts";
 import { hostBuild } from "./build.ts";
 
 const USAGE = `herdr-chat-host serve   --chat <id> --cwd <dir> --state-dir <dir> [--provider pi] [--session <file>] [--app-home <dir>] [--<provider> <cmd>] [-- <agent args>]
   (--app-home: the Herdr app's home, whose app it asks to close its hidden pane once its chat's pane is gone; default $HERDR_APP_HOME, else ~/.config/herdr-app)
   (--provider defaults to the chat's registered provider, else pi; --pi <cmd> or HERDR_CHAT_PI picks the pi binary)
-herdr-chat-host run     [--provider pi|claude|codex|agy|omp|devin] [--session <file>] [--cwd <dir>] [-- <agent args>]
-  (a sub-agent chat, for \`hc run\`: a fresh chat id, the app's state dir and the chat mod's config.json, labels its own terminal)
 herdr-chat-host inspect --chat <id> --state-dir <dir> [--wait 'phase=idle,items>=3'] [--timeout <s>]
   (inspect/send/op wait up to --timeout seconds, default 10 s for connecting and 30 s for --wait, for a starting host)
 herdr-chat-host send    --chat <id> --state-dir <dir> [--mode auto|steer|followUp] [--image <path>]... <text>
@@ -44,7 +40,11 @@ function defaultStateDir(): string {
   return join(homedir(), ".local", "state", "herdr-chat");
 }
 
-async function serve(a: Args, extra: { hint?: string; warning?: string | null } = {}): Promise<void> {
+function defaultAppHome(): string {
+  return process.env.HERDR_APP_HOME || join(homedir(), ".config", "herdr-app");
+}
+
+async function serve(a: Args): Promise<void> {
   const chatId = a.flags.get("chat")?.[0] ?? die("serve needs --chat");
   if (!/^[\w.-]+$/.test(chatId)) die("--chat must be [A-Za-z0-9_.-]");
   const cwd = resolve(a.flags.get("cwd")?.[0] ?? process.cwd());
@@ -147,7 +147,7 @@ async function serve(a: Args, extra: { hint?: string; warning?: string | null } 
   // Only then is the chat closed: any other end (a restart, its kill, a take-over) leaves a composer
   // that still holds the attachments.
   const watch = terminalId
-    ? new PaneWatch({ chat: chatId, terminal: terminalId, appHome: resolve(a.flags.get("app-home")?.[0] ?? appHomeOf(process.env, homedir())),
+    ? new PaneWatch({ chat: chatId, terminal: terminalId, appHome: resolve(a.flags.get("app-home")?.[0] ?? defaultAppHome()),
         hc: process.env.HERDR_CHAT_HC || "hc", log, onGone: () => {
           attachments.clear();
           void exit(0);
@@ -195,8 +195,6 @@ async function serve(a: Args, extra: { hint?: string; warning?: string | null } 
   }, Number(process.env.HERDR_CHAT_REGISTRY_CHECK_MS) || 2000);
   registryCheck.unref();
   term.line(`herdr-chat-host · chat ${chatId} · ${cwd}`);
-  if (extra.hint) term.line(extra.hint);
-  if (extra.warning) term.line(`! ${extra.warning}`);
   term.status("idle");
   term.title(chat.chatTitle());
   term.start();
@@ -235,19 +233,6 @@ async function main(): Promise<void> {
     case "build":
       process.stdout.write(JSON.stringify(hostBuild()) + "\n");
       return;
-    case "run": {
-      // A sub-agent chat (bin/herdr-chat-subagent): a fresh chat, the app's state dir, the mod's config, self-labels.
-      let plan;
-      try {
-        const appHome = appHomeOf(process.env, homedir());
-        plan = planSubagent({ args: a, env: process.env, cwd: process.cwd(), home: homedir(), config: readChatConfig(appHome), chat: newChatId() });
-      } catch (e) {
-        die(e instanceof Error ? e.message : String(e));
-      }
-      Object.assign(process.env, plan.env);
-      const warning = labelSelf(plan);
-      return serve(plan.serve, { hint: plan.hint, warning });
-    }
     case "inspect": {
       const startedAt = Date.now();
       return withClient(a, async (c) => {

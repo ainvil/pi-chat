@@ -8,9 +8,8 @@
 // exits. An app quit doesn't change the document: no event, the host lives
 // on, and the chat reattaches when the app starts again.
 //
-// Never armed: a sub-agent's host (a parent, or not role=host: it has no pane
-// by design) and a host that never saw its chat's pane (the mod's
-// sweepOrphans covers that one).
+// Never armed: a host that no chat started (not role=host) and a host that never
+// saw its chat's pane (the mod's sweepOrphans covers that one).
 
 import { execFile } from "node:child_process";
 import { IS_WIN } from "./platform.ts";
@@ -150,7 +149,7 @@ export class PaneWatch {
   }
 
   private onEvent(line: string): void {
-    let m: { id?: number; method?: string; result?: { terminals?: { address: string; parent?: string | null; labels?: Record<string, string> }[] }; error?: unknown; params?: { type?: string; machine?: string; data?: { name?: string } } };
+    let m: { id?: number; method?: string; result?: { terminals?: { address: string; labels?: Record<string, string> }[] }; error?: unknown; params?: { type?: string; machine?: string; data?: { name?: string } } };
     try {
       m = JSON.parse(line);
     } catch {
@@ -159,8 +158,8 @@ export class PaneWatch {
     if (m.id === 2) {
       if (m.error) return this.o.log(`pane watch: events.subscribe failed: ${JSON.stringify(m.error)}`);
       const me = m.result?.terminals?.find((t) => t.address === this.o.terminal);
-      if (!me || me.parent || me.labels?.["herdr-chat.role"] !== "host") {
-        this.o.log(`pane watch: ${me ? "a sub-agent's host (no pane of its own)" : `no terminal ${this.o.terminal} in the core`}: off`);
+      if (me?.labels?.["herdr-chat.role"] !== "host") {
+        this.o.log(`pane watch: ${me ? "a host that no chat started" : `no terminal ${this.o.terminal} in the core`}: off`);
         return this.stop();
       }
       // The mod's close() leaves the host to this.

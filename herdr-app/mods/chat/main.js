@@ -79,12 +79,6 @@ export default class HerdrChat extends View {
       return;
     }
     this.chat = p.chat ?? "c-unknown";
-    // A sub-agent's chat (docs/dev/research/subagent-chat.md): its host is another agent's child, started
-    // with `hc run` (bin/herdr-chat-subagent), and is the parent's to end. This view never starts, kills,
-    // restarts, hides or moves it. `peek`: the chat as the agents list's peek dialog (no place, no
-    // layout writes); `subagent`: the chat in a tab of its own (Open as tab), the host left paneless.
-    this.sub = p.peek || p.subagent || null;
-    this.peekMode = Boolean(p.peek);
     this.provider = p.provider ?? null; // an id of PROVIDERS; null: the registry's, else DEFAULT_PROVIDER
     this.cwd = p.cwd || null;
     this.store = new Store();
@@ -119,11 +113,11 @@ export default class HerdrChat extends View {
     this.placeFrom = null; // "doc" | "guess" (no document to read)
     this.hide = null; // the host's pane in the layout document: {terminal, pane, hidden, …} (keepHostHidden)
     this.fallback = null; // {terminal, reason, at}: the hidden flag can't be written, the pane is 0 px instead
-    this.debug = new Debug(cx, this.peekMode ? `${this.chat}.peek` : this.chat, () => this.dump(), () => {
+    this.debug = new Debug(cx, this.chat, () => this.dump(), () => {
       this.timeline.trace(this.debug);
       this.thumbsSeen = this.debug.trace();
     });
-    if (!this.peekMode) this.lookupPlace(cx);
+    this.lookupPlace(cx);
     // Chat-scoped shortcuts (shortcuts.js): defaults, then the person's keys.json; then the
     // chat's bindings in the app's keymap, kept there when Herdr rebuilds it (keymap.js).
     cx.spawn(async (cx) => {
@@ -148,7 +142,6 @@ export default class HerdrChat extends View {
       session: p.session ?? null,
       provider: this.provider,
       hostEnv: p.hostEnv ?? null,
-      attachOnly: Boolean(this.sub),
       place: () => this.findPlace(),
       onRecord: (rec, cx) => this.onRecord(rec, cx),
       onFlush: (cx) => { this.debug.mark(); cx.notify(); },
@@ -156,7 +149,7 @@ export default class HerdrChat extends View {
       log: (m) => this.log(m),
     });
     if (!this.cwd) this.cwd = p.cwd ?? null;
-    this.updater = new Updater({ sub: Boolean(this.sub), log: (m) => this.log(m) }); // a host older than the install (update.js)
+    this.updater = new Updater({ log: (m) => this.log(m) }); // a host older than the install (update.js)
     cx.spawn(async (cx) => { await this.updater.load(); this.debug.mark(); cx.notify(); });
     this.conn.start(cx);
     this.commands(cx);
@@ -168,15 +161,13 @@ export default class HerdrChat extends View {
     // appears (then the tick goes on alone). Its own quiet and app-read waits still hold.
     this.fastUntil = Date.now() + FAST_MS;
     cx.timer.every(100, (cx) => {
-      if (this.sub || this.peekMode || Date.now() > this.fastUntil) return;
+      if (Date.now() > this.fastUntil) return;
       const term = this.conn.hostTerminal();
       if (!term || (this.hide?.terminal === term.address && this.hide.hidden === true && term.labels?.["herdr.tab"])) return;
       this.keepHostHidden(this.myPane(), cx);
     });
     this.composer.focus();
     cx.timer.after(400, () => this.composer.focus());
-    // The right-click menu's Open as a chat tab (chat-menu): straight on to the tab.
-    if (this.peekMode && p.then === "tab") this.openAsTab(cx);
   }
 
   log(m) {
@@ -337,7 +328,7 @@ export default class HerdrChat extends View {
     const shown = Boolean(me) && focused()?.tab === me.tab;
     const entered = shown && !this.wasShown;
     this.wasShown = shown;
-    if (!entered || this.peekMode) return;
+    if (!entered) return;
     const ours = () => Boolean(appWindow()?.active) && this.myPane()?.pane === focused()?.pane
       && !this.handoff && !this.editorTerm && this.store.state.phase !== "handoff";
     cx.spawn(async (cx) => this.refocus(cx, ours));
@@ -352,9 +343,9 @@ export default class HerdrChat extends View {
   }
 
   tick(cx) {
-    if (!this.peekMode && !this.findPlace()) this.lookupPlace(cx);
+    if (!this.findPlace()) this.lookupPlace(cx);
     this.applyZoom();
-    if (this.store.loaded && !this.sub) this.renameTab();
+    if (this.store.loaded) this.renameTab();
     const me = this.myPane();
     let changed = false;
     const zk = `${Boolean(me?.zoomed)}:${panes().find((p) => p.tab === me?.tab && p.zoomed)?.pane ?? ""}`;
@@ -363,15 +354,12 @@ export default class HerdrChat extends View {
     // background tab must never pull the person over to it.
     const shown = Boolean(me) && focused()?.tab === me.tab;
     this.focusOnShow(cx);
-    if (!this.sub) {
-      this.keepPin();
-      if (this.healHost(cx)) changed = true;
-      if (this.updateTick(cx)) changed = true;
-      this.keepHostHidden(me, cx);
-      if (this.redirectFocus(cx)) changed = true;
-    }
+    this.keepPin();
+    if (this.healHost(cx)) changed = true;
+    if (this.updateTick(cx)) changed = true;
+    this.keepHostHidden(me, cx);
+    if (this.redirectFocus(cx)) changed = true;
     if (shown) this.markSeen(me, cx);
-    if (this.sub && this.subKey() !== this.lastSubKey) { this.lastSubKey = this.subKey(); changed = true; } // the header bar
     // The hand-off's terminal (in its dialog): finished, back to the chat (the
     // host resumes the agent by itself).
     if (this.handoff?.terminal) {
@@ -454,7 +442,6 @@ export default class HerdrChat extends View {
       this.log(`the old host ${hl.terminal} ended: starting its replacement`);
     }
     const term = this.conn.hostTerminal();
-    if (term?.parent) return false; // a sub-agent is its parent's: never restarted from here
     const label = term?.labels?.["herdr.tab"];
     const docTab = this.hide?.terminal === term?.address ? this.hide?.tab : null;
     const tab = label || docTab;
@@ -725,8 +712,8 @@ export default class HerdrChat extends View {
       for (const t of terminals()) {
         const chat = t.labels?.["herdr-chat.chat"];
         if (t.state !== "live" || !chat) continue;
-        // A sub-agent (a parent, or the launcher's role=subagent) has no pane by design and is its parent's.
-        if (runsHost(t) && (t.parent || t.labels?.["herdr-chat.role"] !== "host")) continue;
+        // Only a host that a chat started (connection.js ensureHost).
+        if (runsHost(t) && t.labels?.["herdr-chat.role"] !== "host") continue;
         let why = null;
         if (!runsHost(t)) why = `${t.address} is a shell restored in chat ${chat}'s host's place`;
         else if (!chats.has(chat)) why = `orphan host ${t.address} (chat ${chat} has no pane)`;
@@ -1424,7 +1411,6 @@ export default class HerdrChat extends View {
   // that message (the agent's own fork; this one stays as it was) and puts the
   // message back in the composer, to edit and send.
   openForkPicker(cx) {
-    if (this.sub) return this.flash("/fork isn't available in a sub-agent's chat: its parent drives this session", cx);
     cx.spawn(async (cx) => {
       try {
         const d = await this.req("fork_points", {}, cx);
@@ -1480,7 +1466,6 @@ export default class HerdrChat extends View {
       if (m) this.composer.menu = null;
       else if (this.store.state.dialog) this.answer("cancel", null, cx);
       else if (this.store.working()) this.abort(cx);
-      else if (this.peekMode) return this.closePeek();
     }
     this.debug.mark();
     cx.notify();
@@ -1756,8 +1741,6 @@ export default class HerdrChat extends View {
       case "plan": this.planOpen = !this.planOpen; break;
       case "latest": this.timeline.toBottom(); break;
       case "send": return this.send(cx);
-      case "peek:tab": return this.openAsTab(cx);
-      case "peek:close": return this.closePeek();
       case "stop": return this.abort(cx);
       case "restart":
         if (this.conn.status === "stopped" || this.conn.status === "failed") { this.byeAt = null; this.conn.restart(); }
@@ -1910,7 +1893,6 @@ export default class HerdrChat extends View {
   // is, and the dialog closes when the terminal ends. `input`: typed into the
   // terminal once the agent is idle ("/login"), so the person lands on that screen.
   startHandoff(mode, name, cx, utilityArgv, input) {
-    if (this.sub) return this.flash(`/${name} isn't available in a sub-agent's chat: its parent drives this session (/transcript shows the host's terminal)`, cx);
     if (this.handoff) return this.flash(`${this.providerName()}'s terminal is already open`, cx);
     this.handoff = { mode, name, terminal: null, at: Date.now(), overlay: null };
     this.debug.mark();
@@ -2050,85 +2032,10 @@ export default class HerdrChat extends View {
   close() {
     if (this.viewer || this.termbar) return;
     owners.delete(this.uid);
-    // A sub-agent's host is its parent's: closing its peek or its tab leaves it running.
-    if (this.sub || this.conn.hostTerminal()?.parent) {
-      this.conn?.close();
-      return;
-    }
     // The chat's pane closed alone leaves the host's hidden pane, a tab that
     // shows nothing. The host watches for that itself (host/panewatch.ts): it
     // closes its pane, and the tab with it.
     this.conn?.close();
-  }
-
-  // ---- a sub-agent's chat ----------------------------------------------------------
-
-  subTerm() {
-    return this.sub ? terminals().find((t) => t.address === this.sub) ?? null : null;
-  }
-
-  subStatus() {
-    return agents().find((a) => a.address === this.sub)?.status ?? this.subTerm()?.status ?? null;
-  }
-
-  subKey() {
-    const k = this.subTerm();
-    return `${k?.state}:${this.subStatus()}:${k?.name}:${k?.parent}`;
-  }
-
-  closePeek() {
-    const id = props()?.overlay;
-    if (id) closeOverlay(id);
-  }
-
-  // Open as tab: the chat in a tab of the parent's space (the one already open, if any). The host
-  // stays paneless, under its parent: a tab closed (which ends its panes' terminals) leaves it running.
-  openAsTab(cx) {
-    const k = this.subTerm();
-    const all = terminals();
-    const parent = k?.parent ? all.find((t) => t.address === k.parent) : null;
-    const tabOf = (addr) => parent?.labels?.["herdr.tab"] ?? panes().find((p) => p.terminal === addr)?.tab ?? null;
-    const ptab = parent ? tabOf(parent.address) : null;
-    const space = parent?.labels?.["herdr.space"] ?? spaces().find((sp) => sp.tabs.some((x) => x.id === ptab))?.id ?? focused()?.space ?? null;
-    const name = k?.name || this.displayName();
-    const provider = this.store.state.provider ?? this.conn.provider ?? this.provider ?? null;
-    cx.spawn(async (cx) => {
-      let open = null;
-      try {
-        open = modPanes(await readDoc(), MOD).find((x) => x.props?.chat === this.chat && x.props?.subagent && panes().some((p) => p.pane === x.pane));
-      } catch {}
-      if (open) {
-        run("tab.select", { id: open.tab });
-        run("pane.focus", { pane: open.pane });
-      } else {
-        run("tab.new", { name: name.length > 32 ? name.slice(0, 31) + "…" : name, ...(space ? { space } : {}), mod: MOD,
-          props: { chat: this.chat, subagent: this.sub, ...(provider ? { provider } : {}), ...(this.cwd ? { cwd: this.cwd } : {}) } });
-      }
-      this.log(`open as tab: ${open ? `tab ${open.tab} already has it` : `new tab in ${space ?? "the focused space"}`}`);
-      this.closePeek();
-      this.debug.mark();
-      cx.notify();
-    });
-  }
-
-  // The bar on top of a sub-agent's chat, as the peek mod draws it: who, how it's doing, from whom.
-  subBar(t) {
-    const k = this.subTerm();
-    const st = this.subStatus();
-    const parent = k?.parent ? terminals().find((p) => p.address === k.parent) : null;
-    const words = { working: "working", blocked: "needs you", done: "finished", idle: "idle", error: "error" };
-    const color = st === "error" ? t.ansi1 : t[st] ?? t.dim;
-    const button = (id, label, what) => div().id(id).flex_none().px(8).py(2).rounded(5).text_color(t.muted).cursor_pointer()
-      .hover((x) => x.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => this.control(what, cx)).child(label);
-    const ended = k?.state !== "live";
-    return h_flex().id("sub-bar").flex_none().h(34).w_full().px(12).gap(8).items_center().bg(t.surface).border_b_1().border_color(t.border).text_size(12)
-      .child(st === "working" && !ended ? spinner(11) : div().w(12).flex_none().text_color(color).child(ended ? "·" : st === "idle" ? "○" : "●"))
-      .child(div().truncate().font_semibold().text_color(t.foreground).child(k?.name || k?.template || this.displayName()))
-      .child(div().flex_none().text_color(ended ? t.dim : color).child(ended ? "ended" : words[st] ?? st ?? ""))
-      .when(Boolean(parent), (e) => e.child(div().truncate().text_color(t.dim).child(`from ${parent.name || parent.address}`)))
-      .child(div().flex_1())
-      .when(this.peekMode && !ended, (e) => e.child(button("sub-tab", "↗ Open as tab", "peek:tab")))
-      .when(this.peekMode, (e) => e.child(button("sub-close", "✕", "peek:close")));
   }
 
   // ---- what the E2E reads -------------------------------------------------------
@@ -2146,7 +2053,6 @@ export default class HerdrChat extends View {
     };
     return {
       chat: this.chat, cwd: this.cwd, props: props(), renders: this.renders ?? 0,
-      sub: this.sub, peekMode: this.peekMode, subStatus: this.sub ? this.subStatus() : null, subState: this.subTerm()?.state ?? null,
       connection: { status: this.conn.status, error: this.conn.error, connects: this.conn.connects, autoStart: this.conn.autoStart, link: this.conn.link?.kind ?? null },
       seq: this.store.seq, snapshots: this.store.snapshots,
       provider: s.provider ?? this.conn.provider ?? this.provider ?? null, providerName: this.providerName(),
@@ -2220,7 +2126,6 @@ export default class HerdrChat extends View {
         .border_1().border_color(i === 0 ? t.solid : t.input).text_size(12).hover((x) => x.opacity(0.85))
         .on_click((_e, cx) => this.control(what, cx)).child(label)));
     const restart = (label) => [["banner-btn", label, "restart"]];
-    if (this.sub && (c.status === "stopped" || c.status === "failed")) return row(t.muted, icon("info", 13), "The sub-agent ended. Its parent started it and ends it; the session is kept.");
     if (c.status === "stopped" && this.byeAt) return row(t.muted, icon("info", 13), "This chat was closed: its session moved to another chat (Take over there).", restart("Reopen here"));
     if (c.status === "stopped") return row(t.blocked, icon("alert", 13), "The chat's host stopped. The session is kept.", restart("Restart"));
     if (c.status === "failed") return row(t.ansi1, icon("alert", 13), c.error ?? "Couldn't start the host", restart("Retry"));
@@ -2367,7 +2272,7 @@ export default class HerdrChat extends View {
     const followKey = keyName("followUp", null);
     const hintText = this.flashText?.text ?? (s.dialog ? (s.dialog.method === "permission" ? "Answer above · Esc denies" : "Answer above · Esc cancels") : working
       ? [sendKey && `${sendKey} ${s.capabilities?.steer === false ? "queues" : "steers"}`, followKey && `${followKey} after this run`, "Esc stops"].filter(Boolean).join(" · ")
-      : this.composer.focused && !this.composer.value ? [sendKey && `${sendKey} sends`, "Shift+Enter new line", "/ commands", "@ files", this.peekMode && "Esc closes"].filter(Boolean).join(" · ") : null);
+      : this.composer.focused && !this.composer.value ? [sendKey && `${sendKey} sends`, "Shift+Enter new line", "/ commands", "@ files"].filter(Boolean).join(" · ") : null);
     const composer = Popup.new("composer-anchor", this.composer.view(t, { ...c, working, footer, action: (a, cx) => this.action(a, cx) }))
       .anchor("bottom_left").w_full()
       .when(Boolean(menu), (e) => e.content(div().w(this.colW()).pb(8).child(menu)));
@@ -2385,7 +2290,6 @@ export default class HerdrChat extends View {
     let root = v_flex().id("herdr-chat").key_context("HerdrChat").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
       .on_size_change((sz, cx) => { if (Math.abs(sz.width - this.widthPt) > 0.5) { this.widthPt = sz.width; this.sized(this.width); cx.notify(); } })
       .on_drop((e, cx) => this.drop(e.paths ?? [], cx))
-      .children(this.sub ? [this.subBar(t)] : [])
       .children(banner ? [div().flex_none().pt(10).child(this.column(div().child(banner)))] : []);
     for (const a of Object.keys(SHORTCUTS)) root = root.on_action(actionName(a), (_e, cx) => this.shortcut(a, cx));
 

@@ -2,8 +2,7 @@
 // A host keeps the code it started with; the mods reload at once. So after an
 // install the chat compares its host (the welcome) with the install
 // (config.json) and, once the person asks (its bar, /reload), restarts its host
-// on the same session as soon as the chat is quiet. A sub-agent's host is its
-// parent's: never.
+// on the same session as soon as the chat is quiet.
 // One try per install build: a host that comes back on another build is left.
 //
 // The view (main.js) owns one Updater and calls it from its tick, its welcome,
@@ -36,9 +35,8 @@ export function quiet(s, hostAddress) {
 }
 
 export class Updater {
-  /** sub: a sub-agent's chat (never restarted); log: the view's log. */
-  constructor({ sub, log }) {
-    this.sub = sub;
+  /** log: the view's log. */
+  constructor({ log }) {
     this.log = log;
     this.cfg = null; // config.json as of the last welcome
     this.wanted = false; // the person asked for this chat (its bar, /reload)
@@ -52,7 +50,7 @@ export class Updater {
 
   /** The one rule: this chat can restart onto the install. */
   canRestart(welcome) {
-    return !this.sub && older(welcome?.host, this.cfg) && this.triedFor !== this.cfg.build;
+    return older(welcome?.host, this.cfg) && this.triedFor !== this.cfg.build;
   }
 
   want() {

@@ -9,11 +9,6 @@ while (args.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(args[0])) {
   const i = a.indexOf("=");
   process.env[a.slice(0, i)] = a.slice(i + 1);
 }
-// herdr-chat-subagent.mjs sets this: the host's `run`.
-if (process.env.HERDR_CHAT_ENTRY_RUN === "1") {
-  delete process.env.HERDR_CHAT_ENTRY_RUN;
-  args.unshift("run");
-}
 
 if (args[0] === "core-rpc") await coreRpc(args.slice(1));
 else {
