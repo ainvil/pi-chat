@@ -75,10 +75,14 @@ We kept the names and places of herdr-chat's files, so that git can match its fi
 
 ```sh
 git remote add upstream https://github.com/ChmaraX/herdr-chat
+gh repo set-default ainvil/pi-chat
 git fetch --no-tags upstream
 git log 89aebc8..upstream/main
 git cherry-pick -x <commit>
 ```
+
+Don't skip the second command.
+Without it, `gh` prefers the remote named `upstream`, so a script or an agent that opens a pull request aims at herdr-chat's public repo.
 
 Some fixes apply as they are.
 A fix that also changes a part that we removed stops with a conflict, which you have to resolve.
