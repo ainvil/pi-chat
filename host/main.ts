@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// herdr-chat-host: serve | run | tui-session | inspect | send | op | build
+// herdr-chat-host: serve | run | inspect | send | op | build
 import { randomBytes } from "node:crypto";
 import { appendFileSync, mkdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -8,13 +8,11 @@ import { Chat } from "./chat.ts";
 import { Attachments } from "./attachments.ts";
 import { ChatServer } from "./server.ts";
 import { Terminal } from "./terminal.ts";
-import { writeRegistry, readRegistry, pidAlive } from "./registry.ts";
+import { writeRegistry, readRegistry } from "./registry.ts";
 import { claimChat } from "./claim.ts";
 import type { RegistryEntry } from "./registry.ts";
 import { ChatClient, parseWait } from "./client.ts";
-import { createAdapter, DEFAULT_PROVIDER, findTui, herdrApp, providerNames, tuiSession } from "./providers/index.ts";
-import { parseTuiGroup, terminalView, tuiBusy } from "./providers/tui.ts";
-import { processTable } from "./process.ts";
+import { createAdapter, DEFAULT_PROVIDER, herdrApp, providerNames } from "./providers/index.ts";
 import { parseArgs } from "./args.ts";
 import type { Args } from "./args.ts";
 import { appHomeOf, labelSelf, newChatId, planSubagent } from "./subagent.ts";
@@ -22,17 +20,11 @@ import { readChatConfig } from "./settings.ts";
 import { PaneWatch } from "./panewatch.ts";
 import { hostBuild } from "./build.ts";
 
-const USAGE = `herdr-chat-host serve   --chat <id> --cwd <dir> --state-dir <dir> [--provider pi] [--session <file>] [--after-pid <pid> [--model <provider/id>] [--thinking <level>]] [--app-home <dir>] [--<provider> <cmd>] [-- <agent args>]
+const USAGE = `herdr-chat-host serve   --chat <id> --cwd <dir> --state-dir <dir> [--provider pi] [--session <file>] [--app-home <dir>] [--<provider> <cmd>] [-- <agent args>]
   (--app-home: the Herdr app's home, whose app it asks to close its hidden pane once its chat's pane is gone; default $HERDR_APP_HOME, else ~/.config/herdr-app)
   (--provider defaults to the chat's registered provider, else pi; --pi <cmd> or HERDR_CHAT_PI picks the pi binary)
 herdr-chat-host run     [--provider pi|claude|codex|agy|omp|devin] [--session <file>] [--cwd <dir>] [-- <agent args>]
   (a sub-agent chat, for \`hc run\`: a fresh chat id, the app's state dir and the chat mod's config.json, labels its own terminal)
-herdr-chat-host tui-session --provider <id> --terminal <json> --cwd <dir> [--label <session>]
-  (Continue as chat: the TUI's process and the session it has open, as JSON {pid, group, session, model, thinking, args}; exit 2 with why not.
-   --terminal: the terminal as \`hc get --json\` reports it, at least {pid, argv, foreground: {pid, argv}})
-herdr-chat-host tui-busy --group <json> [--within <ms>]
-  (after Continue as chat stopped a TUI its terminal's command ran: what that command still runs, as JSON {running: <program> | null};
-   --group: tui-session's group; waits up to --within ms, default 3000, for it to be idle)
 herdr-chat-host inspect --chat <id> --state-dir <dir> [--wait 'phase=idle,items>=3'] [--timeout <s>]
   (inspect/send/op wait up to --timeout seconds, default 10 s for connecting and 30 s for --wait, for a starting host)
 herdr-chat-host send    --chat <id> --state-dir <dir> [--mode auto|steer|followUp] [--image <path>]... <text>
@@ -82,15 +74,6 @@ async function serve(a: Args, extra: { hint?: string; warning?: string | null } 
   }
   if (claimed.tookOver) log(`took over the claim of a host that died (pid ${claimed.tookOver.pid})`);
   const agentCommand = a.flags.get(provider)?.[0];
-  // --after-pid: the Pi TUI this chat takes over (chat-menu's Continue as
-  // chat), waited for while it lives; --model provider/id and --thinking: the
-  // TUI's, applied once the agent is up. Only on the hand-over (this chat's
-  // first start, or that pid still alive): a restart of the chat later (its
-  // tab keeps the props) keeps the chat's own choices.
-  const afterPid = Number(a.flags.get("after-pid")?.[0]) || null;
-  const handOver = Boolean(afterPid && session && (!previous || pidAlive(afterPid)));
-  const handModel = handOver ? a.flags.get("model")?.[0] ?? null : null;
-  const handThinking = handOver ? a.flags.get("thinking")?.[0] ?? null : null;
   const token = randomBytes(32).toString("hex");
   const adapter = createAdapter(provider, { cwd, args: a.after, log, ...(agentCommand ? { command: agentCommand } : {}) });
   log(`serve chat=${chatId} cwd=${cwd} session=${session ?? "-"} provider=${provider} cmd=${agentCommand ?? "(default)"} pid=${process.pid}`);
@@ -128,7 +111,6 @@ async function serve(a: Args, extra: { hint?: string; warning?: string | null } 
   const term = new Terminal(process.stdout, process.stdin, herdrApp(provider));
   const chat = new Chat({
     chat: chatId, cwd, session, adapter, terminal: terminalId, log,
-    afterPid: handOver ? afterPid : null,
     imageDir: join(stateDir, "images", chatId),
     attachments,
     stateDir,
@@ -219,22 +201,7 @@ async function serve(a: Args, extra: { hint?: string; warning?: string | null } 
   term.title(chat.chatTitle());
   term.start();
   watch?.start();
-  if (handOver && pidAlive(afterPid!)) {
-    // Pi flushes and runs its session_shutdown handlers on SIGTERM; then a
-    // live pid is a writer (a conflict, until resume).
-    const waitMs = Number(process.env.HERDR_CHAT_AFTER_PID_WAIT_MS) || 10_000;
-    log(`waiting up to ${waitMs} ms for pid ${afterPid} to exit`);
-    for (const t0 = Date.now(); pidAlive(afterPid!) && Date.now() - t0 < waitMs; ) await new Promise((r) => setTimeout(r, 100));
-  }
   chat.start(entry.sessionFile);
-  if (handModel || handThinking) {
-    void chat.whenReady().then(async () => {
-      if (chat.state.phase === "conflict") return;
-      const slash = handModel?.indexOf("/") ?? -1;
-      if (handModel && slash > 0) await chat.setModel(handModel.slice(0, slash), handModel.slice(slash + 1)).catch((e) => log(`--model ${handModel}: ${e}`));
-      if (handThinking) await chat.setThinking(handThinking).catch((e) => log(`--thinking ${handThinking}: ${e}`));
-    });
-  }
 }
 
 async function withClient<T>(a: Args, fn: (c: ChatClient) => Promise<T>): Promise<T> {
@@ -280,31 +247,6 @@ async function main(): Promise<void> {
       Object.assign(process.env, plan.env);
       const warning = labelSelf(plan);
       return serve(plan.serve, { hint: plan.hint, warning });
-    }
-    case "tui-session": {
-      const provider = a.flags.get("provider")?.[0] ?? "";
-      try {
-        const terminal = terminalView(JSON.parse(a.flags.get("terminal")?.[0] ?? "null"));
-        const found = findTui(provider, terminal);
-        const r = tuiSession(provider, { pid: found.pid, cwd: resolve(a.flags.get("cwd")?.[0] ?? process.cwd()), label: a.flags.get("label")?.[0] || null });
-        process.stdout.write(JSON.stringify({ ...found, ...r }) + "\n");
-      } catch (e) {
-        die(e instanceof Error ? e.message : String(e));
-      }
-      return;
-    }
-    case "tui-busy": {
-      const group = parseTuiGroup(a.flags.get("group")?.[0] ?? "");
-      if (!group) die("tui-busy needs --group <json> (tui-session's group: {id, shell, before})");
-      const within = Number(a.flags.get("within")?.[0] ?? 3000);
-      // A prompt's own commands (git status) come and go: idle once, within the time, is idle.
-      for (const end = Date.now() + (within > 0 ? within : 0); ; await new Promise((r) => setTimeout(r, 200))) {
-        const p = tuiBusy(processTable(), group);
-        if (!p || Date.now() >= end) {
-          process.stdout.write(JSON.stringify({ running: p?.program ?? null }) + "\n");
-          return;
-        }
-      }
     }
     case "inspect": {
       const startedAt = Date.now();

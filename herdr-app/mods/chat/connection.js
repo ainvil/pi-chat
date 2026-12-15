@@ -96,7 +96,7 @@ const START_MAX = 60000;
 export class NotTaken extends Error {}
 
 export class Connection {
-  // opts: {chat, cwd, attachOnly (never start a host), place: () => ({space, tab}) | null (a host starts only once the chat's tab is known), session, hostEnv, handOver ({pid, model, thinking} | null), onRecord(rec, cx), onChange(cx), log}
+  // opts: {chat, cwd, attachOnly (never start a host), place: () => ({space, tab}) | null (a host starts only once the chat's tab is known), session, hostEnv, onRecord(rec, cx), onChange(cx), log}
   constructor(opts) {
     this.o = opts;
     this.status = "connecting"; // connecting | starting | connected | reconnecting | stopped | failed
@@ -292,11 +292,6 @@ export class Connection {
       "--label", `herdr-chat.chat=${this.o.chat}`, "--label", "herdr-chat.role=host",
       "--", ...hostArgv(cfg, host, Object.entries(env).map(([k, v]) => `${k}=${v}`)), "serve", "--chat", this.o.chat, "--cwd", this.o.cwd, "--state-dir", stateDir(), "--app-home", appHome(), "--provider", provider,
       ...(session ? ["--session", session] : []),
-      // A Pi TUI this chat takes over: the host waits for its pid, then uses its model and
-      // thinking (only while that pid lives: a later restart of the chat ignores them).
-      ...(session && this.o.handOver?.pid ? ["--after-pid", String(this.o.handOver.pid),
-        ...(this.o.handOver.model ? ["--model", this.o.handOver.model] : []),
-        ...(this.o.handOver.thinking ? ["--thinking", this.o.handOver.thinking] : [])] : []),
       // The agent's command and arguments (readConfig).
       ...(agent.command ? [`--${provider}`, agent.command] : []),
       ...(agent.args.length ? ["--", ...agent.args] : []),

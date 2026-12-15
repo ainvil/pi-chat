@@ -1,65 +1,86 @@
-// The herdr-chat-lock extension in a Pi TUI that runs in a herdr-core
-// terminal: it labels its terminal with the session it opens
-// (herdr-chat.session=<file>), on start and after a switch, so Herdr's right-click
-// menu can offer Continue as chat (mod new-chat's continueAsChat). The
-// extension runs with a stand-in for Pi's ExtensionAPI and fake-hc for `hc`.
-import { test } from "node:test";
+// The herdr-chat-lock extension, as it runs in the person's own Pi: it keeps that Pi from writing a
+// session that a chat has open, and it tells a chat which session its hand-off's TUI ended on. It runs
+// here with a stand-in for Pi's ExtensionAPI.
+import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
+import { lockPath } from "../../host/registry.ts";
 import { ROOT, sleep } from "./harness.ts";
 
 // A variable path: tsc doesn't resolve the extension's Pi type imports (Pi isn't a dependency here).
 const EXT = join(ROOT, "extension", "herdr-chat-lock.ts");
 
-async function load(env: Record<string, string | undefined>) {
-  const saved = { ...process.env };
-  Object.assign(process.env, env);
-  for (const [k, v] of Object.entries(env)) if (v === undefined) delete process.env[k];
-  const handlers: Record<string, (event: unknown, ctx: unknown) => unknown> = {};
-  const mod = await import(pathToFileURL(EXT).href); // a file URL: Windows paths are no import specifiers
-  mod.default({ on: (name: string, fn: (event: unknown, ctx: unknown) => unknown) => (handlers[name] = fn) });
-  const start = (file: string) => handlers.session_start?.({ reason: "startup" }, { hasUI: false, sessionManager: { getSessionFile: () => file } });
-  return { handlers, start, restore: () => { process.env = saved; } };
-}
+type Handler = (event: unknown, ctx: unknown) => unknown;
 
-async function labels(dir: string, n: number): Promise<{ terminal: string; labels: string[] }[]> {
-  const f = join(dir, "label.log");
-  for (const t0 = Date.now(); Date.now() - t0 < 5000; await sleep(20)) {
-    const lines = existsSync(f) ? readFileSync(f, "utf8").trim().split("\n").filter(Boolean) : [];
-    if (lines.length >= n) return lines.map((l) => JSON.parse(l));
+/** The extension's handlers in a Pi with this environment, which the test keeps until it ends. */
+async function load(t: TestContext, env: { HERDR_CHAT_HOST?: string; HERDR_CHAT_HANDOFF?: string } = {}): Promise<Record<string, Handler>> {
+  for (const k of ["HERDR_CHAT_HOST", "HERDR_CHAT_HANDOFF"] as const) {
+    const was = process.env[k];
+    const set = (v: string | undefined) => void (v === undefined ? delete process.env[k] : (process.env[k] = v));
+    set(env[k]);
+    t.after(() => set(was));
   }
-  return existsSync(f) ? readFileSync(f, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
+  const handlers: Record<string, Handler> = {};
+  const mod = await import(pathToFileURL(EXT).href);
+  mod.default({ on: (name: string, fn: Handler) => (handlers[name] = fn) });
+  return handlers;
 }
 
-test("lock extension: in a core terminal, each session Pi opens (start, then a switch) labels the terminal herdr-chat.session=<file>", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "herdr-chat-ext-"));
-  const x = await load({ HC_TERMINAL_ID: "t7", HERDR_CHAT_HC: join(ROOT, "tests", "fake-hc", "hc.mjs"), FAKE_HC_DIR: dir, HERDR_CHAT_HOST: undefined, HERDR_CHAT_HANDOFF: undefined });
-  try {
-    x.start("/s/first.jsonl");
-    x.start("/s/after-resume.jsonl"); // Pi emits session_start again after /resume, /new, /fork
-    assert.deepEqual(await labels(dir, 2), [
-      { terminal: "t7", labels: ["herdr-chat.session=/s/first.jsonl"] },
-      { terminal: "t7", labels: ["herdr-chat.session=/s/after-resume.jsonl"] },
-    ]);
-  } finally {
-    x.restore();
+/** A session file, and its lock as a chat's host with this pid writes it. */
+function session(): { file: string; lock: (pid: number) => void } {
+  const file = join(mkdtempSync(join(tmpdir(), "herdr-chat-ext-")), "s.jsonl");
+  return { file, lock: (pid) => writeFileSync(lockPath(file), JSON.stringify({ pid, chat: "c-1", terminal: "t3", startedAt: Date.now() })) };
+}
+
+test("lock extension: /resume into a session that a chat has open is cancelled and says why; a lock whose host is gone doesn't count", async (t) => {
+  const pi = await load(t);
+  const { file, lock } = session();
+  const notes: string[] = [];
+  const resume = () => pi.session_before_switch!({ reason: "resume", targetSessionFile: file }, { hasUI: true, ui: { notify: (m: string) => notes.push(m) } });
+  assert.equal(await resume(), undefined, "no lock");
+  lock(process.ppid);
+  assert.deepEqual(await resume(), { cancel: true });
+  assert.match(notes.join(), /open in a Herdr chat \(terminal t3\)/);
+  lock(spawnSync("true").pid);
+  assert.equal(await resume(), undefined, "its host is gone");
+});
+
+test("lock extension: a Pi that opens a session that a chat has open asks whether to quit: yes quits it, no warns", async (t) => {
+  const pi = await load(t);
+  const { file, lock } = session();
+  const asked: string[] = [], notes: string[] = [];
+  let quits = 0;
+  const open = async (answer: boolean) => {
+    pi.session_start!({ reason: "startup" }, {
+      hasUI: true, shutdown: () => quits++, sessionManager: { getSessionFile: () => file },
+      ui: { confirm: async (_title: string, m: string) => (asked.push(m), answer), notify: (m: string) => notes.push(m) },
+    });
+    await sleep(20); // the extension doesn't make Pi wait for the answer
+  };
+  await open(true);
+  assert.equal(asked.length, 0, "no lock: nothing to ask");
+  lock(process.ppid);
+  await open(true);
+  assert.match(asked.join(), /open in a Herdr chat \(terminal t3\)/);
+  assert.deepEqual([quits, notes.length], [1, 0]);
+  await open(false);
+  assert.deepEqual([quits, notes.length], [1, 1]);
+});
+
+test("lock extension: in a hand-off's TUI, each session it opens (at the start, then after a switch) is the one the chat reads", async (t) => {
+  const report = join(mkdtempSync(join(tmpdir(), "herdr-chat-ext-")), "handoff", "c-1.json");
+  const pi = await load(t, { HERDR_CHAT_HANDOFF: report });
+  for (const file of ["/s/first.jsonl", "/s/after-resume.jsonl"]) {
+    pi.session_start!({ reason: "startup" }, { hasUI: false, sessionManager: { getSessionFile: () => file } });
+    const r = JSON.parse(readFileSync(report, "utf8"));
+    assert.deepEqual([r.sessionFile, r.pid], [file, process.pid]);
   }
 });
 
-test("lock extension: no label outside a core terminal, nor in a chat host's own Pi (HERDR_CHAT_HOST=1)", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "herdr-chat-ext-"));
-  const hc = join(ROOT, "tests", "fake-hc", "hc.mjs");
-  const outside = await load({ HC_TERMINAL_ID: undefined, HERDR_CHAT_HC: hc, FAKE_HC_DIR: dir, HERDR_CHAT_HOST: undefined });
-  try { outside.start("/s/a.jsonl"); } finally { outside.restore(); }
-  const host = await load({ HC_TERMINAL_ID: "t8", HERDR_CHAT_HC: hc, FAKE_HC_DIR: dir, HERDR_CHAT_HOST: "1" });
-  try {
-    assert.equal(host.handlers.session_start, undefined, "the extension stays out of the host's Pi");
-  } finally {
-    host.restore();
-  }
-  await sleep(300);
-  assert.equal(existsSync(join(dir, "label.log")), false);
+test("lock extension: it stays out of a chat host's own Pi (HERDR_CHAT_HOST=1)", async (t) => {
+  assert.deepEqual(await load(t, { HERDR_CHAT_HOST: "1" }), {});
 });

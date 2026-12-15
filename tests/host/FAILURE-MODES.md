@@ -114,7 +114,7 @@ All of the Linux rows run on any OS (`HERDR_CHAT_PLATFORM=linux`, stand-ins on P
 | Two takers of a dead host's claim both win; a reused pid keeps a dead claim (`claim.test.ts` tests the module itself: whole hosts start ~100 ms apart, too far apart to race for one claim) | `claim.test.ts`: 8 contenders at one instant, 12 rounds through fresh, released, SIGKILLed and pid-reused claims; `one-host.test.ts` "SIGKILL", "pid reuse" |
 | The chat's live host can't be reached: something else wrote or removed its registry entry (a 0.5.0 duplicate's exit), and the mod starts hosts the claim refuses | `one-host.test.ts` "keeps the registry naming it": the entry overwritten, then deleted, is written back and a client works; E2E `one-host`: the claim holder is the host left after the sweep, none refused |
 | A dead host's session lock, its pid now another process's, keeps the chat in `conflict` | `one-host.test.ts` "a session lock left by a host of this chat that died": a 0.6 lock (another start time) and a pre-0.6 lock (the pid isn't a host of the chat) |
-| A restart can't start (the old host's claim not released) | `one-host.test.ts` "a restart": shutdown then a new host, SIGTERM then a new host; `after-pid.test.ts` |
+| A restart can't start (the old host's claim not released) | `one-host.test.ts` "a restart": shutdown then a new host, SIGTERM then a new host |
 | Claude's /clear (in the running CLI) never finishes, or keeps the old session: the chat waits or reloads the old transcript | `claude-session.test.ts` "a /clear the CLI never finishes": the CLI is restarted on a new, empty session |
 | Claude's /clear shows as a run ("started a run on its own", Working, Done) or leaves the last session's "done" on the agent | `claude-session.test.ts` "sessions + switch + new": no `working` status after `new_session`; the box scene `clear` in the PR |
 | A prompt right after Claude's /clear loses its run start or settle (the hidden /clear run still open) | `claude-session.test.ts` "sessions + switch + new": "fresh start" right after `new_session` runs and settles |
@@ -263,20 +263,3 @@ A chat whose host started before an install runs older code (protocol.md v3.5).
 | A line bigger than one read (a 1.5 MiB brief inlined in the first message, 3 MB of tool output) loses the first message or miscounts | that session: `@/tmp/big.md summarise it`, 3 messages (tool output isn't one) |
 | A rename, a deleted session or a new one doesn't show | after `refresh`: the new name, the file gone, the new one first; without `refresh`, what was read before (protocol) |
 | `pi @brief.md` rows show the brief | `@/tmp/review/brief.task.md go` |
-
-## Continue as chat: the TUI's process (`tui-process.test.ts`, `tui-session.test.ts`; E2E `tui-under-command`, `tui-in-place`)
-
-| Failure | Covered by |
-|---|---|
-| The agent runs under the terminal's own command (`fish -ic 'claude; exec fish -i'`), not as its foreground: not found | `tui-process.test.ts` "viewer" (sh → sh → pi); E2E `tui-under-command` step 2 |
-| The agent is Herdr's foreground (`pi` typed in zsh, a shim run as `sh …/pi`), but the walk picks another or none | `tui-process.test.ts` "foreground" (argv[1] of any program, as before); `tui-session.test.ts`; E2E `tui-in-place` |
-| Two agents in the terminal's group (`pi & pi`): one is picked and gets SIGTERM | `tui-process.test.ts` "two" (refused, both named); E2E `tui-under-command` step 1 (the toast, neither signalled) |
-| An agent in a background or stopped job (`set -m`) taken for the TUI on screen | `tui-process.test.ts` "job" |
-| A program naming the agent in its arguments (`less pi.js`) taken for it | `tui-process.test.ts` "viewer" (argv[1] counts only for node and bun) |
-| The program's path has a space (`My Tools/pi`) | `tui-process.test.ts` "path with a space"; E2E `tui-under-command` step 2. A *script* path with a space isn't matched (`ps` has one line, cut at the space): not covered |
-| The foreground pid Herdr reported is gone | `tui-process.test.ts` "gone" |
-| `ps` fails, times out or prints more than 16 MB: a half-read table | `processTable` throws ("can't read the process table"), never a partial table: not covered by a test |
-| A deep or wide tree hides a second agent behind a cap | none: the walk covers the whole tree in memory (no cap) |
-| The shell's command goes on after the agent (`pi; sleep 5`) and its pane closes under it | `tui-process.test.ts` "busy: next command"; E2E `tui-under-command` step 3 (the toast, the pane stays) |
-| A process left in the group from before (`(sleep &); pi`) is missed | `tui-process.test.ts` "busy: already there" |
-| A helper keeps the group busy: the interactive shell's own (its rc's `… &`, a prompt daemon) or the agent's leftover (an MCP server), so the pane never closes | `tui-process.test.ts` "idle"; E2E `tui-under-command` step 4 (rc `sleep 600 &`, the pane closes). A helper an rc starts in the shell's own group (`setopt no_monitor`) keeps the pane, with its toast: not covered |

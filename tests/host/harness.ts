@@ -35,8 +35,6 @@ export type HostOptions = {
   /** Another provider than pi: `--provider <p> --<p> <agent>`. */
   provider?: string;
   agent?: string;
-  /** More serve flags, before `--` (e.g. --after-pid). */
-  hostArgs?: string[];
 };
 
 export function sleep(ms: number): Promise<void> {
@@ -102,7 +100,6 @@ export class Host {
     const agent = p ? ["--provider", p, `--${p}`, this.opts.agent ?? p] : ["--pi", this.opts.pi ?? FAKE_PI];
     const args = [HOST_ENTRY, "serve", "--chat", this.chat, "--cwd", this.cwd, "--state-dir", this.stateDir, ...agent];
     if (this.opts.session) args.push("--session", this.opts.session);
-    if (this.opts.hostArgs) args.push(...this.opts.hostArgs);
     const piArgs = this.opts.piArgs ?? (p ? [] : ["--session-dir", join(this.dir, "sessions")]);
     if (piArgs.length) args.push("--", ...piArgs);
     this.proc = spawn(HOST_NODE, args, { cwd: this.cwd, env, stdio: ["pipe", "pipe", "pipe"] });

@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { startHost, idle, sleep } from "./harness.ts";
@@ -185,12 +186,17 @@ test("images: a PNG becomes Pi ImageContent; a text-only model gets a path hint;
   }
 });
 
+/** The processes under `pid`, at any depth. */
+function descendants(pid: number): number[] {
+  const kids = spawnSync("pgrep", ["-P", String(pid)], { encoding: "utf8" }).stdout.split("\n").map(Number).filter(Boolean);
+  return kids.flatMap((k) => [k, ...descendants(k)]);
+}
+
 test("shutdown: bye, registry cleared, the Pi process group gone, the host exits 0", async () => {
   const h = await startHost({ name: "shutdown", speed: 4 });
   const c = h.client;
   await c.waitFor(idle, 10_000);
-  const { processTree } = await import("../../host/process.ts");
-  const children = processTree(h.proc.pid!).slice(1);
+  const children = descendants(h.proc.pid!);
   assert.ok(children.length >= 1);
   const file = c.state.sessionFile;
   await c.req("shutdown");

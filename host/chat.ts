@@ -3,8 +3,7 @@
 // only through host/providers/types.ts.
 import { mkdirSync, writeFileSync, rmSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { commandLines, execFileResolved, unwrapEnv } from "./process.ts";
-import { programName } from "./providers/tui.ts";
+import { commandLines, execFileResolved, programName, unwrapEnv } from "./process.ts";
 import { randomUUID } from "node:crypto";
 import { Timeline, toWire } from "./timeline.ts";
 import type { Item, WireItem, UserSource, ImageBlock, ToolDetail, NoticeItem, Plan } from "./timeline.ts";
@@ -144,12 +143,6 @@ export type ChatOptions = {
   /** Hand-off watch: poll interval, and how long to wait for the TUI's terminal before watching processes. */
   handoffPollMs?: number;
   handoffGraceMs?: number;
-  /**
-   * A process that still writes `session` (the Pi TUI a chat took over:
-   * --after-pid). While it lives, the session is in conflict; main.ts waits
-   * for it to exit before the first start.
-   */
-  afterPid?: number | null;
   log: (msg: string) => void;
   onSessionFile?: (file: string | null) => void;
   onVersion?: (v: string | null) => void;
@@ -440,8 +433,6 @@ export class Chat {
     const host = this.lockHolder(file);
     if (host) return host;
     if (!agentGuard) return null;
-    const tui = this.opts.afterPid;
-    if (tui && tui !== process.pid && file === this.opts.session && pidAlive(tui)) return { chat: null, terminal: null, pid: tui };
     const agent = this.adapter.sessionHolder?.(file);
     return agent ? { chat: null, terminal: null, pid: agent.pid } : null;
   }
@@ -509,8 +500,6 @@ export class Chat {
     return ["An extension is waiting", `${this.agent} did not answer`];
   }
 
-  private bootedAt = Date.now();
-
   private async boot(gen: number, sessionFile: string | null): Promise<void> {
     for (const t of this.startupTimers) clearTimeout(t);
     this.startupTimers = [
@@ -540,14 +529,6 @@ export class Chat {
       if (gen !== this.generation) return;
       if (e instanceof AgentError && e.sessionBusy && sessionFile) {
         // The agent's own guard refused a second writer (Codex "active writer").
-        // Taking over a TUI that just quit (Continue as chat): its agent may hold
-        // the session a while longer (Codex's daemon: up to a minute), so try again.
-        if (this.opts.afterPid && sessionFile === this.opts.session && Date.now() - this.bootedAt < 90_000) {
-          await this.stopAgent();
-          this.opts.log(`session busy after the TUI quit: trying again in 5 s`);
-          setTimeout(() => { if (gen === this.generation) this.start(sessionFile); }, 5000).unref();
-          return;
-        }
         await this.stopAgent();
         this.enterConflict(sessionFile, this.lockHolder(sessionFile) ?? { chat: null, terminal: null, pid: null }, errText(e));
         return;

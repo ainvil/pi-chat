@@ -148,8 +148,6 @@ export default class HerdrChat extends View {
       session: p.session ?? null,
       provider: this.provider,
       hostEnv: p.hostEnv ?? null,
-      // Continue as chat on a top-level Pi TUI (new-chat's continueInPlace): its pid, model and thinking.
-      handOver: p.afterPid ? { pid: p.afterPid, model: p.model ?? null, thinking: p.thinking ?? null } : null,
       attachOnly: Boolean(this.sub),
       place: () => this.findPlace(),
       onRecord: (rec, cx) => this.onRecord(rec, cx),

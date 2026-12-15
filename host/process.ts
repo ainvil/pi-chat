@@ -4,19 +4,13 @@
 import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import type { ChildProcess, ExecFileOptions, ExecFileSyncOptions, SpawnOptions } from "node:child_process";
 import { IS_WIN } from "./platform.ts";
-import { splitCommandLine, winKillTree, winProcesses, winProcessesAsync, winResolveCommand, type WinProc } from "./winproc.ts";
+import { splitCommandLine, winKillTree, winProcesses, winProcessesAsync, winResolveCommand } from "./winproc.ts";
 
-/**
- * A process from the table (processTable). program: the program's path (`ps` comm; Windows: its executable);
- * script: the first argument after it, for an interpreter's script. `ps` has no argv, only one line of it, so a
- * script path with a space is cut there. Windows has no process groups: pgid and tpgid are 0.
- */
-export type Proc = { pid: number; ppid: number; pgid: number; tpgid: number; program: string; script: string };
+/** A program's name, for telling an agent's process: its path's last part, without a script's extension (`…/cli.js` → `cli`). */
+// Windows: paths with backslashes and programs with .exe (`C:\…\claude.exe` → claude).
+export const programName = (p: string) => p.replace(/^.*[\\/]/, "").replace(/\.([mc]?[jt]s|exe|cmd)$/i, "");
 /** A process's command line, as arguments (`ps` splits at spaces; Windows as its C runtime does). */
 export type CmdLine = { pid: number; args: string[] };
-
-/** How many processes `processTree` collects, at most. */
-const PROCESS_LIMIT = 64;
 
 type Backend = {
   resolve(command: string, args: string[]): { command: string; args: string[] };
@@ -24,14 +18,9 @@ type Backend = {
   ownGroup: boolean;
   groupAlive(pid: number): boolean;
   killGroup(pid: number, sig: NodeJS.Signals): void;
-  tree(pid: number): number[];
-  table(): Proc[];
-  start(pid: number): number | null;
   stamp(pid: number): string | "gone" | null;
   commandLine(pid: number): string[] | null;
   commandLines(): Promise<CmdLine[]>;
-  /** null: this OS can't tell (no lsof). */
-  openFiles(pids: number[]): string[] | null;
   /** An argv that runs `command args` with `env` set (the hand-off's TUI): `env K=V …` where there's an env program. */
   withEnv(env: Record<string, string>, command: string, args: string[]): string[];
 };
@@ -51,51 +40,6 @@ const posix: Backend = {
     try {
       process.kill(-pid, sig);
     } catch {}
-  },
-  tree(pid) {
-    const out = [pid];
-    for (let i = 0; i < out.length && out.length < PROCESS_LIMIT; i++) {
-      try {
-        for (const c of execFileSync("pgrep", ["-P", String(out[i])], { encoding: "utf8", timeout: 3000 }).split("\n")) if (Number(c) > 0) out.push(Number(c));
-      } catch {} // pgrep exits 1 with no children
-    }
-    return out;
-  },
-  // Two runs of `ps -A`, joined by pid: only the last column keeps its spaces, so `comm` (the program) and `args`
-  // (its line, for the script) need one each. A process that starts between them has no script.
-  table() {
-    const ps = (cols: string) => {
-      try {
-        return execFileSync("ps", ["-A", "-ww", "-o", cols], { encoding: "utf8", timeout: 5000, maxBuffer: 16 * 1024 * 1024 });
-      } catch (e) {
-        throw new Error(`can't read the process table (ps -o ${cols}): ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
-      }
-    };
-    const comms = ps("pid=,ppid=,pgid=,tpgid=,comm=");
-    const args = new Map<number, string>();
-    for (const l of ps("pid=,args=").split("\n")) {
-      const m = /^\s*(\d+) (.*)$/.exec(l);
-      if (m) args.set(Number(m[1]), m[2]!);
-    }
-    const out: Proc[] = [];
-    for (const l of comms.split("\n")) {
-      const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(-?\d+) (.*)$/.exec(l);
-      if (!m) continue;
-      const pid = Number(m[1]), program = m[5]!.trim();
-      // A program that set its title (`process.title = "pi"`) has it as both comm and args.
-      const line = args.get(pid) ?? "";
-      const rest = line.startsWith(program) ? line.slice(program.length) : line.replace(/^\S+/, "");
-      out.push({ pid, ppid: Number(m[2]), pgid: Number(m[3]), tpgid: Number(m[4]), program, script: rest.trim().split(/\s+/)[0] ?? "" });
-    }
-    return out;
-  },
-  start(pid) {
-    try {
-      const s = Number(execFileSync("ps", ["-o", "etime=", "-p", String(pid)], { encoding: "utf8", timeout: 3000 }).trim().replace(/^(\d+)-/, (_m, d) => `${d * 24}:`).split(":").reduce((a, x) => a * 60 + Number(x), 0));
-      return Number.isFinite(s) ? Date.now() - s * 1000 : null;
-    } catch {
-      return null;
-    }
   },
   // `ps -o lstart` in UTC, so every caller prints the same (to the second).
   stamp(pid) {
@@ -121,16 +65,6 @@ const posix: Backend = {
       });
     });
   },
-  openFiles(pids) {
-    const names = (out: string) => out.split("\n").filter((l) => l.startsWith("n")).map((l) => l.slice(1));
-    try {
-      return names(execFileSync("lsof", ["-p", pids.join(","), "-Fn"], { encoding: "utf8", timeout: 5000 }));
-    } catch (e) {
-      // lsof exits 1 when a pid has nothing to list: its output still counts. Not run, or cut off: can't tell.
-      const err = e as { stdout?: string; code?: unknown; signal?: unknown };
-      return typeof err.code === "string" || err.signal || typeof err.stdout !== "string" ? null : names(err.stdout);
-    }
-  },
   withEnv(env, command, args) {
     const kv = Object.entries(env).map(([k, v]) => `${k}=${v}`);
     return [...(kv.length ? ["env", ...kv] : []), command, ...args];
@@ -155,33 +89,6 @@ const win: Backend = {
     }
   },
   killGroup: (pid) => winKillTree(pid),
-  tree(pid) {
-    let procs: WinProc[] = [];
-    try {
-      procs = winProcesses();
-    } catch {}
-    const out = [pid];
-    for (let i = 0; i < out.length && out.length < PROCESS_LIMIT; i++) for (const p of procs) if (p.ppid === out[i] && p.pid !== p.ppid && !out.includes(p.pid)) out.push(p.pid);
-    return out;
-  },
-  // No terminal foreground group: every process gets group 0. program: the executable's path (its name when
-  // Windows hides the path); script: argv[1].
-  table() {
-    let procs: WinProc[];
-    try {
-      procs = winProcesses();
-    } catch (e) {
-      throw new Error(`can't read the process table (Win32_Process): ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
-    }
-    return procs.map((p) => ({ pid: p.pid, ppid: p.ppid, pgid: 0, tpgid: 0, program: p.path || p.name, script: splitCommandLine(p.cmdline)[1] ?? "" }));
-  },
-  start(pid) {
-    try {
-      return winProcesses(pid)[0]?.start ?? null;
-    } catch {
-      return null;
-    }
-  },
   // The creation time Win32_Process keeps (ms since the epoch, UTC).
   stamp(pid) {
     try {
@@ -200,7 +107,6 @@ const win: Backend = {
     }
   },
   commandLines: () => winProcessesAsync().then((procs) => procs.map((p) => ({ pid: p.pid, args: splitCommandLine(p.cmdline) }))),
-  openFiles: () => null, // no lsof: the callers fall back (Codex: the folder's newest session) or say why not
   withEnv(env, command, args) {
     const kv = Object.entries(env).map(([k, v]) => `${k}=${v}`);
     return kv.length ? [process.execPath, "-e", ENV_SCRIPT, ...kv, command, ...args] : [command, ...args];
@@ -231,20 +137,12 @@ export function execFileSyncResolved(command: string, args: string[], opts: Exec
 export const groupAlive = (pid: number) => os.groupAlive(pid);
 /** Signals that group (Windows: ends the child's tree). */
 export const killGroup = (pid: number, sig: NodeJS.Signals) => os.killGroup(pid, sig);
-/** The process and its descendants (an agent's launcher may run the real one as a child). */
-export const processTree = (pid: number) => os.tree(pid);
-/** Every process. Throws when the table can't be read, times out or is too big: never a half-read table. */
-export const processTable = () => os.table();
-/** When the process started (ms), or null. */
-export const processStart = (pid: number) => os.start(pid);
 /** Who `pid` is: its start time, which a reused pid doesn't share. "gone": no such process; null: couldn't say. */
 export const startStamp = (pid: number) => os.stamp(pid);
 /** The process's command line, or null when it can't be read (or it's gone). */
 export const commandLine = (pid: number) => os.commandLine(pid);
 /** Every process's command line. Rejects when they can't be read. */
 export const commandLines = () => os.commandLines();
-/** The files the processes have open; null where the OS can't tell (Windows). */
-export const openFiles = (pids: number[]) => os.openFiles(pids);
 /** An argv that runs `command args` with `env` set (unwrapEnv reads it back). */
 export const withEnv = (env: Record<string, string>, command: string, args: string[]) => os.withEnv(env, command, args);
 

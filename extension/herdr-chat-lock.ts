@@ -11,14 +11,8 @@
 // A lock whose pid is dead is stale and ignored. The host's own Pi child runs
 // with HERDR_CHAT_HOST=1, where this extension does nothing.
 //
-// In a herdr-core terminal (HC_TERMINAL_ID), it also labels that terminal
-// with the session it opens (`herdr-chat.session=<file>`, on start and on every
-// switch): Herdr's right-click menu (mod chat-menu) offers Continue as chat
-// for a Pi sub-agent with that label, which resumes the session in a chat.
-//
 // It belongs in ~/.pi/agent/extensions/.
 
-import { execFile } from "node:child_process";
 import { readFileSync, renameSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -66,26 +60,6 @@ function reportHandoffSession(file: string | undefined) {
   }
 }
 
-// Best effort and not awaited: without hc (or outside a core terminal) Pi runs
-// as before. One call at a time, in order: a quick switch never leaves the
-// label on the session before it.
-let labelling: Promise<void> = Promise.resolve();
-function labelSession(file: string | undefined) {
-  const terminal = process.env.HC_TERMINAL_ID;
-  if (!terminal || !file) return;
-  const hc = process.env.HERDR_CHAT_HC || "hc";
-  labelling = labelling.then(() => new Promise<void>((done) => {
-    try {
-      const args = ["label", terminal, `herdr-chat.session=${file}`];
-      // Windows doesn't run a script as a program: node runs it (hc itself is hc.exe there).
-      if (process.platform === "win32" && /\.[mc]?js$/i.test(hc)) execFile(process.execPath, [hc, ...args], { timeout: 5000 }, () => done());
-      else execFile(hc, args, { timeout: 5000 }, () => done());
-    } catch {
-      done(); // no hc: nothing to label
-    }
-  }));
-}
-
 export default function herdrChatLock(pi: ExtensionAPI) {
   if (process.env.HERDR_CHAT_HOST === "1") return;
 
@@ -104,7 +78,6 @@ export default function herdrChatLock(pi: ExtensionAPI) {
 
   pi.on("session_start", (_event, ctx: ExtensionContext) => {
     reportHandoffSession(ctx.sessionManager.getSessionFile());
-    labelSession(ctx.sessionManager.getSessionFile());
     const lock = liveLock(ctx.sessionManager.getSessionFile());
     if (!lock || !ctx.hasUI) return;
     // Not awaited: Pi awaits session_start handlers before it reads input, so a
