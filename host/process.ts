@@ -1,8 +1,8 @@
 // Processes, as the host reads, starts and stops them: ps, pgrep and lsof with process groups on macOS
 // and Linux; Win32_Process through PowerShell, taskkill and resolved commands on Windows (winproc.ts).
 // One backend, chosen once by platform.ts IS_WIN: callers never ask which OS it is.
-import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
-import type { ChildProcess, ExecFileOptions, ExecFileSyncOptions, SpawnOptions } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
+import type { ChildProcess, ExecFileOptions, SpawnOptions } from "node:child_process";
 import { IS_WIN } from "./platform.ts";
 import { splitCommandLine, winKillTree, winProcesses, winProcessesAsync, winResolveCommand } from "./winproc.ts";
 
@@ -127,11 +127,6 @@ export function spawnResolved(command: string, args: string[], opts: SpawnOption
 export function execFileResolved(command: string, args: string[], opts: ExecFileOptions, cb: (err: Error | null, stdout: string, stderr: string) => void): void {
   const run = os.resolve(command, args);
   execFile(run.command, run.args, { ...opts, encoding: "utf8" }, (err, stdout, stderr) => cb(err, String(stdout), String(stderr)));
-}
-/** execFileSync, with the command resolved. */
-export function execFileSyncResolved(command: string, args: string[], opts: ExecFileSyncOptions): void {
-  const run = os.resolve(command, args);
-  execFileSync(run.command, run.args, opts);
 }
 /** Whether the group of a child spawned with ownGroup (its pid) still runs anything. */
 export const groupAlive = (pid: number) => os.groupAlive(pid);

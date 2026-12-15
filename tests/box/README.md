@@ -41,8 +41,7 @@ A scene is one bash script with four parts, run in the box as `scene.sh <part>`:
 
 In a scene, `/opt/box/app.sh <verb>` is every live-app verb below (`app dbg`, `app click`,
 `app shot`…), `. /home/box/live/env` gives the app's environment (`$REPO` the snapshot, `$PROJ`
-the fake project), `$REPO/tests/e2e/dev-ctl.sh` opens Claude and Codex chats (`openc <scenario>
-claude`, with `DEV_DIR=/home/box/live`), and `/home/box/out/` is the run's `box/` dir.
+the fake project), and `/home/box/out/` is the run's `box/` dir.
 `tests/box/scenes/model-picker.sh` is the example. A before/after is the same scene with
 `--run before` on `main` and `--run after` on the fix: two boxes, or `box down` and `box up`
 between them.
@@ -113,7 +112,7 @@ The box runs code nobody has reviewed. Each of these is checked by `tests/box/ve
 - **Real:** the Herdr app's own Linux build, herdr-core, the chat's host, the mods from the
   worktree, the X input path (keys and mouse through XTest, the app's keymap and focus), the
   app's own rendering (software Vulkan, on the CPU), `herdr-app shot`.
-- **Fake:** the agents (fake-pi, fake-claude, fake-codex), as on macOS.
+- **Fake:** the agent (fake-pi), as on macOS.
 - **Linux, not macOS:** Ctrl where macOS has ⌘ (keys.default.linux.json), Linux font
   rendering, no macOS menus or clipboard. Check macOS-only behaviour with `tests/e2e/run.sh` on a
   Mac (trusted code only).

@@ -1,14 +1,11 @@
-// The user's prompt is on the timeline as soon as it is sent, for every provider.
-// Claude replays it only when the model starts answering (with `message_start`,
-// 0.6–3.5 s later in the recordings), and Codex after its UserPromptSubmit hooks
-// (1.5 s+ in the recordings), so a chat that waited for the echo showed the
-// prompt late. The echo confirms the same item; it never adds a second one.
+// The user's prompt is on the timeline as soon as it is sent. Pi echoes it only
+// once its run starts, which an extension's handler can hold back for seconds,
+// so a chat that waited for the echo would show the prompt late. The echo
+// confirms the same item; it never adds a second one.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { idle, startHost } from "./harness.ts";
 import type { Host } from "./harness.ts";
-import { startClaude } from "../fake-claude/host.ts";
-import { codexHost } from "../fake-codex/host.ts";
 
 const SHOWN_MS = 150;
 
@@ -29,42 +26,11 @@ async function promptShowsAtOnce(h: Host, text: string, answered: RegExp): Promi
   assert.deepEqual(users.map((u) => [u.id, u.text]), [[shown.id, text]], "the echo confirmed the shown item");
 }
 
-test("claude (fixture extra.jsonl, the real CLI's echo timing): the prompt shows before the replay", async () => {
-  const h = await startClaude({ name: "echo-claude-fx", speed: 1, replay: "extra.jsonl" });
+test("pi: a prompt that an extension holds back shows at once; its echo confirms it", async () => {
+  const h = await startHost({ name: "echo-pi-slow", speed: 1, scenario: { startDelayMs: 1000, default: [{ assistant: { text: "done" } }] } });
   try {
-    await promptShowsAtOnce(h, "Use the TodoWrite tool (load it with ToolSearch if needed) to record two todos: 'alpha' in_progress and 'beta' pending. Then stop.", /alpha/);
-  } finally {
-    await h.stop();
-  }
-});
-
-test("codex (fixture text.jsonl, the echo after the prompt hooks): the prompt shows at once", async () => {
-  const h = await codexHost({ name: "echo-codex-fx", replay: "text.jsonl", speed: 1 });
-  try {
-    await h.client.waitFor(idle, 10_000, "started");
-    assert.equal(h.client.state.model.id, "gpt-5.6-luna", "from the real records");
-    assert.equal(h.client.state.permissionMode, "untrusted");
-    await promptShowsAtOnce(h, "Reply with exactly: hello from codex", /hello from codex/);
-    await h.client.waitFor((x) => x.state.usage?.contextTokens === 16838, 3000, "usage from the real record");
-    h.artifact("codex-fixture-text");
-  } finally {
-    await h.stop();
-  }
-});
-
-test("claude: Esc before the turn starts keeps the sent prompt (once), and the next prompt runs", async () => {
-  const h = await startClaude({ name: "echo-claude-abort", speed: 1, scenario: { turnStartMs: 1500, default: [{ text: "ok: {prompt}" }] } });
-  try {
-    const c = h.client;
-    await c.waitFor(idle, 10_000, "started");
-    await c.req("send", { text: "first" });
-    await c.waitFor((x) => x.items.some((i) => i.kind === "user"), SHOWN_MS, "the prompt shown");
-    await c.req("abort", {});
-    await c.waitFor(idle, 5000, "aborted");
-    await c.req("send", { text: "second" });
-    await c.waitFor((x) => idle(x) && x.items.some((i) => i.kind === "assistant" && i.text === "ok: second"), 10_000, "the next prompt answered");
-    assert.deepEqual(c.items.filter((i) => i.kind === "user").map((u) => u.text), ["first", "second"]);
-    assert.ok(!c.items.some((i) => i.kind === "assistant" && /first/.test(i.text)), "the aborted prompt never ran");
+    await promptShowsAtOnce(h, "first", /^done$/);
+    h.artifact("echo-pi-slow");
   } finally {
     await h.stop();
   }

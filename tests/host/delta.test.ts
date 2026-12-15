@@ -4,8 +4,7 @@ import assert from "node:assert/strict";
 import { makeDelta, applyDelta } from "../../host/delta.ts";
 import { applyDelta as modApply } from "../../herdr-app/mods/chat/delta.js";
 import type { ChatClient } from "../../host/client.ts";
-import { idle } from "./harness.ts";
-import { startClaude } from "../fake-claude/host.ts";
+import { idle, startHost } from "./harness.ts";
 
 const item = (text: string, blocks: any, extra = {}) => ({ id: "a1", kind: "assistant", ts: 1, text, streaming: true, blocks, ...extra });
 const md = (text: string) => ({ type: "markdown", text });
@@ -41,7 +40,7 @@ test("delta: the host's and the mod's applyDelta rebuild the next item from the 
 test("delta: clients with deltas, from the start and joining mid-stream, end with the same items as one without", async () => {
   const text = Array.from({ length: 40 }, (_, i) => `Paragraph ${i} with **bold** words.\n\n${i % 5 === 2 ? "```ts\nconst x = " + i + ";\n```\n\n" : ""}`).join("");
   const thinking = Array.from({ length: 20 }, (_, i) => `Step ${i} of the plan.`).join(" ");
-  const h = await startClaude({ name: "delta", speed: 1, scenario: { turns: [{ match: "go", steps: [{ thinking }, { text }] }] }, args: ["--model", "haiku"] });
+  const h = await startHost({ name: "delta", speed: 1, scenario: { default: [{ assistant: { thinking, text, chunk: 20 } }] } });
   try {
     const full = h.client;
     await full.waitFor(idle, 15_000, "started");

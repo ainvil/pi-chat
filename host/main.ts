@@ -12,7 +12,7 @@ import { writeRegistry, readRegistry } from "./registry.ts";
 import { claimChat } from "./claim.ts";
 import type { RegistryEntry } from "./registry.ts";
 import { ChatClient, parseWait } from "./client.ts";
-import { createAdapter, DEFAULT_PROVIDER, herdrApp, providerNames } from "./providers/index.ts";
+import { createAdapter, DEFAULT_PROVIDER, providerNames } from "./providers/index.ts";
 import { parseArgs } from "./args.ts";
 import type { Args } from "./args.ts";
 import { PaneWatch } from "./panewatch.ts";
@@ -108,7 +108,7 @@ async function serve(a: Args): Promise<void> {
   let shuttingDown = false;
   let registryCheck: NodeJS.Timeout | undefined;
   const attachments = new Attachments(join(stateDir, "attachments", chatId));
-  const term = new Terminal(process.stdout, process.stdin, herdrApp(provider));
+  const term = new Terminal(process.stdout, process.stdin, provider);
   const chat = new Chat({
     chat: chatId, cwd, session, adapter, terminal: terminalId, log,
     imageDir: join(stateDir, "images", chatId),

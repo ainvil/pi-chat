@@ -4,7 +4,7 @@
 # overrides), `reports` (hc send reports as cards, the queue chip), `handoff2`
 # (Return to chat, a reload during the hand-off, the host resuming by itself),
 # `conflict` (two chats on one session: Go to that chat, Take over), `tabs`
-# (row 12: Pi, Claude, Pi opened quickly with focus moving, each host in its
+# (row 12: three chats opened quickly with focus moving, each host in its
 # own chat's tab), `split` (row 11: the host's pane hidden in the chat's tab
 # through right, down and root splits, a restart, Herdr's own focus routes and
 # toasts; closing the chat's pane ends the host), `fallback` (a client
@@ -167,23 +167,6 @@ if want keys; then
   expect '[ "$(d "d[\"picker\"][\"kind\"]")" = model ] && [ "$(d "d[\"picker\"][\"hint\"]")" = "$(label model-y)" ]' "$(label model-y) now opens the model picker" 5
   keys esc; until_ '[ "$(d "d[\"picker\"]")" = null ]' 3 || cmd key:escape # (setup)
   rm -f "$STATE/keys.json"
-  step "Claude Code: Shift+Tab cycles the permission mode"
-  CHAT=$(open_chat_p claude-keys claude e2e)
-  ready
-  M0=$(d 'd["permissionMode"]')
-  press_sc tab:shift cycleMode '[ "$(d "d[\"permissionMode\"]")" != "$M0" ]'
-  M1=$(d 'd["permissionMode"]')
-  expect '[ "$M1" != "$M0" ] && [ "$(d "d[\"lastShortcut\"][\"action\"]")" = cycleMode ]' "⇧⇥: $M0 → $M1" 8
-  shot fix1-5-shift-tab-mode 0.3
-  keys "text:/"
-  # A negative check: it means something only while keys land (here: "/" did).
-  if until_ '[ "$(d "d[\"menu\"][\"kind\"]")" = slash ]' 5; then
-    keys tab:shift; sleep 0.6
-    [ "$(d 'd["permissionMode"]')" = "$M1" ] && ok "⇧⇥ doesn't change the mode while a menu is open" || fail "mode changed under the menu"
-  else
-    BYCMD=$((BYCMD + 1)); skip "⇧⇥ doesn't change the mode while a menu is open (by command: the key didn't land)"
-  fi
-  cmd clear
 fi
 
 if want reports; then
@@ -287,13 +270,13 @@ if want conflict; then
 fi
 
 if want tabs; then
-  step "row 12: Pi, Claude, Pi opened quickly, focus moving: each host in its own chat's tab"
+  step "row 12: three chats opened quickly, focus moving: each host in its own chat's tab"
   do_ pane.focus --terminal "$SHELL_T"; keys 56:shift
   T1=$(active_tab)
   C1="c-$(openssl rand -hex 4)"; C2="c-$(openssl rand -hex 4)"; C3="c-$(openssl rand -hex 4)"
   "$APP" do tab.new "{\"name\":\"pi\",\"space\":\"$SPACE\",\"mod\":\"chat\",\"props\":{\"chat\":\"$C1\",\"provider\":\"pi\",\"cwd\":\"$PROJ\"}}" >>"$LOG"
   do_ tab.select --id "$T1"
-  "$APP" do tab.new "{\"name\":\"claude\",\"space\":\"$SPACE\",\"mod\":\"chat\",\"props\":{\"chat\":\"$C2\",\"provider\":\"claude\",\"cwd\":\"$PROJ\",\"hostEnv\":{\"FAKE_CLAUDE_SCENARIO\":\"$E2E/claude/e2e.json\"}}}" >>"$LOG"
+  "$APP" do tab.new "{\"name\":\"pi\",\"space\":\"$SPACE\",\"mod\":\"chat\",\"props\":{\"chat\":\"$C2\",\"provider\":\"pi\",\"cwd\":\"$PROJ\"}}" >>"$LOG"
   sleep 0.2; do_ tab.select --id "$T1"; sleep 0.2
   "$APP" do tab.new "{\"name\":\"pi\",\"space\":\"$SPACE\",\"mod\":\"chat\",\"props\":{\"chat\":\"$C3\",\"provider\":\"pi\",\"cwd\":\"$PROJ\"}}" >>"$LOG"
   do_ tab.select --id "$T1"

@@ -1,8 +1,8 @@
 // The two lanes above the composer, through the real host: steering goes to
 // the agent as before; follow-ups are held by the host and sent as the next
 // prompt when the run settles, one per run. Remove, edit and move work on both
-// lanes where the agent lets the host take a steer back (Pi: clear and re-add;
-// Claude Code: cancel_async_message; Codex: not at all).
+// lanes: the host takes a steer back by clearing Pi's queue and adding the
+// others again.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
@@ -10,8 +10,6 @@ import { join } from "node:path";
 import { deflateSync, crc32 } from "node:zlib";
 import { startHost, idle, sleep } from "./harness.ts";
 import type { Host } from "./harness.ts";
-import { startClaude } from "../fake-claude/host.ts";
-import { codexHost } from "../fake-codex/host.ts";
 
 const SCENARIO = {
   prompts: [
@@ -172,69 +170,6 @@ test("steer removal (pi): × on a steer clears Pi's queue and re-adds the others
     assert.ok(ci > 0, "clear_queue sent");
     assert.deepEqual(types.slice(ci + 1).filter((t) => t.startsWith("prompt:")), ["prompt:steer A", "prompt:steer C"]);
     h.artifact("queue-pi-steer-remove");
-  } finally {
-    await h.stop();
-  }
-});
-
-const ticking = (n: number, everyMs = 300) => ({ tool: "Bash", ask: false, input: { command: "make build", description: "Build" }, task: { lines: Array.from({ length: n }, (_, i) => `compiling unit ${i + 1}`), everyMs } });
-
-test("steer removal (claude): × cancels the steer by uuid; ⇄ moves a steer to the follow-ups", async () => {
-  const h = await startClaude({
-    name: "q-claude", speed: 1,
-    scenario: { turns: [{ match: "Build", steps: [ticking(8), { text: "Built. Also: {steers}" }] }, { match: "after", steps: [{ text: "And now: {prompt}" }] }] },
-  });
-  try {
-    const c = h.client;
-    await c.waitFor(idle, 10_000);
-    await c.req("send", { text: "Build it" });
-    await c.waitFor(running, 5000, "tool running");
-    for (const t of ["say A", "say B", "after C"]) await c.req("send", { text: t });
-    await c.waitFor((x) => x.state.queue.steering.length === 3, 2000, "three steers");
-    assert.deepEqual(c.state.queue.steeringRemovable, [true, true, true]);
-    const [a, , cc] = c.state.queue.steeringIds;
-    await c.req("queue_remove", { message: a });
-    await c.req("queue_move", { message: cc, to: "followUp" });
-    await c.waitFor((x) => x.state.queue.steering.length === 1 && x.state.queue.followUp.length === 1, 2000, "one steer, one follow-up");
-    assert.deepEqual([c.state.queue.steering, c.state.queue.followUp], [["say B"], ["after C"]]);
-    assert.deepEqual(h.controls("cancel_async_message").map((r) => r.request.message_uuid), [a, cc]);
-    await c.waitFor(answered(/^And now: after C/), 15_000, "both done");
-    const seen = c.items.filter((i: any) => i.kind === "user" || i.kind === "assistant").map((i: any) => `${i.kind}:${i.text}`);
-    assert.deepEqual(seen, ["user:Build it", "user:say B", "assistant:Built. Also: say B", "user:after C", "assistant:And now: after C"]);
-    await h.waitStatus(/^done/);
-    assert.deepEqual(runs(h), ["idle", "working", "done"]);
-    h.artifact("queue-claude-steer-remove");
-  } finally {
-    await h.stop();
-  }
-});
-
-const CODEX = {
-  prompts: [
-    { match: "^build", steps: [{ command: "make", output: ["cc a.c\n", "cc b.c\n", "cc c.c\n"], every: 400 }, { text: "Built." }] },
-    { match: "also say steered", steps: [{ text: "Steered too." }] },
-  ],
-};
-
-test("steer removal (codex): a sent steer can't be taken back (no ×); a held follow-up can", async () => {
-  const h = await codexHost({ name: "q-codex", scenario: CODEX, speed: 1 });
-  try {
-    const c = h.client;
-    await c.waitFor(idle, 10_000);
-    await c.req("send", { text: "build the project" });
-    await c.waitFor(running, 5000, "building");
-    await c.req("send", { text: "also say steered" });
-    await c.req("send", { text: "then lint", mode: "followUp" });
-    await c.waitFor((x) => x.state.queue.steering.length === 1 && x.state.queue.followUp.length === 1, 3000, "both lanes");
-    assert.deepEqual(c.state.queue.steeringRemovable, [false]);
-    assert.deepEqual(c.state.queue.followUpRemovable, [true]);
-    await assert.rejects(c.req("queue_remove", { message: c.state.queue.steeringIds[0] }), /can't take back/);
-    await c.req("queue_remove", { message: c.state.queue.followUpIds[0] });
-    await c.waitFor((x) => x.state.queue.followUp.length === 0, 2000, "follow-up removed");
-    await c.waitFor(answered(/Built\./), 10_000);
-    await sleep(300);
-    assert.equal(h.requests("turn/start").length, 1, "the removed follow-up never started a turn");
-    h.artifact("queue-codex");
   } finally {
     await h.stop();
   }

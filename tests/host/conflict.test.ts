@@ -5,10 +5,8 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync, rmSync, realpathSync, mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { randomUUID } from "node:crypto";
 import { startHost, idle, sleep, Host } from "./harness.ts";
 import { readLock, lockPath } from "../../host/registry.ts";
-import { startClaude } from "../fake-claude/host.ts";
 
 const answered = (text: string) => (x: any) => idle(x) && x.items.some((i: any) => i.kind === "assistant" && i.text === `ok: ${text}`);
 
@@ -105,30 +103,6 @@ test("conflict: a lock naming the holder's terminal is refused with it; Pi opens
     await c.req("send", { text: "after the holder left" });
     await c.waitFor(answered("after the holder left"), 5000);
     h.artifact("conflict-lock-released");
-  } finally {
-    await h.stop();
-  }
-});
-
-test("conflict: Claude Code's own registry guards its sessions too", async () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-cf-claude-")));
-  const id = randomUUID();
-  const holder = join(dir, "claude-config", "sessions", "4242.json");
-  mkdirSync(join(dir, "claude-config", "sessions"), { recursive: true });
-  // A live Claude Code (this test process) has the session open, outside any chat.
-  writeFileSync(holder, JSON.stringify({ pid: process.pid, sessionId: id, kind: "interactive" }));
-  const h = await startClaude({ name: "cf-claude", dir, session: join(dir, `${id}.jsonl`) });
-  try {
-    const c = h.client;
-    await c.waitFor((x) => x.state.phase === "conflict", 10_000);
-    assert.deepEqual(c.state.conflict, { chat: null, terminal: null, pid: process.pid });
-    await assert.rejects(c.req("take_over"), /open in Claude Code outside a chat \(pid \d+\)\. Quit it there, then use resume/);
-    assert.equal(h.inputs().length, 0, "Claude Code never started");
-    rmSync(holder); // it quit
-    await c.req("resume");
-    await c.waitFor(idle, 10_000);
-    assert.equal(c.state.conflict, null);
-    h.artifact("conflict-claude-guard");
   } finally {
     await h.stop();
   }

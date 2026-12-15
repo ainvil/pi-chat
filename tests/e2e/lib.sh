@@ -303,7 +303,7 @@ shot() {
 # --- herdr-chat --------------------------------------------------------------------------
 # Copy this checkout's mods into the private home (hot reload picks them up)
 # and write mods/chat/config.json (what install writes) and the person's
-# settings (data/herdr-chat/settings.json, host/settings.ts) from the JSON in $1.
+# settings (data/herdr-chat/settings.json) from the JSON in $1.
 install_mods() {
   local extra="${1:-}"
   [ -n "$extra" ] || extra='{}'

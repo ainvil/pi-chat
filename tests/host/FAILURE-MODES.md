@@ -30,17 +30,16 @@ the test that has to catch it; "not covered" rows are known gaps
 
 | Failure | Test |
 |---|---|
-| The prompt shows only when the agent echoes it (Claude at `message_start`, Codex after its prompt hooks: 0.6–3.5 s) | `prompt-echo.test.ts`: the user item within 150 ms, before any answer (the Claude `extra.jsonl` and Codex `text.jsonl` replays); E2E `claude` "the prompt shows before the answer starts" |
+| The prompt shows only when Pi echoes it, which an extension's handler can hold back | `prompt-echo.test.ts` "pi: a prompt that an extension holds back…": the user item within 150 ms, before any answer |
 | The echo adds a second item instead of confirming the shown one | `prompt-echo.test.ts`: one user item, the same id, after the echo |
 | An expanded skill's echo is dropped or added beside the prompt | `skills.test.ts` "pi: /skill:name shows a pill at once, Pi's expanded echo keeps it": one item with its pill |
-| Several skills: the agent runs only the first (Pi and `claude -p` each expand one), the rest reach it as the first one's arguments | `skills.test.ts` "pi: three skills…" (the model gets one run of Pi's blocks), "claude: several skills…" (each a `/name` for the Skill tool, nothing slash-led in front), "codex: several skills…" (a `skill` input each) |
+| Several skills: Pi expands only the first, the rest reach it as the first one's arguments | `skills.test.ts` "pi: three skills…": the model gets one run of Pi's blocks |
 | A later skill without a file (Pi gives none, or it's gone) is dropped and the message goes without it | `skills.test.ts` "pi: a later skill Pi gives no file for…": the send fails, Pi gets nothing, the item goes |
-| The pills shown and the skills sent differ (a skill named twice, a list the adapter splits by on its own) | `skills.test.ts`: `/skill:tdd /skill:tdd once` (Pi) and `/tdd /tdd once` (Claude) reach the agent once, shown once |
-| Several pills come back out of order, or a resumed session shows fewer | `skills.test.ts`: the three pills in order, live and resumed (Pi, Claude); `fork_points` and the session list give them as typed |
+| The pills shown and the skills sent differ (a skill named twice, a list the adapter splits by on its own) | `skills.test.ts`: `/skill:tdd /skill:tdd once` reaches Pi once, shown once |
+| Several pills come back out of order, or a resumed session shows fewer | `skills.test.ts`: the three pills in order, live and resumed; `fork_points` and the session list give them as typed |
 | A rejected prompt stays on the timeline | `prompt-echo.test.ts` "pi: … a prompt Pi rejects" |
 | A prompt rejected after `send` returned `pending` is lost (or an external send / drained follow-up corrupts `editorText`) | `prompt-echo.test.ts` "pi: a rejection after send returned pending…": composer draft returns via `editorText`, external sends don't, drained follow-ups return once; E2E `reject`: the composer gets it back (text and image chip at once, after typed text when late) |
-| Esc before the turn starts loses the prompt or doubles it | `prompt-echo.test.ts` "claude: Esc before the turn starts" |
-| A fake echoes in an order the real agent doesn't (hiding the above) | `fake-fidelity.test.ts`: each fake against a real recording |
+| The fake echoes in an order the real Pi doesn't (hiding the above) | `fake-fidelity.test.ts`: the fake against a real recording |
 
 ## Coalescing
 
@@ -109,17 +108,12 @@ All of the Linux rows run on any OS (`HERDR_CHAT_PLATFORM=linux`, stand-ins on P
 | The hand-off never ends (the mod's watch is lost) | `handoff.test.ts`: the host resumes when the TUI's terminal finishes, is killed, with no mod connected, and after a mod reload |
 | The chat resumes the old session after a fork or /resume in the TUI | `handoff.test.ts` "forks and exits" |
 | Resuming while the TUI still writes the session | `handoff.test.ts` "terminal is killed": waits for the TUI's pid |
-| Two chats write one session | `conflict.test.ts`: phase `conflict`, `take_over`; Claude's registry; `codex-lifecycle.test.ts` active writer |
+| Two chats write one session | `conflict.test.ts`: phase `conflict`, `take_over` |
 | Two hosts serve one chat (two starts at once: both register, both start an agent on the session) | `one-host.test.ts` "N hosts started at once": one serves, the registry names it, the rest exit 3 with the error, one agent process; E2E `one-host`: six restarts under mod reloads, one host each, none refused |
 | Two takers of a dead host's claim both win; a reused pid keeps a dead claim (`claim.test.ts` tests the module itself: whole hosts start ~100 ms apart, too far apart to race for one claim) | `claim.test.ts`: 8 contenders at one instant, 12 rounds through fresh, released, SIGKILLed and pid-reused claims; `one-host.test.ts` "SIGKILL", "pid reuse" |
 | The chat's live host can't be reached: something else wrote or removed its registry entry (a 0.5.0 duplicate's exit), and the mod starts hosts the claim refuses | `one-host.test.ts` "keeps the registry naming it": the entry overwritten, then deleted, is written back and a client works; E2E `one-host`: the claim holder is the host left after the sweep, none refused |
 | A dead host's session lock, its pid now another process's, keeps the chat in `conflict` | `one-host.test.ts` "a session lock left by a host of this chat that died": a 0.6 lock (another start time) and a pre-0.6 lock (the pid isn't a host of the chat) |
 | A restart can't start (the old host's claim not released) | `one-host.test.ts` "a restart": shutdown then a new host, SIGTERM then a new host |
-| Claude's /clear (in the running CLI) never finishes, or keeps the old session: the chat waits or reloads the old transcript | `claude-session.test.ts` "a /clear the CLI never finishes": the CLI is restarted on a new, empty session |
-| Claude's /clear shows as a run ("started a run on its own", Working, Done) or leaves the last session's "done" on the agent | `claude-session.test.ts` "sessions + switch + new": no `working` status after `new_session`; the box scene `clear` in the PR |
-| A prompt right after Claude's /clear loses its run start or settle (the hidden /clear run still open) | `claude-session.test.ts` "sessions + switch + new": "fresh start" right after `new_session` runs and settles |
-| Claude's cost counted twice after /clear (the CLI's per-process total starts again) or lost | `claude-session.test.ts` "sessions + switch + new": the cost is the same after `new_session`, then grows |
-| A /clear the chat stopped (close, hand-off) restarts the CLI anyway | not covered (the adapter rethrows when its process changed) |
 | A second host from before the claim shares the chat's session | `one-host.test.ts` "a host from before the claim": the new host is in `conflict`, starts no agent; E2E `one-host`: the sweep ends the host the registry doesn't name |
 
 ## Reconnect
@@ -154,30 +148,6 @@ releases a mod's `net` socket once its build reloads or its view closes.
 |---|---|
 | Resumed timeline differs from the live one | `resume.test.ts`: the same item kinds, texts, tool titles, statuses and details |
 | `hasOlder` paging loses or repeats items | `ops.test.ts` "history paging" |
-| Claude Code's task list (TaskCreate/TaskUpdate/TaskList) isn't the chat's plan, or has a step for a task that isn't there | `claude-session.test.ts` "the task list … is the chat's plan": live and resumed, with a subagent's update, an unknown task, a deletion and a rename |
-| An empty TaskList (the agent checks before it plans) makes an empty "0 of 0" plan | the same test: the "Any tasks?" turn has no plan |
-| A plan's calls fill the transcript with a marker row each | the same test: one marker for a turn of 3 creates, 4 updates and a deletion; `codex-turns.test.ts` "each turn's plan": a status change makes none |
-| A finished plan stays after the next message, or a resume brings it back | `claude-session.test.ts` "resume from the transcript": cleared live and on resume; `codex-turns.test.ts` "each turn's plan" |
-| A subagent's plan replaces the chat's | `claude-session.test.ts` "resume from the transcript" (TodoWrite), `codex-turns.test.ts` "each turn's plan": the subagent's is a card in its group |
-| A Codex resume loses the plan: `thread/turns/list` has no `update_plan` item | `codex-turns.test.ts` "each turn's plan": rebuilt from the rollout |
-| The rollout's records differ from what the parser expects (codex-cli 0.163 writes `update_plan` as code mode's `exec` JS, not a `function_call`), or its turn ids differ from `thread/turns/list`'s | `codex-rollout.test.ts` "code mode's update_plan calls": a real 0.163 rollout (`tests/fixtures/codex/plan-rollout*`) against what the app-server sent live and listed |
-| A Codex turn with a steer: a plan after the steer is replayed before it, and the steer clears it as finished | `codex-rollout.test.ts` (the real steered turn: plans after user message 1 and 2); `codex-turns.test.ts` "a plan finished by a steer" |
-| A long Codex turn: its plan sits far from its `task_started` record | `codex-rollout.test.ts` "40 MiB after its turn started": the file is read line by line from the start |
-| A Codex fork's rollout holds only its own turns (its history is the source's, `session_meta.history_base`), so a resumed fork loses the plan | `codex-rollout.test.ts` "a fork's file" (a real 0.163 fork); `codex-turns.test.ts` "a fork keeps the plan", live and after a restart |
-| A Codex thread with no rollout file (`thread.path` null) or one that can't be read | `codex-rollout.test.ts`: a missing file has no plans; the history goes on without them |
-| An empty plan update while a plan shows leaves the strip or its marker as it was | `codex-turns.test.ts` "a plan finished by a steer": `Plan cleared`, in the same turn and from an earlier one, live and resumed |
-| A message the agent rejects clears a finished plan | `codex-turns.test.ts` "a plan finished by a steer": the plan stays after a rejected send |
-| A background agent changes the task list after the next user message, or TodoWrite and the task list both feed the plan: the resume places the change before that message, so it ends on another plan | `claude-session.test.ts` "a background agent's last task change after the next message" |
-| A subagent's plan whose card isn't on the timeline shows as a top-level card | the same test: a TodoWrite from an unknown subagent makes no card |
-| A Codex subagent's plan card is missing after a resume (its thread's rollout path isn't known to the history) | not covered (the card is live only, as before) |
-| A subagent's task change is lost live: its live result has only the text, no `tool_use_result` (`tests/fixtures/claude/extra.jsonl:271`) | the same test, and "a background agent's task changes": fake-claude sends nested results the same way |
-| TaskList's list doesn't replace the plan, or later updates don't build on it | the same test: the "Check the list" snapshot drops a task, renames one and changes statuses, then an update to a task only the snapshot had |
-| After a resume, the plan stops updating or loses the tasks from before it | the same test: a new task and an update after the resume land on the same plan |
-| History puts a background agent's steps at its Agent card, before the main-thread tasks they change, so the resumed plan drops the change | "a background agent's task changes": live and resumed, the agent's update to a task the main thread created after launching it |
-| Steps follow result order, not the CLI's task-id order (a TaskCreated hook holds one result back) | the same test: task 3's result lands before task 2's |
-| A fork mixes the original's tasks with its own: Claude Code keys the list by session id, so the fork's starts empty and gives out id 1 again | the same test: the fork's first task replaces the plan, live and after a reload of the fork (its transcript holds the original's tasks) |
-| A subagent's TaskList: live it has only text, which the plan doesn't read; on resume its transcript resets the plan | not covered (the two differ only when the plan had drifted from the CLI's list) |
-| A transcript over 32 MiB: `readTranscript` reads only its first 32 MiB for the whole resumed timeline, so later tasks are missing from the plan and updates to them are dropped | not covered (pre-existing cap, `sessions.ts`) |
 
 ## Terminal
 
@@ -206,7 +176,7 @@ How rich rendering can fail a user, and what covers it (`rich.test.ts` drives `s
 | A huge answer making a record over 8 MiB | span budget per item (60k spans, later blocks lose `lines`), 2000 lines per block, diff text 256 KiB (not tested: a size bound) |
 | Mermaid that beautiful-mermaid can't parse | ASCII art, else the source, plus `error` (checked by hand: `pie`) |
 
-## Fork (`fork.test.ts`; `fork-live.test.ts` with LIVE=1 on the real agents)
+## Fork (`fork.test.ts`; `fork-live.test.ts` with LIVE=1 on the real Pi)
 
 | Failure | Covered by |
 |---|---|
@@ -215,9 +185,6 @@ How rich rendering can fail a user, and what covers it (`rich.test.ts` drives `s
 | The chat stays on the old session (file, lock, timeline), so the next prompt lands there | a new `sessionFile`; the next prompt is in the fork's file, not the original's |
 | A skill comes back as Pi's expanded block | `fork_points` and the reply give `/skill:diagnose the crash` |
 | An extension cancels Pi's fork and the chat half-switches | the error, and the same session and timeline |
-| Claude Code's fork is lost before its first prompt (its transcript isn't written yet): a /reload or the history shows nothing | the history up to the fork from the original; a /reload starts the same `--fork-session --resume-session-at` |
-| Claude Code resumes at the wrong record | `--resume-session-at` is the answer to the message before |
-| Codex forks through the wrong turn, or takes the config's default effort | `thread/fork lastTurnId` is the turn before; the effort is the one set before the fork |
 
 ## The branch (`git.test.ts`)
 
@@ -256,9 +223,8 @@ A chat whose host started before an install runs older code (protocol.md v3.5).
 | Failure | Covered by |
 |---|---|
 | Only the newest 100 sessions exist | 402 Pi sessions: every one is listed, newest first, and an old one is found by a search |
-| Another folder's sessions in this folder's list (a Pi `--session-dir` holds every folder's flat) | one store, two folders, for Pi, Claude Code and Codex: this folder's list has only its own; every folder's has both, each with its folder and `here` |
-| The agents search differently | the same queries on all three: every word, case-insensitive; name and first message before folder; this folder's list ignores its own path |
-| Codex's list stops after its first page | `FAKE_CODEX_PAGE=1`: one thread per page, both threads listed |
+| Another folder's sessions in this folder's list (a Pi `--session-dir` holds every folder's flat) | one store, two folders: this folder's list has only its own; every folder's has both, each with its folder and `here` |
+| A search finds too much or too little | every word, case-insensitive; name and first message before folder; this folder's list ignores its own path |
 | A line bigger than one read (a 1.5 MiB brief inlined in the first message, 3 MB of tool output) loses the first message or miscounts | that session: `@/tmp/big.md summarise it`, 3 messages (tool output isn't one) |
 | A rename, a deleted session or a new one doesn't show | after `refresh`: the new name, the file gone, the new one first; without `refresh`, what was read before (protocol) |
 | `pi @brief.md` rows show the brief | `@/tmp/review/brief.task.md go` |

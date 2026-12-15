@@ -1,27 +1,22 @@
 // A message that runs skills shows each skill as a pill and only what the
 // person wrote after them, never the skills' whole text (Pi echoes the
-// expanded SKILL.md). Each agent gets skills its own way; the item is the
-// same: `skills: [{name, command, path?, body?}]` and `text` = the rest.
+// expanded SKILL.md): `skills: [{name, command, path?, body?}]` and `text` =
+// the rest.
 //
 // What could go wrong: the echo puts the expanded text back; a resumed session
-// shows the raw `<skill …>` blocks; Codex's `$name`s stay in the text; a
-// command that is not a skill (or a message that only mentions one) becomes a
-// pill; the transcript, the session list or Edit-and-resend lose a `/command`.
-// With several skills: the agent runs only the first (Pi and `claude -p` each
-// expand one), the rest reach it as the first skill's arguments; a skill whose
-// file can't be read is dropped silently; the pills come back out of order.
+// shows the raw `<skill …>` blocks; a command that is not a skill (or a message
+// that only mentions one) becomes a pill; the transcript, the session list or
+// Edit-and-resend lose a `/command`. With several skills: Pi expands only the
+// first, the rest reach it as the first skill's arguments; a skill whose file
+// can't be read is dropped silently; the pills come back out of order.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { idle, startHost, Host } from "./harness.ts";
-import { startClaude } from "../fake-claude/host.ts";
-import { codexHost } from "../fake-codex/host.ts";
 
 const users = (c: any) => c.items.filter((i: any) => i.kind === "user");
-/** A user item's skill commands, space-separated; null for none. */
-const cmds = (u: any) => (u.skills?.length ? u.skills.map((s: any) => s.command).join(" ") : null);
 
 test("pi: /skill:name shows a pill at once, Pi's expanded echo keeps it, and a resumed session shows the same", async () => {
   const body = "# Diagnose\n\nReproduce first.\nThen bisect.";
@@ -60,42 +55,6 @@ test("pi: /skill:name shows a pill at once, Pi's expanded echo keeps it, and a r
     await c.waitFor((x) => idle(x) && users(x).length === 1, 10_000, "history loaded");
     const u = users(c)[0];
     assert.deepEqual([u.text, u.skills], [liveUser.text, liveUser.skills], "history shows the same pill");
-  } finally {
-    await again.stop();
-  }
-});
-
-test("claude: /name of a skill is a pill; another command and a mention stay text", async () => {
-  // fake-claude's commands: "tdd" is a skill ("(user)"), "review" is not.
-  const h = await startClaude({ name: "skill-claude", speed: 1, scenario: { default: [{ text: "ok" }] } });
-  try {
-    const c = h.client;
-    await c.waitFor((x) => idle(x) && x.state.commands.some((k: any) => k.name === "tdd" && k.source === "skill"), 10_000, "commands");
-    for (const text of ["/tdd write the parser test", "/review 12", "please run /tdd later"]) {
-      const n = users(c).length;
-      await c.req("send", { text });
-      await c.waitFor((x) => idle(x) && users(x).length === n + 1 && x.items.at(-1).kind === "assistant" && !x.items.at(-1).streaming, 10_000, text);
-    }
-    assert.deepEqual(users(c).map((u: any) => [u.text, cmds(u)]), [
-      ["write the parser test", "tdd"],
-      ["/review 12", null],
-      ["please run /tdd later", null],
-    ]);
-    await h.waitTranscript(/^> \/tdd write the parser test$/m);
-    h.artifact("skill-claude");
-  } finally {
-    await h.stop();
-  }
-  // Resumed: Claude Code's history has `/tdd …` as typed; it gets the same pill.
-  const again = await startClaude({ name: "skill-claude-resumed", speed: 1, scenario: { default: [{ text: "ok" }] }, dir: h.dir });
-  try {
-    const c = again.client;
-    await c.waitFor((x) => idle(x) && users(x).length === 3 && users(x)[0].skills, 10_000, "history with its pill");
-    assert.deepEqual(users(c).map((u: any) => [u.text, cmds(u)]), [
-      ["write the parser test", "tdd"],
-      ["/review 12", null],
-      ["please run /tdd later", null],
-    ]);
   } finally {
     await again.stop();
   }
@@ -185,81 +144,6 @@ test("pi: a later skill Pi gives no file for, or whose file is gone, refuses the
     assert.equal(h.piCommands().filter((r) => r.type === "prompt").length, 0, "nothing sent");
     assert.equal(users(c).length, 0, "the messages aren't left on the timeline");
     h.artifact("skills-pi-missing");
-  } finally {
-    await h.stop();
-  }
-});
-
-test("claude: several skills go as one request naming each for the Skill tool; the pills and the typed text come back, live and resumed", async () => {
-  const commands = [
-    { name: "tdd", description: "Test-driven development loop (user)", argumentHint: "" },
-    { name: "diagnose", description: "Diagnose a bug (project)", argumentHint: "" },
-    { name: "pstack:review", description: "Review the diff (plugin:pstack@cursor-plugins)", argumentHint: "" },
-    { name: "review", description: "Review a pull request", argumentHint: "" },
-  ];
-  const scenario = { commands, default: [{ text: "ok" }] };
-  const h = await startClaude({ name: "skills-claude-three", speed: 1, scenario });
-  const typed = `/tdd /diagnose /pstack:review ${REST}`;
-  try {
-    const c = h.client;
-    await c.waitFor((x) => idle(x) && x.state.commands.some((k: any) => k.name === "pstack:review" && k.source === "skill"), 10_000, "commands");
-    await c.req("send", { text: typed });
-    await c.waitFor((x) => idle(x) && x.items.at(-1)?.kind === "assistant" && !x.items.at(-1).streaming, 10_000, "answered");
-    // `claude -p` runs only a leading /name: the skills go as a request the model acts on, each named as a separate
-    // `/name` word (the person's permission), in order, with nothing slash-led in front (that would run alone).
-    const sent: string = h.inputs().filter((r) => r.type === "user").at(-1).message.content;
-    assert.ok(!sent.startsWith("/"), "no leading command");
-    assert.ok(/\bSkill tool\b/.test(sent), "asks for the Skill tool");
-    assert.deepEqual(sent.match(/(?<=^|\s)\/[\w:-]+(?=\s|$)/g), ["/tdd", "/diagnose", "/pstack:review"], "each skill a /name word, in order");
-    assert.ok(sent.endsWith(`\n\n${REST}`), "the message after it");
-    assert.deepEqual(users(c).map((u: any) => [u.text, cmds(u)]), [[REST, "tdd diagnose pstack:review"]], "three pills, the message after them");
-    // One skill stays a real slash command (Claude Code runs it itself); a non-skill command is never stacked.
-    // A skill named twice (from outside the composer: hc send, an extension) runs once, and is shown once.
-    await c.req("send", { text: "/tdd /tdd once" });
-    await c.waitFor((x) => idle(x) && users(x).length === 2 && x.items.at(-1)?.kind === "assistant" && !x.items.at(-1).streaming, 10_000, "repeat");
-    assert.equal(h.inputs().filter((r) => r.type === "user").at(-1).message.content, "/tdd once");
-    assert.deepEqual([users(c)[1].text, cmds(users(c)[1])], ["once", "tdd"]);
-    await c.req("send", { text: "/tdd /review 12" });
-    await c.waitFor((x) => idle(x) && users(x).length === 3 && x.items.at(-1)?.kind === "assistant" && !x.items.at(-1).streaming, 10_000, "second");
-    assert.equal(h.inputs().filter((r) => r.type === "user").at(-1).message.content, "/tdd /review 12");
-    assert.deepEqual(cmds(users(c)[2]), "tdd");
-    await h.waitTranscript(/^> \/tdd \/diagnose \/pstack:review The parser drops trailing commas in arrays\.$/m);
-    const points = await c.req("fork_points", {});
-    assert.equal(points.points.at(-1).text, typed, "fork / Edit-and-resend get it as typed");
-    h.artifact("skills-claude-three");
-  } finally {
-    await h.stop();
-  }
-  const again = await startClaude({ name: "skills-claude-three-resumed", speed: 1, scenario, dir: h.dir });
-  try {
-    const c = again.client;
-    await c.waitFor((x) => idle(x) && users(x).length === 3, 10_000, "history");
-    assert.deepEqual(users(c).map((u: any) => [u.text, cmds(u)]), [[REST, "tdd diagnose pstack:review"], ["once", "tdd"], ["/review 12", "tdd"]], "resumed: the same pills");
-  } finally {
-    await again.stop();
-  }
-});
-
-test("codex: several skills go as $mentions, each with its skill input; the pills carry their files", async () => {
-  const home = join(tmpdir(), "fake-codex-home");
-  const skills = ["greet", "tdd", "audit"].map((name) => ({ name, description: `The ${name} skill`, path: join(home, `skills/${name}/SKILL.md`), scope: "user", enabled: true, pluginId: null }));
-  const h = await codexHost({ name: "skills-codex-three", speed: 1, scenario: { skills, default: [{ text: "done" }] } });
-  try {
-    const c = h.client;
-    await c.waitFor((x) => idle(x) && x.state.commands.some((k: any) => k.name === "audit" && k.source === "skill"), 10_000, "skills");
-    await c.req("send", { text: `/greet /tdd /audit ${REST}` });
-    await c.waitFor((x) => idle(x) && x.items.some((i) => i.kind === "assistant" && i.text === "done"), 10_000, "answered");
-    const input = h.requests("turn/start").at(-1).params.input;
-    assert.equal(input[0].text, `$greet $tdd $audit ${REST}`);
-    assert.deepEqual(input.slice(1).map((i: any) => [i.type, i.name]), [["skill", "greet"], ["skill", "tdd"], ["skill", "audit"]]);
-    assert.equal(users(c).length, 1, "the echo confirmed the shown item");
-    const u = users(c)[0];
-    assert.equal(u.text, REST, "no $mentions left in the text");
-    assert.equal(cmds(u), "greet tdd audit");
-    assert.ok(u.skills.every((s: any) => s.path?.replace(/\\/g, "/").endsWith(`skills/${s.name}/SKILL.md`)), "each pill has its file");
-    const points = await c.req("fork_points", {});
-    assert.equal(points.points[0].text, `/greet /tdd /audit ${REST}`, "as typed");
-    h.artifact("skills-codex-three");
   } finally {
     await h.stop();
   }

@@ -92,29 +92,6 @@ EOF
   cmd focus; sleep 0.3
   keys_or "down enter" '[ "$(d "d[\"lastAnswer\"][\"value\"]" | cut -c1-14)" = "release/2026-1" ]' "key:down;key:enter" "↓ Enter picked the second option" quick
   expect '[ "$(d "d[\"dialog\"]")" = null ] && [ "$(phase)" = idle ]' "the card closed and the run settled" 10
-
-  step "long-dialog: Claude asks four questions of four options: the card fits, its questions scroll"
-  CHAT=$(open_chat_p four claude e2e)
-  ready
-  send_text "plan the service"
-  expect '[ "$(d "(d[\"dialog\"] or {}).get(\"method\")")" = questions ]' "the questions card is open" 10
-  shot long-dialog-4-questions 0.8
-  BH=$(d 'd["bottomH"]'); VH=$(d 'd["viewH"]')
-  note "chat bottom $BH px, timeline $VH px, window $E2E_WIN_H px"
-  if [ "$BH" = null ] || [ "$VH" = null ]; then skip "the card's height (no frames)"
-  else
-    python3 -c 'import sys; sys.exit(0 if float(sys.argv[1]) <= float(sys.argv[2]) - 130 else 1)' "$BH" "$E2E_WIN_H" \
-      && ok "the card, its Submit and the composer fit the chat ($BH px)" || fail "the card runs past the chat: $BH px in a $E2E_WIN_H px window"
-    python3 -c 'import sys; sys.exit(0 if float(sys.argv[1]) >= 120 else 1)' "$VH" \
-      && ok "the timeline keeps $VH px" || fail "the card squeezed the timeline to $VH px"
-  fi
-  cmd focus; sleep 0.3
-  # 1 picks the first option and moves on to the next question (scrolled into view); the fourth 1 answers the card.
-  keys_or "text:1 text:1 text:1" '[ "$(d "d[\"dialog\"][\"cursor\"][\"q\"]")" = 3 ]' "key:digit_1;key:digit_1;key:digit_1" "1 three times answers three questions; the fourth is highlighted"
-  shot long-dialog-5-fourth 0.6
-  keys_or "text:1 enter" '[ "$(d "d[\"dialog\"]")" = null ]' "key:digit_1;key:enter" "1, Enter: the last question answered, the card submitted"
-  expect 'grep control_response "$BASE/fake-claude.log" | tail -1 | grep -q Kubernetes' "the four answers reached Claude" 5
-  expect '[ "$(phase)" = idle ]' "done" 15
 fi
 
 # --- flow: Esc mid-tool, with a steer queued ---------------------------------------------------

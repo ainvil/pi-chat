@@ -80,11 +80,8 @@ first. On each row you can:
 
 Esc while the agent works stops it, and both lanes come back into the composer.
 
-A steer that the agent already has can't always be taken back. Pi and Claude
-Code let it go until the agent takes it. Codex has no way back, so its steer
-rows have no ×, ⇄ or click. Antigravity takes no steers: Enter while it
-works queues a follow-up too. Follow-ups always do: the chat holds them, not
-the agent.
+You can take a steer back until Pi gives it to the model. You can always take
+a follow-up back, because the chat holds it, not Pi.
 
 The key that opens a chat isn't a chat key: it is one of Herdr's global keys.
 Set it in Herdr's own `keys.json`:

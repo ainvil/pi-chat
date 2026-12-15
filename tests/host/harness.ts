@@ -17,8 +17,6 @@ export const ARTIFACTS = join(ROOT, "tests", "artifacts", "host");
 /** The host under test: host/main.ts on this Node. */
 export const HOST_ENTRY = join(ROOT, "host", "main.ts");
 export const HOST_NODE = process.execPath;
-/** Herdr's hook variables, as a host started from a Herdr pane has them (Host.start drops the runner's own). */
-export const HERDR_HOOK_ENV = { HERDR_PANE_ID: "p-test", HERDR_SOCKET_PATH: "/tmp/herdr-test.sock", HERDR_ENV: "1" };
 
 export type HostOptions = {
   name: string;
@@ -32,9 +30,6 @@ export type HostOptions = {
   dir?: string; // reuse a temp dir (restart on the same state)
   cwd?: string;
   chat?: string;
-  /** Another provider than pi: `--provider <p> --<p> <agent>`. */
-  provider?: string;
-  agent?: string;
 };
 
 export function sleep(ms: number): Promise<void> {
@@ -96,11 +91,9 @@ export class Host {
     }
     if (this.opts.replay) env.FAKE_PI_REPLAY = join(FIXTURES, this.opts.replay);
     Object.assign(env, this.opts.env ?? {});
-    const p = this.opts.provider;
-    const agent = p ? ["--provider", p, `--${p}`, this.opts.agent ?? p] : ["--pi", this.opts.pi ?? FAKE_PI];
-    const args = [HOST_ENTRY, "serve", "--chat", this.chat, "--cwd", this.cwd, "--state-dir", this.stateDir, ...agent];
+    const args = [HOST_ENTRY, "serve", "--chat", this.chat, "--cwd", this.cwd, "--state-dir", this.stateDir, "--pi", this.opts.pi ?? FAKE_PI];
     if (this.opts.session) args.push("--session", this.opts.session);
-    const piArgs = this.opts.piArgs ?? (p ? [] : ["--session-dir", join(this.dir, "sessions")]);
+    const piArgs = this.opts.piArgs ?? ["--session-dir", join(this.dir, "sessions")];
     if (piArgs.length) args.push("--", ...piArgs);
     this.proc = spawn(HOST_NODE, args, { cwd: this.cwd, env, stdio: ["pipe", "pipe", "pipe"] });
     this.proc.stdout!.on("data", (d) => (this.screen += d.toString("utf8")));
@@ -241,5 +234,3 @@ export async function startHost(opts: HostOptions): Promise<Host> {
 export const idle = (c: ChatClient) => c.state.phase === "idle";
 /** The chat's plan as the strip shows it: [text, status] per step, or null. */
 export const strip = (c: { state: any }): [string, string][] | null => c.state.plan?.steps.map((s: any) => [s.text, s.status]) ?? null;
-/** The transcript's plan marker rows. */
-export const markers = (items: any[]): string[] => items.filter((i) => i.kind === "notice" && i.source === "plan").map((i) => i.text);

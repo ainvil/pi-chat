@@ -1,11 +1,10 @@
-// Streaming benchmark: one long markdown answer through the real host on fake-claude.
+// Streaming benchmark: one long markdown answer through the real host on fake-pi.
 //   node tests/bench/streaming.ts [runs=3] [paragraphs=60]
 //   BENCH_DELTAS=1 asks the host for streaming deltas (the mod always does).
 // Prints, per run and as medians: patches received, bytes of patch JSON, wire bytes / answer bytes,
 // the host's CPU time (from /proc, Linux) and peak RSS while the answer streams.
 import { readFileSync } from "node:fs";
-import { idle } from "../host/harness.ts";
-import { startClaude } from "../fake-claude/host.ts";
+import { idle, startHost } from "../host/harness.ts";
 
 const RUNS = Number(process.argv[2] ?? 3);
 const PARAS = Number(process.argv[3] ?? 60);
@@ -36,11 +35,7 @@ const text = answer(PARAS);
 const rows: Record<string, number>[] = [];
 
 for (let i = 0; i < RUNS; i++) {
-  const h = await startClaude({
-    name: `bench-stream-${i}`, speed: 1,
-    scenario: { turns: [{ match: "long", steps: [{ text }] }] },
-    args: ["--model", "haiku"],
-  });
+  const h = await startHost({ name: `bench-stream-${i}`, speed: 1, scenario: { default: [{ assistant: { text } }] } });
   try {
     const c = process.env.BENCH_DELTAS === "1" ? await h.connect("test", { deltas: true }) : h.client;
     await c.waitFor(idle, 15_000, "started");

@@ -1,17 +1,14 @@
-// /resume's list for every agent: two chats in two folders share one agent
-// store (Pi's one --session-dir, Claude's config dir, Codex's home). `sessions`
+// /resume's list: two chats in two folders share one --session-dir. `sessions`
 // lists this folder's; `{scope: "all"}` both, each with its folder and whether
 // it's this chat's (`here`: the client switches to it in place, else it opens a
-// chat in that folder). A query is searched the same way for every agent: words
-// in the name, first message or folder.
+// chat in that folder). A query searches words in the name, first message or
+// folder.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { join, dirname, basename } from "node:path";
 import { writeFileSync, rmSync, utimesSync } from "node:fs";
 import { startHost, idle, Host } from "./harness.ts";
 import type { ChatClient } from "../../host/client.ts";
-import { startClaude } from "../fake-claude/host.ts";
-import { codexHost } from "../fake-codex/host.ts";
 
 const answered = (c: ChatClient) => idle(c) && c.items.some((i) => i.kind === "assistant" && !i.streaming);
 
@@ -46,8 +43,7 @@ async function twoFolders(name: string, start: Start, firstElsewhere: string) {
     const here = (await list(a.client, { refresh: true })).sessions;
     const all = (await list(a.client, { scope: "all", refresh: true })).sessions;
     const fromB = (await list(b.client, { refresh: true })).sessions;
-    // The same search for every agent: every word, in the name or first message, else (every
-    // folder's list) the folder. In this folder's list a word of its path matches nothing.
+    // Every word, in the name or first message, else (every folder's list) the folder. In this folder's list a word of its path matches nothing.
     const search = async (query: string, scope = "all") => (await list(a.client, { scope, query })).sessions.map((s: any) => s.firstMessage);
     const found = { release: await search("RELEASE"), both: await search("plan release"), folder: await search("other"), none: await search("plan flaky"), ownFolder: await search(basename(a.cwd), "cwd") };
     a.artifact(`${name}-a`, { here, all, found });
@@ -70,27 +66,6 @@ test("pi: one --session-dir for two folders; this folder's, then all; a `pi @bri
   ]);
   assert.deepEqual(r.fromB.map((s: any) => s.path), [r.bFile]);
   assert.deepEqual(r.found, { release: ["plan the release"], both: ["plan the release"], folder: ["@/tmp/review/brief.task.md go"], none: [], ownFolder: [] });
-});
-
-test("claude: two project folders; all lists both, each with its folder", async () => {
-  const r = await twoFolders("sessions-claude", (o) => startClaude(o), "fix the flaky test");
-  assert.deepEqual(r.here.map((s: any) => s.path), [r.aFile]);
-  assert.deepEqual(r.all.map(row), [
-    { first: "fix the flaky test", messages: 2, cwd: r.other, here: false },
-    { first: "plan the release", messages: 2, cwd: r.a.cwd, here: true },
-  ]);
-  assert.deepEqual(r.found, { release: ["plan the release"], both: ["plan the release"], folder: ["fix the flaky test"], none: [], ownFolder: [] });
-});
-
-test("codex: thread/list with and without cwd, a page at a time; no message count (Codex doesn't give one)", async () => {
-  // One thread per page: a list that stopped after the first page would show one session.
-  const r = await twoFolders("sessions-codex", (o) => codexHost({ ...o, scenario: { default: [{ text: "noted" }] }, env: { FAKE_CODEX_PAGE: "1" } }), "fix the flaky test");
-  assert.deepEqual(r.here.map((s: any) => s.path), [r.aFile]);
-  assert.deepEqual(r.all.map(row), [
-    { first: "fix the flaky test", messages: null, cwd: r.other, here: false },
-    { first: "plan the release", messages: null, cwd: r.a.cwd, here: true },
-  ]);
-  assert.deepEqual(r.found, { release: ["plan the release"], both: ["plan the release"], folder: ["fix the flaky test"], none: [], ownFolder: [] });
 });
 
 /** A Pi session file as Pi writes it (header, then entries), last written at `t`. */

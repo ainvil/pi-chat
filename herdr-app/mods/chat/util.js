@@ -15,19 +15,13 @@ export const spinner = (size = 12, color) => {
   const s = svg(`mods/${MOD}/icons/spinner.svg`).size(size).flex_none().spin(900).loop("opacity", { from: 0.97, to: 1, period: 1000 });
   return color ? s.text_color(color) : s;
 };
-// An agent's mark: Herdr's program icons (copied into icons/providers/).
-// Pi's, omp's and Devin's are one color (tinted like text); the others keep their colors.
-const FULL_COLOR = new Set(["claude", "codex", "agy"]);
 // The agents a chat can run (host/providers/index.ts has the same ids): name and icon.
-export const PROVIDER_NAMES = { pi: "Pi", claude: "Claude Code", codex: "Codex", agy: "Antigravity", omp: "omp", devin: "Devin" }; // until the host says (state.providerName)
+export const PROVIDER_NAMES = { pi: "Pi" }; // until the host says (state.providerName)
 export const PROVIDERS = Object.keys(PROVIDER_NAMES);
 // A chat opened with no agent named (a layout block `{mod: "chat"}`) and no registry entry.
 export const DEFAULT_PROVIDER = "pi";
-export function providerIcon(provider, size = 14) {
-  if (!PROVIDERS.includes(provider)) return icon("terminal", size).flex_none();
-  const path = `mods/${MOD}/icons/providers/${provider}.svg`;
-  return (FULL_COLOR.has(provider) ? image(path) : svg(path)).size(size).flex_none();
-}
+// An agent's mark: Herdr's program icon (copied into icons/providers/), one color, tinted like text.
+export const providerIcon = (provider, size = 14) => icon(PROVIDERS.includes(provider) ? `providers/${provider}` : "terminal", size);
 
 // The app's UI zoom: window pt per layout px. Elements take layout px (w(), h(),
 // top()…), but what the window reports back is in window pt: on_size_change

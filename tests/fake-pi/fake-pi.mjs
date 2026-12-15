@@ -619,8 +619,12 @@ function runScenario() {
         respond(rec.id, "prompt", { disposition: "queued" });
         return;
       }
-      respond(rec.id, "prompt", { disposition: "started" });
-      startRun({ text, images });
+      const start = () => {
+        respond(rec.id, "prompt", { disposition: "started" });
+        startRun({ text, images });
+      };
+      if (scenario.startDelayMs) setTimeout(start, scaled(scenario.startDelayMs));
+      else start();
     },
     steer(rec) {
       enqueue("steer", String(rec.message ?? ""), rec.images);

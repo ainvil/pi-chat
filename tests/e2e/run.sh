@@ -41,13 +41,10 @@ if [ -n "${LIVE:-}" ]; then
   TUI='"tui": ["'"$BASE"'/fake-tui.sh"]'
   CONFIG='{"pi": {'"$TUI"', "args": ["--model", "anthropic/claude-haiku-4-5", "--session-dir", "'"$BASE"'/pi-sessions"]}}'
 else
-  # Every provider runs on the real host, with a fake agent: fake-pi, fake-claude, fake-codex.
-  # Each TUI hand-off runs the fake TUI with the adapter's arguments (`--session <f>`, `--resume <id>`, `resume --no-daemon <id>`).
+  # The real host with a fake agent, fake-pi. The TUI hand-off runs the fake TUI with the adapter's arguments (`--session <f>`).
   TUI='"tui": ["'"$BASE"'/fake-tui.sh"]'
-  CONFIG='{"pi": {"command": "'"$FAKE"'/fake-pi.mjs", '"$TUI"'}, "claude": {"command": "'"$REPO"'/tests/fake-claude/fake-claude.mjs", '"$TUI"'},
-    "codex": {"command": "'"$REPO"'/tests/fake-codex/fake-codex.mjs", '"$TUI"'},
-    "env": {"CLAUDE_CONFIG_DIR": "'"$BASE"'/claude-config", "FAKE_CLAUDE_LOG": "'"$BASE"'/fake-claude.log", "FAKE_CLAUDE_SPEED": "2", "HERDR_CHAT_CLAUDE_POLL_MS": "150",
-            "FAKE_CODEX_HOME": "'"$BASE"'/codex-home", "FAKE_CODEX_LOG": "'"$BASE"'/fake-codex.log", "FAKE_CODEX_SPEED": "2", "FAKE_PI_SPEED": "2", "FAKE_PI_SCENARIO": "'"$SCEN"'/tools.json", "FAKE_PI_LOG": "'"$BASE"'/fake-pi.log"}}'
+  CONFIG='{"pi": {"command": "'"$FAKE"'/fake-pi.mjs", '"$TUI"'},
+    "env": {"FAKE_PI_SPEED": "2", "FAKE_PI_SCENARIO": "'"$SCEN"'/tools.json", "FAKE_PI_LOG": "'"$BASE"'/fake-pi.log"}}'
 fi
 install_mods "$CONFIG"
 cp "$HERDR_APP_HOME/mods/chat/config.json" "$ART/config.json"; cp "$STATE/settings.json" "$ART/settings.json"
@@ -87,15 +84,6 @@ open_chat() {
   do_ pane.focus --terminal "$SHELL_T"; keys 56:shift # see "primes it" above
   case "${2:-}" in "") ;; /*) env="{\"FAKE_PI_SCENARIO\": \"$2\"}" ;; *) env="{\"FAKE_PI_SCENARIO\": \"$SCEN/$2.json\"}" ;; esac
   "$APP" do tab.new "{\"name\":\"$1\",\"space\":\"$SPACE\",\"mod\":\"chat\",\"props\":{\"chat\":\"$chat\",\"cwd\":\"$PROJ\",\"hostEnv\":$env}}" >>"$LOG" 2>&1 || fail "tab.new $1"
-  echo "$chat"
-}
-# Open a chat as provider $2 (claude|codex) on its fake agent, scenario $3 (tests/e2e/<provider>/<name>.json).
-open_chat_p() {
-  local chat="c-$(openssl rand -hex 4)" env="{}" var
-  do_ pane.focus --terminal "$SHELL_T"; keys 56:shift
-  var=$(echo "FAKE_$2_SCENARIO" | tr a-z A-Z)
-  [ -z "${3:-}" ] || env="{\"$var\": \"$E2E/$2/$3.json\"}"
-  "$APP" do tab.new "{\"name\":\"$1\",\"space\":\"$SPACE\",\"mod\":\"chat\",\"props\":{\"chat\":\"$chat\",\"provider\":\"$2\",\"cwd\":\"$PROJ\",\"hostEnv\":$env}}" >>"$LOG" 2>&1 || fail "tab.new $1"
   echo "$chat"
 }
 # The ids of the chats that wrote a debug dump.
@@ -253,7 +241,6 @@ fi
 
 . "$E2E/flows.sh"
 . "$E2E/flows-v2.sh"
-. "$E2E/flows-v3.sh"
 . "$E2E/flows-fix1.sh"
 . "$E2E/flows-skills.sh"
 . "$E2E/flows-keymap.sh"

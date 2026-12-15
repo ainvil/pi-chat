@@ -1,12 +1,11 @@
-// LIVE=1: /fork on the real agents (the user's logins, the cheapest models, a
-// temp dir). Two words to remember, a fork before the second, then the
+// LIVE=1: /fork on the real Pi (the user's login, the cheapest model, a temp
+// dir). Two words to remember, a fork before the second, then the
 // question: the fork knows only the first. A wrong fork point, or a chat
 // still on the old session, answers with both.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { idle, startHost, Host } from "./harness.ts";
-import { codexHost } from "../fake-codex/host.ts";
+import { idle, Host } from "./harness.ts";
 
 const LIVE = process.env.LIVE === "1";
 const last = (c: any) => c.items.filter((i: any) => i.kind === "assistant" && !i.streaming && i.text).at(-1)?.text ?? "";
@@ -30,32 +29,6 @@ async function forkRecall(h: Host): Promise<void> {
   assert.match(answer, /APPLE/);
   assert.doesNotMatch(answer, /BANANA/, `the fork knows only what came before: ${answer}`);
 }
-
-test("live: Claude Code forks before a message", { skip: !LIVE, timeout: 300_000 }, async () => {
-  const h = await startHost({ name: "fork-live-claude", provider: "claude", agent: process.env.HERDR_CHAT_CLAUDE ?? "claude", piArgs: ["--model", "haiku"] });
-  try {
-    await h.client.waitFor(idle, 60_000, "claude started");
-    await forkRecall(h);
-    h.artifact("fork-live-claude");
-  } finally {
-    await h.stop();
-  }
-});
-
-test("live: Codex forks before a message", { skip: !LIVE, timeout: 400_000 }, async () => {
-  const h = await codexHost({ name: "fork-live-codex", agent: process.env.CODEX_BIN ?? "codex" });
-  try {
-    const c = h.client;
-    await c.waitFor(idle, 60_000, "Codex started");
-    await c.req("set_model", { provider: "openai", modelId: "gpt-5.6-luna" });
-    await c.req("set_thinking", { level: "low" });
-    await forkRecall(h);
-    assert.equal(c.state.thinking, "low", "the fork kept the effort");
-    h.artifact("fork-live-codex");
-  } finally {
-    await h.stop();
-  }
-});
 
 test("live: Pi forks before a message", { skip: !LIVE, timeout: 300_000 }, async () => {
   const h = new Host({ name: "fork-live-pi", pi: process.env.PI_BIN ?? "pi", piArgs: [] });
