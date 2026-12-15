@@ -24,7 +24,7 @@ composer becomes a single rounded card:
 └──────────────────────────────────────────────────────────────────┘
 ```
 
-- **Left:** the model chip (picker), the thinking chip (picker), the permission-mode chip, and the context meter: a small ring or bar with the %. The tooltip gives tokens/window and the session cost (settings.json `"cost": false` hides it). After it, the account's usage limits as far as they fit (`5h 12% · week 57%`, protocol.md v3.11).
+- **Left:** the model chip (picker), the thinking chip (picker), and the context meter: a small ring or bar with the %. The tooltip gives tokens/window and the session cost (settings.json `"cost": false` hides it).
 - **Right:** extension status (see 4), then the primary button: send, or ■ stop while working.
 - **The header goes away.** The chat title lives in the Herdr tab. The TUI and Transcript actions move into a small `⋯` menu in the composer footer (or a subtle top-right overlay icon). Herdr already draws a pane header.
 - **Image chips:** a pasted or dropped image shows as a 64×48 thumbnail with a ✕ in its corner. The box is fixed, so the composer keeps its height while the image loads, and shows the chat's spinner (`util.js` `spinner`, as a running tool card), with the tooltip "Attaching…", until the host has the file: a dropped image until the host has copied it, a pasted one from the paste key until the host has saved the clipboard's image, which takes seconds for a large screenshot. Enter while a pasted image is still being saved doesn't send: the hint line shows "Attaching the pasted image…" and the message stays as typed. Hovering shows the dropped file's name, or "Pasted image" for a paste (the host's saved file has a made-up name); a click enlarges it in the viewer. The thumbnail is the same as a sent message's (`util.js` `thumbnail`), from the chat's copy of the file (protocol.md "Attachments"). A file the app can't show (an older host) is a chip with an image icon and the file name (`util.js` `fileChip`, as on a sent message). A file the host refuses makes no chip: the hint line shows why.
@@ -101,7 +101,7 @@ keyed, ANSI-to-theme, compact, and never in the way.
   - while it streams, a shimmering "Thinking…" (native `.loop("opacity")`) with elapsed seconds;
   - once done, "Thought for 6s", collapsed and expandable, with the text in dim italic.
 - **A live activity line** at the bottom of the timeline while working: `● Running bash · 8s`, `● Waiting for you`, `● Compacting…`. Use the spinner and native animation, no timers.
-  - While a thinking streams, the line says `● Working` and one place counts its seconds: its row, or, inside a folded agent card, the card's live row (`Thinking… 8s`). A folded card shows the steps at work inside it, at any depth, and a closed group shows each card that has one.
+  - While a thinking streams, the line says `● Working` and the thinking's own row counts its seconds (`Thinking… 8s`).
 - **Empty state** for a new chat: "Pi" and the cwd, with the composer centered vertically.
 - **Clickable file paths** in tool cards (read/edit/write) open the file in an editor:
   - herdr-nvim when installed (look for `mods/herdr-nvim` and its CLI, the way gitview's `nvim.js` does);

@@ -1815,7 +1815,7 @@ export default class HerdrChat extends View {
     cx.spawn(async (cx) => {
       try {
         const cfg = await readConfig();
-        // The TUI's command: the adapter's (e.g. `claude --resume <id>`). The
+        // The TUI's command: the adapter's (`pi --session <file>`). The
         // person's settings `<agent>.tui` replaces the program, keeping its arguments.
         const prog = cfg.agent(this.providerId()).tui;
         let argv;

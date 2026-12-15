@@ -18,7 +18,7 @@ test("links: file:// URLs become local paths, decoded, with a line anchor", () =
   assert.deepEqual(linkTarget("file:///tmp/100%.md"), file("/tmp/100%.md"), "a bad escape is kept, not thrown");
 });
 
-test("links: bare paths, as Claude Code and Codex write them, open relative to the chat", () => {
+test("links: bare paths, as agents write them, open relative to the chat", () => {
   assert.deepEqual(linkTarget("/abs/path.ts#L5"), file("/abs/path.ts", 5));
   assert.deepEqual(linkTarget("src/rel.ts"), file("src/rel.ts"));
   assert.deepEqual(linkTarget("./src/rel.ts:42"), file("./src/rel.ts", 42));

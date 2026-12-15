@@ -1,58 +1,42 @@
-# herdr-chat
+# pi-chat
 
-A native chat for coding agents (Pi, Claude Code, Codex, Antigravity) in the [Herdr](https://herdr.dev) desktop
-app, in place of their terminal UIs. Each agent is the CLI the person already uses, with their login, settings and
-sessions; the chat only draws it.
-
-It has one side, the Herdr app: the chat is a set of app mods.
+This repo puts chats with pi into the Herdr desktop app.
+The [README](README.md) says what the code can do today and what is missing.
 
 ## Where things are
 
-- `host/`: the host, one process per chat (TypeScript, Node). It drives the agent and keeps the timeline.
-  `host/providers/<agent>/` is one adapter per agent, behind the seam in `host/providers/types.ts`.
-- `herdr-app/mods/`: the Herdr mods (JS, GPUI): `chat` (the chat view), `chat-agents`, `chat-menu`, `new-chat`.
-- `bin/`, `install/`, `install.sh`, `extension/`: entry points, the installer, the Pi extension.
-- `tests/host/`: `npm test`, the real host against fake agents (`tests/fake-*`) and recorded sessions.
-- `tests/box/`: the test box (Docker, Linux, offline): the real Herdr app with this checkout's mods.
-  `tests/e2e/`: the same flows on a Mac.
-- `docs/dev/`: [architecture.md](docs/dev/architecture.md) (start here), protocol.md, providers.md, debugging.md.
-
-## What belongs here
-
-- A chat view for agents: what the person reads and does in a chat.
-- One UI for every agent. What an agent does differently goes in its adapter, behind the seam; nothing
-  agent-specific outside `host/providers/`. A control shows only where the agent supports it.
-- A feature that only shows data the host (Herdr) already has, like a status bar, is its own Herdr mod, not part
-  of this one.
+- `host/`: the chat host, one Node process per chat (TypeScript).
+  It runs pi and keeps the timeline.
+  The adapter for pi is in `host/providers/pi/`, behind the interface in `host/providers/types.ts`.
+- `herdr-app/mods/`: the mods for the Herdr app (JavaScript, GPUI).
+  The mod `chat` is the chat view, and `new-chat` is the command that opens a chat.
+- `bin/herdr-chat-host` starts the host.
+- `extension/` has the extension that makes pi's own terminal UI respect a chat's lock on a session.
+- `tests/host/`: `npm test`, the real host with a fake pi (`tests/fake-pi/`) and recorded sessions (`tests/fixtures/`).
+- `tests/e2e/` and `tests/box/`: tests of the chat view in the real Herdr app, on a Mac or in Docker.
+- `docs/dev/`: start with [architecture.md](docs/dev/architecture.md).
 
 ## How to work here
 
-- [CONTRIBUTING.md](CONTRIBUTING.md) has the setup, the tests and the release.
-- The host runs as TypeScript through Node's type stripping: no enums, no parameter properties, `.ts` in imports.
-- A change to the wire protocol changes the host and the mod together, and
-  [docs/dev/protocol.md](docs/dev/protocol.md) with them.
-- Platform code (macOS, Linux, Windows) goes behind `host/process.ts` and `host/platform.ts`: callers never ask
-  which OS it is.
-- Conventional Commits for commits and PR titles: release-please makes the changelog and the version from them.
+- The host runs through Node's type stripping: no enums, no parameter properties, and `.ts` in imports.
+- Pi is the only agent, but code that only pi needs still goes into `host/providers/pi/`.
+  For the reason, see [docs/dev/providers.md](docs/dev/providers.md).
+- A change to the wire protocol changes the host, the chat view and [docs/dev/protocol.md](docs/dev/protocol.md) together.
+- The host supports macOS and Linux.
+  Code that asks which one it runs on asks `host/platform.ts`, so that the tests can run Linux's code on any machine.
+- Commits and pull request titles follow [Conventional Commits](https://www.conventionalcommits.org/): `feat:`, `fix:`, `docs:`, `test:`, `build:`, `ci:`, `refactor:`, `chore:`.
 
 ## How to verify a change
 
 ```sh
 npm run typecheck
 npm test
-tests/box/box scene <item> <scene.sh> --run after   # what the user sees, in the real Herdr
+for f in herdr-app/mods/*/*.js; do node --check "$f"; done
 ```
 
-- What the user sees: write a scene and run it with `box scene` ([tests/box/README.md](tests/box/README.md)).
-  It starts a fresh copy of the real Herdr with this checkout, films it and checks it. It must fail on `main` and
-  pass on your branch.
-- Code you didn't write (someone else's PR, a fork) runs only in the box: `box test`, `box typecheck`,
-  `box scene`. The box has no network and mounts the worktree read-only.
-- New tests check what a user sees, end to end. A bug fix gets a regression test only where the scene and the
-  existing tests leave a gap.
-- Without Docker: `tests/e2e/run.sh` runs the same flows on a Mac, in a private, hidden app (trusted code only).
-
-## Pull requests
-
-Follow the [pull-request skill](.agents/skills/pull-request/SKILL.md) every time you open a PR or write its text:
-the sections, and the before/after proof from `box scene`.
+- None of these draws anything.
+  A change to the chat view also needs the app tests ([docs/dev/README.md](docs/dev/README.md#tests-in-the-real-app)) or a look at the real app.
+  If you can't run them, say so.
+- Run code that nobody has reviewed only in the test box ([tests/box/README.md](tests/box/README.md)).
+  It has no network and can't change the worktree.
+- Tests listen on `127.0.0.1` only, and stop only the processes that they started.

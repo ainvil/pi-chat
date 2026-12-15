@@ -1,38 +1,43 @@
 # Developer docs
 
-For working on herdr-chat. The setup and the tests are in
-[CONTRIBUTING.md](../../CONTRIBUTING.md).
+These documents came with the code from [herdr-chat](https://github.com/ChmaraX/herdr-chat), and we keep them up to date.
+Where they say herdr-chat, they mean the code in this repo.
 
-- [architecture.md](architecture.md): the host, the mods, the hidden host
-  pane, sub-agent chats, the install.
-- [protocol.md](protocol.md): the wire contract between the host and its
-  clients (the mod, `herdr-chat-host inspect`, the tests). Both sides change
-  together.
-- [providers.md](providers.md): one chat UI for several agents; the adapter
-  seam and what each agent supports.
-- [visual-v2.md](visual-v2.md): the chat's look and feel. The mod's code
-  cites its sections (`visual-v2.md §3`).
-- [debugging.md](debugging.md): debugging what is drawn (layout, scroll, jumps):
-  the debug dump, driving the app, drawing the model on screen, measuring
-  frames of a screen recording, and the UI-zoom trap.
+- [architecture.md](architecture.md): the host, the mods, the hidden host pane, and what an install has to do.
+- [protocol.md](protocol.md): what the host and its clients (the chat view, `herdr-chat-host inspect`, the tests) send each other.
+  Both sides change together.
+- [providers.md](providers.md): the interface between the host's core and pi.
+- [visual-v2.md](visual-v2.md): how the chat looks.
+  The chat view's code cites its sections.
+- [debugging.md](debugging.md): how to find out why something is drawn in the wrong place: the debug dump, driving the app, and measuring frames.
 
-Older notes (the research) call the chat mod `pi` or `pi-chat`, its names before `chat`, and the project pi-chat before herdr-chat.
+## Tests of the host
+
+The command `npm test` runs `tests/host/*.test.ts`: the real host process with a fake pi ([tests/fake-pi/](../../tests/fake-pi/README.md)) and with recorded sessions of the real one ([tests/fixtures/](../../tests/fixtures/README.md)).
+With `LIVE=1`, a few more tests run the real pi with your login, on a cheap model.
+
+Write a test as something that a person does, and check what that person would see: the timeline, the state or the transcript.
+For the ways in which the host can fail, and the test that catches each one, see [tests/host/FAILURE-MODES.md](../../tests/host/FAILURE-MODES.md).
+
+## Tests in the real app
+
+Both ways run the same flows, with the fake pi.
+CI doesn't run them, because they need the Herdr app.
+
+- **On a Mac:** `tests/e2e/run.sh [artifacts dir] [flows…]` starts a private Herdr app with its own app home and its own herdr-core session, and installs the mods there.
+  The private app stays hidden, and your own app, its data and your keyboard focus stay as they are.
+  Screenshots, dumps and logs go to `tests/artifacts/`, which git ignores.
+- **In Docker:** `tests/box/box run <item> [flows…]` runs them on Linux, without a network and with the worktree read-only ([tests/box/README.md](../../tests/box/README.md)).
+
+To look at the chat while you change it, `tests/e2e/dev.sh` keeps such a private app running, and `tests/e2e/dev-ctl.sh` drives it.
 
 ## Research
 
-The investigations behind designs that aren't obvious from the code:
+The author of herdr-chat wrote these notes while building it, and we leave them as they are.
+In them, `pi-chat` is an earlier name of herdr-chat, not this repo.
 
-- [research/pi-gui-chat.md](research/pi-gui-chat.md): can Herdr show an
-  agent as a native chat, and why a host process in a herdr-core terminal.
-  [research/pi-gui-chat-problems.md](research/pi-gui-chat-problems.md): the
-  risks of that design, and how Orca, T3 Code and Paseo handle each. Their
-  sources, with `path:line` citations: [research/sources/](research/sources/).
-- [research/split-glitch.md](research/split-glitch.md): keeping the chat in
-  Herdr's agents list without a visible host pane (the hidden pane).
-- [research/subagent-chat.md](research/subagent-chat.md): sub-agents as
-  chats, opened from the agents list.
-- [research/provider-claude.md](research/provider-claude.md) and
-  [research/provider-codex.md](research/provider-codex.md): driving Claude
-  Code and Codex as long-lived structured agents. Their recorded runs are in
-  [research/samples/](research/samples/); `tests/fixtures/codex/build.mjs`
-  builds replay fixtures from them.
+- [research/pi-gui-chat.md](research/pi-gui-chat.md): whether Herdr can show pi as a native chat, and why the host runs in a herdr-core terminal.
+- [research/pi-gui-chat-problems.md](research/pi-gui-chat-problems.md): the risks of that design, and how Orca, T3 Code and Paseo handle each one.
+  Their sources, with `path:line` citations, are in [research/sources/](research/sources/).
+- [research/split-glitch.md](research/split-glitch.md): how the chat stays in Herdr's agents list without a visible host pane.
+- [research/session-search.md](research/session-search.md): how `/resume` lists and searches sessions.

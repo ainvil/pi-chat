@@ -166,7 +166,7 @@ const skillPills = (it, c) => h_flex().gap(6).flex_wrap().items_center().childre
 const REPORT_LINES = 10;
 
 // A report card: a message from another agent (`from`: an `hc send` sender like "t7 review",
-// or "an extension": a Pi extension's message, a Codex sub-thread's). Left-aligned like the
+// or "an extension": a Pi extension's message). Left-aligned like the
 // agent's side, headed "↩ from t7 review", then its skills, the text as markdown and its
 // images. Folded to its first lines when long (a click on the header or "Show all" opens it).
 function report(it, c) {
