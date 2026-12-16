@@ -25,7 +25,7 @@ type Result = { pid: number; ok: boolean; holder: number | null; tookOver: numbe
 type Racer = { proc: ChildProcess; result: Promise<Result> };
 
 function racer(stateDir: string, chat: string, at: number): Racer {
-  const proc = spawn(process.execPath, [RACER, stateDir, chat, String(at)], { stdio: ["pipe", "pipe", "inherit"] });
+  const proc = spawn(process.execPath, [RACER, stateDir, chat, String(at)], { stdio: ["pipe", "pipe", "inherit"], timeout: 60_000 });
   let out = "";
   const result = new Promise<Result>((resolve, reject) => {
     proc.stdout!.on("data", (d) => {

@@ -13,6 +13,7 @@ jobs:
     # reads the clipboard and shrinks images. The tests of the chat view (tests/e2e, tests/box)
     # need the Herdr app and don't run here.
     runs-on: ubuntu-latest
+    timeout-minutes: 10 # a run takes about 3; GitHub's own limit is 6 hours
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

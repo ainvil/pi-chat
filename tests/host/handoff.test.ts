@@ -45,7 +45,7 @@ function runTui(h: Host, given: string[], opts: { reportSession?: boolean } = {}
   const env: Record<string, string> = { ...(process.env as Record<string, string>), FAKE_PI_SPEED: "4", ...(opts.reportSession !== false ? launch.env : {}) };
   delete env.HERDR_CHAT_HOST;
   assert.equal(launch.prog, FAKE_PI);
-  const proc = spawn(launch.prog, ["--mode", "rpc", ...launch.args, "--session-dir", join(h.dir, "sessions")], { stdio: ["pipe", "pipe", "inherit"], env, cwd: h.cwd });
+  const proc = spawn(launch.prog, ["--mode", "rpc", ...launch.args, "--session-dir", join(h.dir, "sessions")], { stdio: ["pipe", "pipe", "inherit"], env, cwd: h.cwd, timeout: 60_000 });
   let out = "";
   proc.stdout!.on("data", (d) => (out += d));
   return {

@@ -1,5 +1,6 @@
 // Test harness: the real host process, a real TCP client, fake-pi or real Pi.
 import assert from "node:assert/strict";
+import { after } from "node:test";
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, realpathSync } from "node:fs";
@@ -39,6 +40,13 @@ export function sleep(ms: number): Promise<void> {
 export function plain(screen: string): string {
   return screen.replace(/\u001b\][^\u0007\u001b]*(\u0007|\u001b\\)/g, "").replace(/\u001b\[[0-9;?]*[A-Za-z~]/g, "").replace(/\r/g, "");
 }
+
+/**
+ * Every host that this test file started. A test that fails before its `finally` leaves one
+ * running, and the test run would wait for it forever.
+ */
+const started: Host[] = [];
+after(() => Promise.all(started.map((h) => h.stop())));
 
 export class Host {
   opts: HostOptions;
@@ -95,6 +103,7 @@ export class Host {
     const piArgs = this.opts.piArgs ?? ["--session-dir", join(this.dir, "sessions")];
     if (piArgs.length) args.push("--", ...piArgs);
     this.proc = spawn(process.execPath, args, { cwd: this.cwd, env, stdio: ["pipe", "pipe", "pipe"] });
+    started.push(this);
     this.proc.stdout!.on("data", (d) => (this.screen += d.toString("utf8")));
     this.proc.stderr!.on("data", (d) => (this.screen += d.toString("utf8")));
     this.proc.on("exit", (code) => {
@@ -210,11 +219,11 @@ export class Host {
 
   async stop(): Promise<void> {
     for (const c of this.clients) if (!c.closed) c.close();
-    if (this.exitCode === null) {
-      this.proc.kill("SIGTERM");
-      await Promise.race([this.exited, sleep(5000)]);
-      if (this.exitCode === null) this.proc.kill("SIGKILL");
-    }
+    if (this.exitCode !== null) return;
+    this.proc.kill("SIGTERM");
+    const late = setTimeout(() => this.proc.kill("SIGKILL"), 5000);
+    await this.exited;
+    clearTimeout(late);
   }
 }
 
