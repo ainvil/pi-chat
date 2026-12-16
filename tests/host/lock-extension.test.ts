@@ -7,7 +7,6 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { lockPath } from "../../host/registry.ts";
 import { ROOT, sleep } from "./harness.ts";
 
 // A variable path: tsc doesn't resolve the extension's Pi type imports (Pi isn't a dependency here).
@@ -29,10 +28,10 @@ async function load(t: TestContext, env: { HERDR_CHAT_HOST?: string; HERDR_CHAT_
   return handlers;
 }
 
-/** A session file, and its lock as a chat's host with this pid writes it. */
+/** A session file, and its lock as a chat's host with this pid writes it: herdr-chat's host, or ours. */
 function session(): { file: string; lock: (pid: number) => void } {
   const file = join(mkdtempSync(join(tmpdir(), "herdr-chat-ext-")), "s.jsonl");
-  return { file, lock: (pid) => writeFileSync(lockPath(file), JSON.stringify({ pid, chat: "c-1", terminal: "t3", startedAt: Date.now() })) };
+  return { file, lock: (pid) => writeFileSync(`${file}.herdr-chat.lock`, JSON.stringify({ pid, chat: "c-1", terminal: "t3", startedAt: Date.now() })) };
 }
 
 test("lock extension: /resume into a session that a chat has open is cancelled and says why; a lock whose host is gone doesn't count", async (t) => {

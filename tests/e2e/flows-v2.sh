@@ -80,7 +80,7 @@ if want v2; then
   cmd "toggle:code:$A:3"
   need '[ "$(d "\"code:$A:3\" in d[\"expanded\"]")" = true ]' "toggle:code:$A:3" 5
   shot v2-3-code-all 0.4 # the card grows below the lines already in view
-  # Select across two lines (as a drag does: chat.codesel), ⌘C: the copy is that text, cut from the host's code.
+  # Select across two lines (as a drag does: pi-chat.codesel), ⌘C: the copy is that text, cut from the host's code.
   WANT=$(host | python3 -c 'import json,sys; L=[b for i in json.load(sys.stdin)["items"] if i["id"]==sys.argv[1] for b in i["blocks"]][3]["code"].split("\n"); print(L[1][4:] + "\n" + L[2][:6], end="")' "$A")
   cmd "codesel:$A:3:1:4:2:6"
   expect '[ "$(d "[b[\"focused\"] for b in d[\"codeBlocks\"] if b[\"key\"]==\"$A:3\"][0]")" = true ]' "a selection gives the code block the keyboard" 5
@@ -123,7 +123,7 @@ if want v2; then
   shot zoom-0-inline-hover 0.4
   cmd svghover:
   cmd "click:enlarge:$A:$K"
-  expect 'overlay_open chat' "a click enlarges the diagram (a dialog)" 5
+  expect 'overlay_open pi-chat' "a click enlarges the diagram (a dialog)" 5
   shot v2-3-mermaid-enlarged 0.6
 
   step "v2 §3 the viewer zooms and pans (viewer.js): fit, 200 % and 400 % around a point, a pan, a drag; sharp SVG copies"
@@ -196,7 +196,7 @@ EOF
   expect '[ "$(vj "d[\"pct\"]")" = 10 ]' "and at 10 %" 5
   # Esc reaches the app's overlay binding with the viewer focused (keys.py posts to the private app only).
   keys esc
-  if until_ '! overlay_open chat' 3; then ok "Esc closes the viewer"; else note "Esc didn't land (the window isn't drawn?): closed by command"; do_ overlay.close; fi
+  if until_ '! overlay_open pi-chat' 3; then ok "Esc closes the viewer"; else note "Esc didn't land (the window isn't drawn?): closed by command"; do_ overlay.close; fi
   cmd click:latest
   for x in $(d "' '.join(i['id'] for i in d['items'] if i['kind']=='tool')"); do cmd "toggle:$x"; done
   sleep 0.4; shot v2-3-tool-cards 0.4

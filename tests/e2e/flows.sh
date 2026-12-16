@@ -225,7 +225,7 @@ if want handoff; then
   expect 'overlay_open layout' "in a dialog over the chat" 10
   ! term_panes | grep -q " $TUI$" && ok "no pane" || fail "the utility got a pane"
   shot handoff-2-login 0.6
-  do_ chat.termbar:done # the dialog bar's Done (termbar.js), by its command
+  do_ pi-chat.termbar:done # the dialog bar's Done (termbar.js), by its command
   expect '! hc get "$TUI" --json 2>/dev/null | grep -q "\"state\": *\"live\""' "Done ends the terminal" 10
   expect '[ "$(d "d[\"handoff\"]")" = null ] && [ "$(phase)" = idle ] && ! overlay_open layout' "back, Pi restarted, the dialog gone" 15
 fi
@@ -251,7 +251,7 @@ if want fork; then
   expect '[ "$(d "d[\"sessionFile\"]")" != "$SESSION" ] && [ "$(users_text)" = "[\"first\"]" ]' "a new session holding the first message only" 10
   expect '[ "$(d "d[\"composer\"][\"text\"]")" = "/skill:diagnose second" ] && [ "$(d "len(d[\"composer\"][\"pills\"])")" = 1 ]' "the message back in the composer, its skill a pill" 5
   shot fork-2-forked 0.3
-  keys enter; until_ '[ "$(d "d[\"composer\"][\"text\"]")" = "" ]' 3 || { by_command "Enter dropped: chat.click:send"; cmd click:send; }
+  keys enter; until_ '[ "$(d "d[\"composer\"][\"text\"]")" = "" ]' 3 || { by_command "Enter dropped: pi-chat.click:send"; cmd click:send; }
   expect '[ "$(phase)" = idle ] && [ "$(count_kind assistant)" = 2 ] && [ "$(users_text)" = "[\"first\", \"second\"]" ]' "sent again on the fork" 15
   grep -q '"third"' "$SESSION" && ok "the original session still has its third message" || fail "the original session changed"
 fi
@@ -359,7 +359,7 @@ EOF
   BURST=$!
   sleep 0.3
   keys enter
-  until_ '[ "$(d "d[\"composer\"][\"text\"]")" = "" ]' 2 || { note "Enter dropped: chat.click:send"; cmd click:send; }
+  until_ '[ "$(d "d[\"composer\"][\"text\"]")" = "" ]' 2 || { note "Enter dropped: pi-chat.click:send"; cmd click:send; }
   wait "$BURST" || true
   SENT_DRAWN=; [ "$(ls "$FR" | wc -l)" -gt 1 ] && [ "$(shasum "$FR"/*.png | cut -c1-40 | sort -u | wc -l)" -gt 1 ] && SENT_DRAWN=1
   expect '[ "$(phase)" = idle ] && [ "$(count_kind assistant)" -ge 2 ]' "answered" 15
@@ -478,7 +478,7 @@ EOF
 
   step "thumb: a click on the thumbnail enlarges it, and the chip stays"
   cmd "click:enlarge:chip:0"
-  expect '[ "$(d "d[\"enlarged\"]")" = "$ATT" ] && overlay_open chat' "the viewer shows the chip's image" 5
+  expect '[ "$(d "d[\"enlarged\"]")" = "$ATT" ] && overlay_open pi-chat' "the viewer shows the chip's image" 5
   shot thumb-2-enlarged 0.8
   do_ overlay.close
   [ "$(d 'd["composer"]["chips"]')" = "[\"$ATT\"]" ] && ok "the chip is still in the composer" || fail "chips after the click: $(d 'd["composer"]["chips"]')"
@@ -615,7 +615,7 @@ if want folder; then
   step "folder: a chat in a folder that doesn't exist says so, and starts on Retry once it does"
   GONE="$BASE/deleted-worktree"
   CHAT="c-$(openssl rand -hex 4)"
-  do_ tab.new "{\"name\":\"gone\",\"space\":\"$SPACE\",\"mod\":\"chat\",\"props\":{\"chat\":\"$CHAT\",\"cwd\":\"$GONE\"}}"
+  do_ tab.new "{\"name\":\"gone\",\"space\":\"$SPACE\",\"mod\":\"pi-chat\",\"props\":{\"chat\":\"$CHAT\",\"cwd\":\"$GONE\"}}"
   expect '[ "$(d "d[\"connection\"][\"status\"]")" = failed ]' "the start fails" 15
   d 'd["connection"]["error"]' | grep -qF "folder $GONE doesn't exist" && ok "the error names the missing folder" || fail "error: $(d 'd["connection"]["error"]')"
   # It used to retry every ~10 s, back to "Starting Pi…" each time.
@@ -657,7 +657,7 @@ if want extras; then
   TOOL=$(d "[i['id'] for i in d['items'] if i['kind']=='tool'][0]")
   shot extras-1-tool-image 0.4
   cmd "click:enlarge:$TOOL:0"
-  expect 'overlay_open chat && [ "$(d "d[\"enlarged\"]")" = "$IMG" ]' "a click on the thumbnail enlarges it (a dialog over the window)" 5
+  expect 'overlay_open pi-chat && [ "$(d "d[\"enlarged\"]")" = "$IMG" ]' "a click on the thumbnail enlarges it (a dialog over the window)" 5
   shot extras-1b-enlarged 0.4
   do_ overlay.close
   step "an extension's set_editor_text fills the composer"

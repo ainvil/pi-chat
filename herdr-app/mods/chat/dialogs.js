@@ -76,9 +76,9 @@ export class DialogCard {
       const field = d.method === "editor"
         ? Textarea.new(this.field).w_full().px(8).py(6).rounded(7).border_1().border_color(t.input).bg(t.background).text_size(12.5)
         : Input.new(this.field).h(30).px(8).rounded(7).border_1().border_color(t.input).bg(t.background).text_size(12.5);
-      const wrap = div().id("dlg-field").key_context(d.method === "editor" ? "HerdrChatEditor" : "HerdrChatDialog")
-        .on_action("herdrchat_dialog_enter", (_e, cx) => answer("submit", null, cx))
-        .on_action("herdrchat_dialog_escape", (_e, cx) => answer("cancel", null, cx))
+      const wrap = div().id("dlg-field").key_context(d.method === "editor" ? "PiChatEditor" : "PiChatDialog")
+        .on_action("pichat_dialog_enter", (_e, cx) => answer("submit", null, cx))
+        .on_action("pichat_dialog_escape", (_e, cx) => answer("cancel", null, cx))
         .child(field);
       body = v_flex().gap(8).child(wrap)
         .child(h_flex().gap(8).child(btn("dlg-submit", "Submit", true, (_e, cx) => answer("submit", null, cx))));

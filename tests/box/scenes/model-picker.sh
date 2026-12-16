@@ -15,7 +15,7 @@ case ${1:?setup, play, check or crop} in
     app chat tools picker >/dev/null
     until_ '[ "$(app dbg "d[\"connection\"][\"status\"]")" = connected ] && [ "$(app dbg "d[\"phase\"]")" = idle ]'
     # One turn first: the composer then sits at the bottom, where the chip is filmed.
-    app do chat.focus >/dev/null; sleep 0.3
+    app do pi-chat.focus >/dev/null; sleep 0.3
     app type "look around"; app key Return
     until_ '[ "$(app dbg "d[\"phase\"]")" = idle ] && [ "$(app dbg "len(d[\"items\"])")" -gt 3 ]'
     app move 900 400 900 400

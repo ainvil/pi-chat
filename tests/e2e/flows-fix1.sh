@@ -14,7 +14,7 @@
 #
 # Synthetic mouse events posted to the private app aren't taken (spike), so
 # the wheel and a press outside run their handlers' code by command
-# (chat.wheel:<dy>, chat.outside), as clicks do (chat.click:<control>).
+# (pi-chat.wheel:<dy>, pi-chat.outside), as clicks do (pi-chat.click:<control>).
 
 host_of() { dbg "$1" 'd["host"]["address"]' || true; }
 # Set terminal $1's pane `hidden` ($2: true|false) in the layout document, as another client could.
@@ -68,7 +68,7 @@ try: print(json.load(open(sys.argv[1])).get("renders", 0))
 except Exception: print(0)' "$HERDR_APP_HOME/probe/header-$1.json"; }
 label_of() { hc get "$1" --json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["labels"].get(sys.argv[1], ""))' "$2"; }
 # Reload the chat mod (a save of main.js: every chat's view starts again, hosts run on).
-reload_mod() { touch "$HERDR_APP_HOME/mods/chat/main.js"; sleep 2.5; }
+reload_mod() { touch "$HERDR_APP_HOME/mods/pi-chat/main.js"; sleep 2.5; }
 # A shortcut's key ($1, keys.py spec) for action $2, until $3 holds; a dropped key is pressed
 # again (primed), then run as the mod's shortcut command (the same code the binding runs,
 # but not the binding: the next check is a SKIP, by_command).
@@ -77,7 +77,7 @@ press_sc() {
   until_ "$3" 3 && return 0
   note "$1 ($2) didn't land: again, primed"; cmd focus; sleep 0.3; keys 56:shift "$1"
   until_ "$3" 3 && return 0
-  by_command "$1 dropped twice: chat.shortcut:$2"; cmd "shortcut:$2"
+  by_command "$1 dropped twice: pi-chat.shortcut:$2"; cmd "shortcut:$2"
   until_ "$3" 3 || true
 }
 
@@ -161,7 +161,7 @@ if want keys; then
   step "the person's keys.json overrides a default and unbinds one (null)"
   echo '{"model": "'$PK'-shift-y", "stop": null}' >"$STATE/keys.json"
   reload_mod
-  expect '[ "$(d "d[\"shortcuts\"][\"model\"]")" = "[\"$PK-shift-y\"]" ] && [ "$(d "d[\"shortcuts\"][\"stop\"]")" = "[]" ]' "the reloaded chat reads data/herdr-chat/keys.json" 15
+  expect '[ "$(d "d[\"shortcuts\"][\"model\"]")" = "[\"$PK-shift-y\"]" ] && [ "$(d "d[\"shortcuts\"][\"stop\"]")" = "[]" ]' "the reloaded chat reads data/pi-chat/keys.json" 15
   do_ tab.select --id "$(d 'd["place"]["tab"]')"; sleep 0.5; cmd focus; sleep 0.3
   press_sc 16:$PK,shift model '[ "$(d "d[\"picker\"][\"kind\"]")" = model ]'
   expect '[ "$(d "d[\"picker\"][\"kind\"]")" = model ] && [ "$(d "d[\"picker\"][\"hint\"]")" = "$(label model-y)" ]' "$(label model-y) now opens the model picker" 5
@@ -256,7 +256,7 @@ if want conflict; then
   S=$(d 'd["sessionFile"]')
   B="c-$(openssl rand -hex 4)"
   do_ pane.focus --terminal "$SHELL_T"
-  "$APP" do tab.new "{\"name\":\"conflict-b\",\"space\":\"$SPACE\",\"mod\":\"chat\",\"props\":{\"chat\":\"$B\",\"cwd\":\"$PROJ\",\"session\":\"$S\"}}" >>"$LOG" 2>&1
+  "$APP" do tab.new "{\"name\":\"conflict-b\",\"space\":\"$SPACE\",\"mod\":\"pi-chat\",\"props\":{\"chat\":\"$B\",\"cwd\":\"$PROJ\",\"session\":\"$S\"}}" >>"$LOG" 2>&1
   CHAT=$B
   expect '[ "$(phase)" = conflict ] && [ "$(d "d[\"conflict\"][\"chat\"]")" = "$A" ]' "chat B on A's session: phase conflict, held by $A" 25
   shot fix1-11-conflict 0.4
@@ -274,11 +274,11 @@ if want tabs; then
   do_ pane.focus --terminal "$SHELL_T"; keys 56:shift
   T1=$(active_tab)
   C1="c-$(openssl rand -hex 4)"; C2="c-$(openssl rand -hex 4)"; C3="c-$(openssl rand -hex 4)"
-  "$APP" do tab.new "{\"name\":\"pi\",\"space\":\"$SPACE\",\"mod\":\"chat\",\"props\":{\"chat\":\"$C1\",\"provider\":\"pi\",\"cwd\":\"$PROJ\"}}" >>"$LOG"
+  "$APP" do tab.new "{\"name\":\"pi\",\"space\":\"$SPACE\",\"mod\":\"pi-chat\",\"props\":{\"chat\":\"$C1\",\"provider\":\"pi\",\"cwd\":\"$PROJ\"}}" >>"$LOG"
   do_ tab.select --id "$T1"
-  "$APP" do tab.new "{\"name\":\"pi\",\"space\":\"$SPACE\",\"mod\":\"chat\",\"props\":{\"chat\":\"$C2\",\"provider\":\"pi\",\"cwd\":\"$PROJ\"}}" >>"$LOG"
+  "$APP" do tab.new "{\"name\":\"pi\",\"space\":\"$SPACE\",\"mod\":\"pi-chat\",\"props\":{\"chat\":\"$C2\",\"provider\":\"pi\",\"cwd\":\"$PROJ\"}}" >>"$LOG"
   sleep 0.2; do_ tab.select --id "$T1"; sleep 0.2
-  "$APP" do tab.new "{\"name\":\"pi\",\"space\":\"$SPACE\",\"mod\":\"chat\",\"props\":{\"chat\":\"$C3\",\"provider\":\"pi\",\"cwd\":\"$PROJ\"}}" >>"$LOG"
+  "$APP" do tab.new "{\"name\":\"pi\",\"space\":\"$SPACE\",\"mod\":\"pi-chat\",\"props\":{\"chat\":\"$C3\",\"provider\":\"pi\",\"cwd\":\"$PROJ\"}}" >>"$LOG"
   do_ tab.select --id "$T1"
   for c in $C1 $C2 $C3; do
     expect '[ "$(dbg "$c" "d[\"connection\"][\"status\"]")" = connected ] && [ "$(dbg "$c" "d[\"placeFrom\"]")" = doc ]' "$c: connected, its place from the layout document" 30

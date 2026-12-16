@@ -21,7 +21,7 @@ case ${1:?setup, play, check or crop} in
     ' >"$SCEN"
     app chat scene-shrink shrink >/dev/null
     until_ '[ "$(app dbg "d[\"connection\"][\"status\"]")" = connected ] && [ "$(app dbg "d[\"phase\"]")" = idle ]' 200
-    app do chat.focus >/dev/null; sleep 0.3
+    app do pi-chat.focus >/dev/null; sleep 0.3
     app type "show me the file"; app key Return
     until_ '[ "$(app dbg "d[\"phase\"]")" = idle ] && [ "$(app dbg "len(d[\"items\"])")" -ge 2 ]' 200
     sleep 1

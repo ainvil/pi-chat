@@ -1,7 +1,7 @@
 # The update flow, sourced by run.sh.
 
 # What the flow uses: config.json as an install writes it (`setcfg`), and a host's build (`build_of`).
-CFGF="$HERDR_APP_HOME/mods/chat/config.json"
+CFGF="$HERDR_APP_HOME/mods/pi-chat/config.json"
 # setcfg k=v…: set keys in config.json; `installed` also stamps installedAt (an install happened now).
 setcfg() { python3 - "$CFGF" "$@" <<'PY'
 import json, sys, time
@@ -21,7 +21,7 @@ build_of() { "$1" build | python3 -c 'import json,sys; print(json.load(sys.stdin
 if want update; then
   step "update: chats on older host code restart on the same session when the person says so"
   # What an install does to a running app: new mod files (the app reloads them), config.json naming the new host.
-  reload_mods() { printf '\n// e2e reload %s\n' "$RANDOM" >>"$HERDR_APP_HOME/mods/chat/main.js"; }
+  reload_mods() { printf '\n// e2e reload %s\n' "$RANDOM" >>"$HERDR_APP_HOME/mods/pi-chat/main.js"; }
   # An install with new host code: this checkout's host, one line changed (so another build).
   new_host() {
     local dir="$BASE/host-$1"
@@ -88,7 +88,7 @@ if want update; then
   A_NEW_HOST=$(reg "$A" terminal)
   [ "$A_NEW_HOST" != "$A_OLD_HOST" ] && ok "A: a new host terminal ($A_NEW_HOST)" || fail "A: the same host terminal after a restart"
   expect '[ "$(d "d[\"hostAgent\"][\"pinned\"]")" = true ]' "A: still pinned (the new host has the old one's pin)" 10
-  expect '[ "$(d "d[\"flash\"]")" = "Restarted on herdr-chat 0.3.0" ]' "A: says it restarted on 0.3.0" 10
+  expect '[ "$(d "d[\"flash\"]")" = "Restarted on pi-chat 0.3.0" ]' "A: says it restarted on 0.3.0" 10
   [ "$(d 'd["byeAt"]')" = null ] && ok "A: not shown as closed by another chat" || fail "A byeAt $(d 'd["byeAt"]')"
   A_TAB=$(d 'd["place"]["tab"]'); A_HOST=$(d 'd["host"]["address"]')
   expect '[ "$(tab_panes "$A_TAB" | wc -l | tr -d " ")" = 2 ] && hidden_in "$A_TAB" "$A_HOST"' "A's tab: the chat and its new host, hidden (no pane left from the old one)" 15

@@ -88,8 +88,8 @@ test("conflict: a lock naming the holder's terminal is refused with it; Pi opens
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-cf-lock-")));
   const session = join(dir, "sessions", "chat.jsonl");
   mkdirSync(join(dir, "sessions"), { recursive: true });
-  // Another live chat (this test process) holds the lock, from terminal t9.
-  writeFileSync(lockPath(session), JSON.stringify({ pid: process.pid, chat: "c-other", terminal: "t9", startedAt: 1 }));
+  // Another live chat (this test process) holds the lock, from terminal t9. The host of herdr-chat writes the same file.
+  writeFileSync(`${session}.herdr-chat.lock`, JSON.stringify({ pid: process.pid, chat: "c-other", terminal: "t9", startedAt: 1 }));
   const h = await startHost({ name: "cf-lock", dir, speed: 4, session });
   try {
     const c = h.client;

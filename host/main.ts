@@ -37,7 +37,7 @@ function die(msg: string): never {
 }
 
 function defaultStateDir(): string {
-  return join(homedir(), ".local", "state", "herdr-chat");
+  return join(homedir(), ".local", "state", "pi-chat");
 }
 
 async function serve(a: Args): Promise<void> {

@@ -1,10 +1,10 @@
 // Chat-scoped shortcuts (KEYS.md). The defaults ship in keys.default.json;
 // off macOS keys.default.linux.json goes over it with the chords that differ
 // there (Ctrl for Cmd, on chords Herdr, the desktop and the text fields leave free);
-// the person's overrides live in <appHome>/data/herdr-chat/keys.json, in the
+// the person's overrides live in <appHome>/data/pi-chat/keys.json, in the
 // same shape: {"<action>": "<chord>"}, a list for several chords, null to
 // unbind. They're bound in the chat's own key contexts only (the chat root,
-// "HerdrChat", and the inputs inside it), so a terminal pane never loses a key
+// "PiChat", and the inputs inside it), so a terminal pane never loses a key
 // to them, and they don't clash with Herdr's keys or the person's keys.json.
 // A shortcut for something that the agent can't do says so (main.js).
 
@@ -28,14 +28,14 @@ export const SHORTCUTS = {
   newChat: "New chat in this folder",
 };
 
-export const actionName = (a) => `herdrchat_k_${a}`;
+export const actionName = (a) => `pichat_k_${a}`;
 
 // The inputs inside the chat (composer.js, menus.js, dialogs.js): a chord
 // must be bound "<ctx> > Input" too, or the input's own keys win.
-const INPUTS = ["HerdrChatMenu", "HerdrChatEmpty", "HerdrChatComposer", "HerdrChatDialog", "HerdrChatEditor"];
+const INPUTS = ["PiChatMenu", "PiChatEmpty", "PiChatComposer", "PiChatDialog", "PiChatEditor"];
 // Sending and the cycle (Shift+Tab) work only in the composer, and not while a menu is open:
 // there Enter picks (composer.js).
-const COMPOSER = ["HerdrChatEmpty > Input", "HerdrChatComposer > Input"];
+const COMPOSER = ["PiChatEmpty > Input", "PiChatComposer > Input"];
 const ONLY = { cycleEffort: COMPOSER, steer: COMPOSER, followUp: COMPOSER };
 // The composer can't send without these: used when keys.default.json can't be read.
 const FALLBACK = { steer: "enter", followUp: "alt-enter" };
@@ -58,7 +58,7 @@ async function readJson(path) {
   }
 }
 
-export const overridesPath = () => `${appHome()}/data/herdr-chat/keys.json`;
+export const overridesPath = () => `${appHome()}/data/pi-chat/keys.json`;
 
 // Defaults, then the person's file over them. Returns action → [chords].
 export async function loadShortcuts() {
@@ -90,7 +90,7 @@ export function bindShortcuts(cx) {
   for (const [a, list] of Object.entries(map)) {
     if (!list.length) continue;
     const b = [];
-    const ctxs = ONLY[a] ?? ["HerdrChat", ...INPUTS.map((c) => `${c} > Input`)];
+    const ctxs = ONLY[a] ?? ["PiChat", ...INPUTS.map((c) => `${c} > Input`)];
     // A text field's own key (Ctrl+C, its copy, off macOS) stays the field's: bound outside the inputs only.
     const contextsFor = (k) => (PLATFORM.fieldOwns(k) ? ctxs.filter((c) => !c.endsWith("> Input")) : ctxs);
     for (const k of list) for (const context of contextsFor(k)) b.push({ keystroke: k, action: actionName(a), context });

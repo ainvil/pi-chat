@@ -30,6 +30,7 @@ export type HostOptions = {
   cwd?: string;
   chat?: string;
   entry?: string; // another copy's host/main.ts
+  appHome?: string; // the Herdr app's home, for a host that watches its chat's pane
 };
 
 export function sleep(ms: number): Promise<void> {
@@ -100,6 +101,7 @@ export class Host {
     Object.assign(env, this.opts.env ?? {});
     const args = [this.opts.entry ?? HOST_ENTRY, "serve", "--chat", this.chat, "--cwd", this.cwd, "--state-dir", this.stateDir, "--pi", this.opts.pi ?? FAKE_PI];
     if (this.opts.session) args.push("--session", this.opts.session);
+    if (this.opts.appHome) args.push("--app-home", this.opts.appHome);
     const piArgs = this.opts.piArgs ?? ["--session-dir", join(this.dir, "sessions")];
     if (piArgs.length) args.push("--", ...piArgs);
     this.proc = spawn(process.execPath, args, { cwd: this.cwd, env, stdio: ["pipe", "pipe", "pipe"] });

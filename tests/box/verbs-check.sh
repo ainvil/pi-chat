@@ -53,7 +53,7 @@ until_ '"$B" opened "$item" | grep -q "https://example.com/box-check"' && ok "se
 # Mouse in a chat: a click opens the model picker, Esc closes it, a right-click opens a menu.
 "$B" chat "$item" tools verbs >/dev/null
 until_ '[ "$(d "d[\"connection\"][\"status\"]")" = connected ] && [ "$(d "d[\"phase\"]")" = idle ]'
-"$B" do "$item" chat.focus >/dev/null; sleep 0.3
+"$B" do "$item" pi-chat.focus >/dev/null; sleep 0.3
 "$B" type "$item" "look around"; "$B" key "$item" Return
 until_ '[ "$(d "d[\"phase\"]")" = idle ] && [ "$(d "len(d[\"items\"])")" -gt 3 ]' && ok "type + Return sends a prompt; the agent answers" || no "the prompt: phase $(d 'd["phase"]')"
 "$B" click "$item" 480 700
@@ -79,7 +79,7 @@ t2=$(d 'd["top"]')
 "$B" exec "$item" -- rm -f /home/box/live/src/tests/fake-pi/scenarios/_long.json
 
 # The app's own checks, restart, shot.
-check "check: the chat mod passes" "$B" check "$item" chat
+check "check: the chat mod passes" "$B" check "$item" pi-chat
 "$B" exec "$item" -- bash -c '. /home/box/live/env; mkdir -p $HERDR_APP_HOME/mods/broken; echo "export default class { render( { return null } }" > $HERDR_APP_HOME/mods/broken/main.js'
 if "$B" check "$item" broken >/dev/null 2>&1; then no "check: a broken mod passed"; else ok "check: a broken mod fails"; fi
 "$B" exec "$item" -- bash -c '. /home/box/live/env; rm -rf $HERDR_APP_HOME/mods/broken'

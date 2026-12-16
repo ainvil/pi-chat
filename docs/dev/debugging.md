@@ -7,7 +7,7 @@ are the tools for what is drawn. They were worked out chasing a scroll bug
 zoomed and unzoomed pixels, and nothing in the state showed it.
 
 This guide matches herdr-chat with the #28 fix (PR #33) in: `util.js uiScale()`,
-`chat.scroll:by:<dy>`, the dump's `scale` and `rowsAt`, and the e2e flow `zoom`.
+`pi-chat.scroll:by:<dy>`, the dump's `scale` and `rowsAt`, and the e2e flow `zoom`.
 
 ## 0. Two units: layout px and window pt
 
@@ -37,8 +37,8 @@ timeline.
 
 ```sh
 H="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
-mkdir -p "$H/data/herdr-chat/debug"
-touch "$H/data/herdr-chat/debug/enabled"   # read when a chat view starts
+mkdir -p "$H/data/pi-chat/debug"
+touch "$H/data/pi-chat/debug/enabled"   # read when a chat view starts
 ```
 
 `debug/enabled` is read once, when a chat view starts (`debug.js`), so open a
@@ -62,7 +62,7 @@ Delete both files when done: the dump costs a write every 150 ms.
 
 ## 2. Make it do the thing, repeatably
 
-Mod commands are reachable from a shell: `herdr-app do 'chat.<command>'`
+Mod commands are reachable from a shell: `herdr-app do 'pi-chat.<command>'`
 (`click:latest`, `scroll:up`, ... the list is in `main.js`'s header).
 `scroll:up` and `scroll:down` move 600 layout px; `scroll:by:<dy>` moves `dy`
 layout px (positive: up, toward history), as one wheel event of `dy × zoom` pt

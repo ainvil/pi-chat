@@ -11,7 +11,8 @@
 // A lock whose pid is dead is stale and ignored. The host's own Pi child runs
 // with HERDR_CHAT_HOST=1, where this extension does nothing.
 //
-// It belongs in ~/.pi/agent/extensions/.
+// It belongs in ~/.pi/agent/extensions/ as pi-chat-lock.ts. The name herdr-chat-lock.ts there belongs to
+// herdr-chat's own copy.
 
 import { readFileSync, renameSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";

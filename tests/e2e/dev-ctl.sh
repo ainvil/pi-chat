@@ -8,15 +8,15 @@ E2E="$REPO/tests/e2e"
 chat() { cat "$DEV/chat" 2>/dev/null; }
 . "$E2E/platform.sh" # keys, click: its process on macOS, the box's display on Linux
 case "${1:-}" in
-  sync) # copy herdr-app/mods/ into the private home (keeps config.json)
-    for m in "$REPO"/herdr-app/mods/*/; do n=$(basename "$m"); mkdir -p "$HERDR_APP_HOME/mods/$n"
+  sync) # copy herdr-app/mods/ into the private home (keeps config.json), under the names that install_mods gives them (lib.sh)
+    for m in "$REPO"/herdr-app/mods/*/; do n=$(basename "$m"); n=${n/chat/pi-chat}; mkdir -p "$HERDR_APP_HOME/mods/$n"
       (cd "$m" && find . -type f ! -name '*.d.ts' ! -name 'jsconfig.json' ! -name 'config.json' | while read -r f; do
         mkdir -p "$HERDR_APP_HOME/mods/$n/$(dirname "$f")"; cp "$f" "$HERDR_APP_HOME/mods/$n/$f"; done); done
     sleep 1.2; "$APP" status | python3 -c 'import json,sys; e=json.load(sys.stdin).get("errors"); print(json.dumps(e, indent=1) if e else "no errors")' ;;
   open) # open <scenario> [name]: a chat tab on tests/fake-pi/scenarios/<scenario>.json
     c="c-$(openssl rand -hex 4)"
     "$APP" do pane.focus --terminal "$SHELL_T" >/dev/null; keys 56:shift
-    "$APP" do tab.new "{\"name\":\"${3:-pi}\",\"space\":\"$SPACE\",\"mod\":\"chat\",\"props\":{\"chat\":\"$c\",\"cwd\":\"$PROJ\",\"hostEnv\":{\"FAKE_PI_SCENARIO\":\"$REPO/tests/fake-pi/scenarios/$2.json\"}}}" >/dev/null
+    "$APP" do tab.new "{\"name\":\"${3:-pi}\",\"space\":\"$SPACE\",\"mod\":\"pi-chat\",\"props\":{\"chat\":\"$c\",\"cwd\":\"$PROJ\",\"hostEnv\":{\"FAKE_PI_SCENARIO\":\"$REPO/tests/fake-pi/scenarios/$2.json\"}}}" >/dev/null
     echo "$c" >"$DEV/chat"; echo "$c" ;;
   use) echo "$2" >"$DEV/chat" ;;
   shot) # shot <name> [wait]: the app's current frame (it draws it; the window stays hidden)
@@ -26,7 +26,7 @@ case "${1:-}" in
   keys) shift; keys "$@" ;;
   click) shift; click "$@" ;;
   do) shift; "$APP" do "$@" ;;
-  cmd) shift; "$APP" do "chat.$1" ;;
+  cmd) shift; "$APP" do "pi-chat.$1" ;;
   dbg) python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); v=eval(sys.argv[2]); print(v if isinstance(v,str) else json.dumps(v, indent=1))' "$STATE/debug/$(chat).json" "${2:-d}" ;;
   status) "$APP" status ;;
   hc) shift; hc "$@" ;;

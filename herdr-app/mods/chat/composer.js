@@ -3,11 +3,11 @@
 // the menus do (main.js `actions`); this keeps the text state and the keys.
 //
 // Keys (spike d): the Textarea takes Up/Down/Enter before any on_key_down,
-// but bindings in a context of ours *around* it ("HerdrChatMenu > Input") win,
+// but bindings in a context of ours *around* it ("PiChatMenu > Input") win,
 // so the wrapper's key_context says which keys we want right now:
-//   HerdrChatMenu     a menu is open: ↑ ↓ Enter Tab Esc drive it
-//   HerdrChatEmpty    nothing typed (or a recalled prompt): ↑ ↓ walk history
-//   HerdrChatComposer text typed: Enter sends (steers while working), Alt+Enter
+//   PiChatMenu     a menu is open: ↑ ↓ Enter Tab Esc drive it
+//   PiChatEmpty    nothing typed (or a recalled prompt): ↑ ↓ walk history
+//   PiChatComposer text typed: Enter sends (steers while working), Alt+Enter
 //                  queues a follow-up, Shift+Enter is a newline
 // Esc is ours in all of them.
 
@@ -18,8 +18,8 @@ import { follow } from "./menus.js";
 import { keyHint } from "./shortcuts.js";
 import { PLATFORM } from "./platform.js";
 
-const CONTEXTS = ["HerdrChatMenu", "HerdrChatEmpty", "HerdrChatComposer"];
-export const ACTIONS = ["herdrchat_enter", "herdrchat_up", "herdrchat_down", "herdrchat_tab", "herdrchat_escape"];
+const CONTEXTS = ["PiChatMenu", "PiChatEmpty", "PiChatComposer"];
+export const ACTIONS = ["pichat_enter", "pichat_up", "pichat_down", "pichat_tab", "pichat_escape"];
 
 // The composer's bindings in the app's keymap (keymap.js says when).
 export function bindComposerKeys(cx) {
@@ -27,23 +27,23 @@ export function bindComposerKeys(cx) {
   for (const ctx of CONTEXTS) {
     // Sending (Enter steers, Alt+Enter queues a follow-up) is the `steer` and `followUp` shortcuts
     // (shortcuts.js), so the person can rebind them; in a menu Enter stays ours.
-    if (ctx === "HerdrChatMenu") b.push({ keystroke: "enter", action: "herdrchat_enter", context: `${ctx} > Input` });
-    b.push({ keystroke: "escape", action: "herdrchat_escape", context: ctx });
+    if (ctx === "PiChatMenu") b.push({ keystroke: "enter", action: "pichat_enter", context: `${ctx} > Input` });
+    b.push({ keystroke: "escape", action: "pichat_escape", context: ctx });
     // An Input's own Esc (a picker's filter field) would win over the context around it.
-    b.push({ keystroke: "escape", action: "herdrchat_escape", context: `${ctx} > Input` });
+    b.push({ keystroke: "escape", action: "pichat_escape", context: `${ctx} > Input` });
   }
   // Handled by the composer (pasteKey) and the picker's search field (menus.js), the two fields in these contexts.
-  for (const ctx of CONTEXTS) for (const k of PLATFORM.pasteChords) b.push({ keystroke: k, action: "herdrchat_paste", context: `${ctx} > Input` });
-  for (const ctx of ["HerdrChatMenu", "HerdrChatEmpty"]) {
-    b.push({ keystroke: "up", action: "herdrchat_up", context: `${ctx} > Input` });
-    b.push({ keystroke: "down", action: "herdrchat_down", context: `${ctx} > Input` });
+  for (const ctx of CONTEXTS) for (const k of PLATFORM.pasteChords) b.push({ keystroke: k, action: "pichat_paste", context: `${ctx} > Input` });
+  for (const ctx of ["PiChatMenu", "PiChatEmpty"]) {
+    b.push({ keystroke: "up", action: "pichat_up", context: `${ctx} > Input` });
+    b.push({ keystroke: "down", action: "pichat_down", context: `${ctx} > Input` });
   }
-  b.push({ keystroke: "tab", action: "herdrchat_tab", context: "HerdrChatMenu" });
+  b.push({ keystroke: "tab", action: "pichat_tab", context: "PiChatMenu" });
   // The dialog card: Enter submits an input; Esc cancels (an editor keeps Enter).
-  b.push({ keystroke: "enter", action: "herdrchat_dialog_enter", context: "HerdrChatDialog > Input" });
-  b.push({ keystroke: "escape", action: "herdrchat_dialog_escape", context: "HerdrChatDialog" });
-  b.push({ keystroke: "escape", action: "herdrchat_dialog_escape", context: "HerdrChatEditor" });
-  b.push({ keystroke: PLATFORM.submitChord, action: "herdrchat_dialog_enter", context: "HerdrChatEditor > Input" });
+  b.push({ keystroke: "enter", action: "pichat_dialog_enter", context: "PiChatDialog > Input" });
+  b.push({ keystroke: "escape", action: "pichat_dialog_escape", context: "PiChatDialog" });
+  b.push({ keystroke: "escape", action: "pichat_dialog_escape", context: "PiChatEditor" });
+  b.push({ keystroke: PLATFORM.submitChord, action: "pichat_dialog_enter", context: "PiChatEditor > Input" });
   cx.bind_keys(b);
 }
 
@@ -206,9 +206,9 @@ export class Composer {
 
   context() {
     // A menu, or a select/confirm dialog while nothing is typed: ↑ ↓ Enter choose.
-    if (this.menu?.items?.length || (this.dialogKeys && !this.value.trim())) return "HerdrChatMenu";
-    if (!this.value.trim() || (this.history && this.value === this.history.text)) return "HerdrChatEmpty";
-    return "HerdrChatComposer";
+    if (this.menu?.items?.length || (this.dialogKeys && !this.value.trim())) return "PiChatMenu";
+    if (!this.value.trim() || (this.history && this.value === this.history.text)) return "PiChatEmpty";
+    return "PiChatComposer";
   }
 
   // Up/Down through the prompts sent before (newest first).
@@ -286,7 +286,7 @@ export class Composer {
     });
     let wrap = div().id("composer-box").w_full().min_w(0).key_context(this.context());
     for (const a of ACTIONS) wrap = wrap.on_action(a, (_e, cx) => c.action(a, cx));
-    if (PLATFORM.pasteChords.length) wrap = wrap.on_action("herdrchat_paste", (_e, cx) => this.pasteKey(cx));
+    if (PLATFORM.pasteChords.length) wrap = wrap.on_action("pichat_paste", (_e, cx) => this.pasteKey(cx));
     wrap = wrap.child(Textarea.new(this.ta).w_full().px(14).pt(12).pb(4).text_size(14).text_color(t.foreground).bg(alpha(t.background, 0))
       .token((tok, _cx) => skillPillEl(tok, t)));
     const working = c.working;
@@ -299,7 +299,7 @@ export class Composer {
       .text_color(stop ? t.background : typed ? t.solid_foreground : t.dim)
       .hover((s) => s.opacity(0.85))
       .tooltip(stop ? `Stop (Esc${stopKey ? ` · ${stopKey}` : ""})` : working ? "Steer (Enter)" : "Send (Enter)")
-      .on_click((_e, cx) => c.action(stop ? "herdrchat_stop" : "herdrchat_enter", cx))
+      .on_click((_e, cx) => c.action(stop ? "pichat_stop" : "pichat_enter", cx))
       .child(icon(stop ? "square" : "arrow-up", stop ? 11 : 15));
     return v_flex().w_full().rounded(14).border_1().border_color(this.focused ? alpha(t.accent, 0.55) : t.input).bg(t.surface)
       .when(this.focused, (e) => e.shadow_sm())

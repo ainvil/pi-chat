@@ -9,7 +9,8 @@ The [README](README.md) says what the code can do today and what is missing.
   It runs pi and keeps the timeline.
   The adapter for pi is in `host/providers/pi/`, behind the interface in `host/providers/types.ts`.
 - `herdr-app/mods/`: the mods for the Herdr app (JavaScript, GPUI).
-  The mod `chat` is the chat view, and `new-chat` is the command that opens a chat.
+  The folder `chat` is the chat view, and `new-chat` is the command that opens a chat.
+  In the app, these mods are called `pi-chat` and `new-pi-chat`.
 - `bin/herdr-chat-host`: the script that starts the host.
 - `extension/`: the extension that makes pi's own terminal UI respect a chat's lock on a session.
 - `tests/host/`: `npm test`, the real host with a fake pi (`tests/fake-pi/`) and recorded sessions (`tests/fixtures/`).
@@ -21,6 +22,9 @@ The [README](README.md) says what the code can do today and what is missing.
 - The host runs through Node's type stripping: no enums, no parameter properties, and `.ts` in imports.
 - Pi is the only agent, but code that only pi needs still goes into `host/providers/pi/`.
   For the reason, see [docs/dev/providers.md](docs/dev/providers.md).
+- Most names in the code are herdr-chat's, and so are the names of the files, so that git can match herdr-chat's fixes to our files.
+  Only what an installed herdr-chat would share with us has a name of our own.
+  For the list, see [docs/dev/architecture.md](docs/dev/architecture.md#beside-herdr-chat).
 - When you change the wire protocol, change the host, the chat view and [docs/dev/protocol.md](docs/dev/protocol.md) together.
 - The host supports macOS and Linux.
   When the host's code needs to know which one it runs on, it asks `host/platform.ts`, so that the tests can run Linux's code on any machine.

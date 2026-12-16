@@ -12,9 +12,6 @@ The code is a copy of [herdr-chat](https://github.com/ChmaraX/herdr-chat) at com
   The chat view and the program that runs pi still have to be on the same machine.
 - **An install script.**
   For what it has to do, see [docs/dev/architecture.md](docs/dev/architecture.md#what-an-install-has-to-do).
-- **Our own names.**
-  The mods, the data folder and the labels on the host's terminal still have herdr-chat's names.
-  Until that changes, pi-chat and herdr-chat can't be installed in the same app.
 
 ## How it works
 
@@ -28,7 +25,7 @@ For more about the host and the chat view, see [docs/dev/architecture.md](docs/d
 ## Configuration
 
 A chat runs the same pi as your terminal, with your login, settings, extensions, skills and sessions.
-The chat's own settings are in `~/.config/herdr-app/data/herdr-chat/settings.json`.
+The chat's own settings are in `~/.config/herdr-app/data/pi-chat/settings.json`.
 Every key is optional:
 
 ```json
@@ -47,7 +44,7 @@ Every key is optional:
 | Key | What it does |
 |---|---|
 | `env`, `pi.env` | Environment variables for the host and pi. If both set the same variable, `pi.env` wins. |
-| `pi.command` | The pi program. Without it, the chat takes the path in `mods/chat/config.json`, else `pi` from the `PATH`. |
+| `pi.command` | The pi program. Without it, the chat takes the path in `mods/pi-chat/config.json`, else `pi` from the `PATH`. |
 | `pi.args` | More arguments for pi. |
 | `pi.tui` | The program that opens pi's own terminal UI, for `/tui`, `/login` and `/settings`. |
 | `cost` | With `false`, the chat doesn't show what a session costs. |

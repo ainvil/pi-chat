@@ -81,8 +81,8 @@ PY
 
   step "keymap: every chat closed, keys.json written, then a chat opened"
   close_chat "$A"
-  for t in $(mod_panes | awk '$3 == "chat" { print $1 }' | sort -u); do do_ tab.close --id "$t" --confirmed true; done # (earlier flows' chats)
-  expect '! mod_panes | grep -q " chat "' "no chat is open" 10
+  for t in $(mod_panes | awk '$3 == "pi-chat" { print $1 }' | sort -u); do do_ tab.close --id "$t" --confirmed true; done # (earlier flows' chats)
+  expect '! mod_panes | grep -q " pi-chat "' "no chat is open" 10
   write_keys inplace cmd-alt-shift-8; sleep 1
   CHAT=$(open_chat keymap-3)
   ready

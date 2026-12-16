@@ -1,7 +1,7 @@
-// new-chat: the command that opens a pi chat in a new tab (mod chat, props {chat, cwd, provider}),
+// new-pi-chat: the command that opens a pi chat in a new tab (mod pi-chat, props {chat, cwd, provider}),
 // for the focused terminal's folder (else the space's).
 //
-// The command is `mod.open:new-chat`: from a key in keys.json, or "New pi chat" in the command
+// The command is `mod.open:new-pi-chat`: from a key in keys.json, or "New pi chat" in the command
 // palette (mod.json). Herdr opens this mod as a window without a frame. The mod draws nothing in it
 // and closes it at once.
 
@@ -29,7 +29,7 @@ function openChat() {
   if (machine) return `${what} is on ${machine}: chats run on this computer only.`;
   const cwd = f?.cwd || space?.folder || null;
   const chat = `c-${randomBytes(4).toString("hex")}`;
-  run("tab.new", { name: PROVIDER, mod: "chat", props: { chat, provider: PROVIDER, ...(cwd ? { cwd } : {}) } });
+  run("tab.new", { name: PROVIDER, mod: "pi-chat", props: { chat, provider: PROVIDER, ...(cwd ? { cwd } : {}) } });
   return null;
 }
 
@@ -38,7 +38,7 @@ export default class NewChat extends View {
     const window = props()?.overlay;
     if (checking() || !window) return; // `herdr-app check` runs init() for real; a layout may hold this mod
     closeOverlay(window);
-    const tell = (body) => notify({ title: "New chat", body, level: "error" });
+    const tell = (body) => notify({ title: "New pi chat", body, level: "error" });
     try {
       const refusal = openChat();
       if (refusal) tell(refusal);

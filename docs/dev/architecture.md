@@ -6,7 +6,7 @@ A **host** process runs pi.
 
 ```
 Herdr tab
- ├─ mod pane "chat"   mods/chat   (GPUI, JS: timeline, composer, dialogs, pickers)
+ ├─ mod pane "pi-chat"   mods/pi-chat   (GPUI, JS: timeline, composer, dialogs, pickers)
  │      │  WebSocket on 127.0.0.1, a token, one JSON record per message (protocol.md "Transport")
  └─ hidden pane: a herdr-core terminal (outlives the window)
         └─ herdr-chat-host  (TypeScript, Node 24+)
@@ -42,12 +42,40 @@ The goal is a host on a server, with the mods in the app on a Mac.
 
 | Mod | What it does |
 |---|---|
-| `chat` | The chat itself. It only draws and sends ops; slow work goes through the host. Its keys: [`herdr-app/mods/chat/KEYS.md`](../../herdr-app/mods/chat/KEYS.md) |
-| `new-chat` | The command `mod.open:new-chat`, which opens a chat in a new tab, in the focused terminal's folder. Herdr's command palette lists it as "New pi chat" |
+| `pi-chat`, from the folder `chat` | The chat itself. It only draws and sends ops; slow work goes through the host. Its keys: [`herdr-app/mods/chat/KEYS.md`](../../herdr-app/mods/chat/KEYS.md) |
+| `new-pi-chat`, from the folder `new-chat` | The command `mod.open:new-pi-chat`, which opens a chat in a new tab, in the focused terminal's folder. Herdr's command palette lists it as "New pi chat" |
 
 The chat takes its host's terminal from the registry's `terminal` (`connection.js` `registeredHost`), never from the first terminal that carries the chat's label.
 The chat acts on that terminal when it hides the pane, sets the labels, marks the chat as seen or restarts the host.
 Every 30 s, each open chat looks for leftover host terminals and ends them (`main.js` `sweepOrphans`): a host whose chat has no pane any more, a second host of a chat, and a shell that herdr-core started in place of a host.
+
+## Beside herdr-chat
+
+Herdr-chat can be installed in the same app and can run on the same server.
+So everything that the two programs would share has a name of our own:
+
+| What | Our name | What would happen with herdr-chat's name |
+|---|---|---|
+| The installed mods | `pi-chat`, `new-pi-chat` | Only one of the two programs could be in the app. |
+| The key contexts and key actions | `PiChat…`, `pichat_…` | A key that the user sets for one program would also work in the other's chats. |
+| What the chat view registers for all mods (`transport.js`, `main.js`) | `pi-chat.links`, `pi-chat.builds`, `pi-chat.hiddenPaneFallback` | Each program would close the other's connections whenever the app reloads its mod. |
+| The data folder in the app home, and the host's default state folder | `data/pi-chat`, `~/.local/state/pi-chat` | Both programs would write to one set of chats, settings and images. |
+| The labels on the terminals | `pi-chat.chat`, `pi-chat.tui`, `pi-chat.sync`, `pi-chat.editor` | Herdr-chat would end our hosts, because it doesn't know their chats. |
+| The installed lock extension | `pi-chat-lock.ts` | Installing or updating herdr-chat would replace our copy. |
+
+All other names are still herdr-chat's, so that git can match its fixes to our files.
+Two of them must stay, because herdr-chat's host and its lock extension use them too:
+
+- **The name of the session lock,** `<session>.herdr-chat.lock` (`host/registry.ts` `lockPath`).
+  With it, neither program opens a session that the other one has open.
+  Our chat then says which terminal has the session.
+  It can't take the session over, because it looks for the other host in our data folder.
+  The user has to close the session in herdr-chat first.
+- **The variable `HERDR_CHAT_HOST`,** which a host sets for its own Pi.
+  It tells herdr-chat's extension that this Pi runs in a chat, so the extension does nothing there.
+
+If both programs have installed their lock extension, Pi loads both copies, and each copy asks for itself.
+So a person who starts Pi on a session that a chat has open, and who wants to keep Pi open, answers the same question twice.
 
 ## The hidden host pane
 
@@ -69,11 +97,12 @@ Quitting the app doesn't change the document, so the host keeps running.
 There is no install script yet.
 A script has to do this, with the app home in `$HERDR_APP_HOME`, else `~/.config/herdr-app`:
 
-1. Copy the folders in `herdr-app/mods/` to `mods/` in the app home.
-2. Write `mods/chat/config.json` with the absolute paths of `host` (`bin/herdr-chat-host`), `node` and `pi`.
+1. Copy `herdr-app/mods/chat/` to `mods/pi-chat/` in the app home, and `herdr-app/mods/new-chat/` to `mods/new-pi-chat/`.
+   Herdr names a mod after its folder.
+2. Write `mods/pi-chat/config.json` with the absolute paths of `host` (`bin/herdr-chat-host`), `node` and `pi`.
    To let open chats offer a restart after an update, it also needs `version` and `build` (both from `herdr-chat-host build`) and `installedAt` (ms; protocol.md v3.5).
-3. Bind a key to `mod.open:new-chat` in Herdr's `keys.json`.
-4. Copy `extension/herdr-chat-lock.ts` to `~/.pi/agent/extensions/`.
+3. Bind a key to `mod.open:new-pi-chat` in Herdr's `keys.json`.
+4. Copy `extension/herdr-chat-lock.ts` to `~/.pi/agent/extensions/pi-chat-lock.ts`.
    With it, Pi's TUI refuses to `/resume` a session that a chat has open.
    If Pi starts on such a session (`pi --session <file>`, `-c`), it asks whether to quit.
 

@@ -18,8 +18,8 @@
 # - no Cmd+Q: the app is ended with a signal at the end.
 #
 # The mods are copied from this checkout's herdr-app/mods/ into the private home
-# (install_mods), with mods/chat/config.json pointing at this checkout's
-# bin/herdr-chat-host. The mod's debug dumps are on (data/herdr-chat/debug/enabled).
+# (install_mods), with mods/pi-chat/config.json pointing at this checkout's
+# bin/herdr-chat-host. The mod's debug dumps are on (data/pi-chat/debug/enabled).
 # No pipefail: the checks are `producer | grep -q x`, and grep stops reading at its
 # match, so a producer that gets SIGPIPE (cat, herdr-app ls) must not fail them.
 set +o pipefail
@@ -51,7 +51,7 @@ echo '{"zoom": 1, "theme": "graphite", "appearance": "dark"}' >"$HERDR_APP_HOME/
 export E2E_WIN_W=1280 E2E_WIN_H=820
 printf '{"state": "windowed", "bounds": [40.0, 60.0, %s, %s]}\n' "$E2E_WIN_W" "$E2E_WIN_H" >"$HERDR_APP_HOME/window.json"
 declare -p HERDR_APP_HOME HC_SESSION XDG_STATE_HOME XDG_CONFIG_HOME XDG_DATA_HOME | sed 's/^declare -x/export/' >"$BASE/env.sh"
-STATE="$HERDR_APP_HOME/data/herdr-chat" # the mod's --state-dir: chats/, debug/
+STATE="$HERDR_APP_HOME/data/pi-chat" # the mod's --state-dir: chats/, debug/
 
 find_app() {
   if [ -n "${HERDR_APP_BIN:-}" ]; then echo "$HERDR_APP_BIN"; return; fi
@@ -282,23 +282,24 @@ shot() {
 
 # --- herdr-chat --------------------------------------------------------------------------
 # Copy this checkout's mods into the private home (hot reload picks them up)
-# and write mods/chat/config.json (what install writes) and the person's
-# settings (data/herdr-chat/settings.json) from the JSON in $1.
+# and write mods/pi-chat/config.json (what install writes) and the person's
+# settings (data/pi-chat/settings.json) from the JSON in $1.
 install_mods() {
   local extra="${1:-}"
   [ -n "$extra" ] || extra='{}'
   mkdir -p "$HERDR_APP_HOME/mods"
   for m in "$REPO"/herdr-app/mods/*/; do
     [ -f "$m/main.js" ] || continue
-    local name; name=$(basename "$m")
+    # Herdr names a mod after its folder. `chat` and `new-chat` are herdr-chat's names, so ours are `pi-chat` and `new-pi-chat`.
+    local name; name=$(basename "$m"); name=${name/chat/pi-chat}
     mkdir -p "$HERDR_APP_HOME/mods/$name"
     # Files only (no jsconfig/d.ts the app writes); copy then replace keeps reloads atomic enough.
     (cd "$m" && find . -type f ! -name '*.d.ts' ! -name 'jsconfig.json' ! -name 'config.json' | while read -r f; do
       mkdir -p "$HERDR_APP_HOME/mods/$name/$(dirname "$f")"; cp "$f" "$HERDR_APP_HOME/mods/$name/$f"; done)
   done
-  if [ -d "$HERDR_APP_HOME/mods/chat" ]; then
+  if [ -d "$HERDR_APP_HOME/mods/pi-chat" ]; then
     mkdir -p "$STATE"
-    python3 - "$HERDR_APP_HOME/mods/chat/config.json" "$STATE/settings.json" "$REPO/bin/herdr-chat-host" "$NODE" "$extra" <<'EOF'
+    python3 - "$HERDR_APP_HOME/mods/pi-chat/config.json" "$STATE/settings.json" "$REPO/bin/herdr-chat-host" "$NODE" "$extra" <<'EOF'
 import json, sys
 path, settings, host, node, extra = sys.argv[1:]
 json.dump({"host": host, "node": node}, open(path, "w"), indent=1)
@@ -358,7 +359,7 @@ start_app() {
 # --- start -------------------------------------------------------------------------
 step "private app + core (HERDR_APP_HOME=$HERDR_APP_HOME, HC_SESSION=$HC_SESSION)"
 { echo "herdr-app: $("$APP" --version 2>&1 | head -1) ($APP)"; echo "hc: $(hc --version 2>&1 | head -1) ($(command -v hc))"
-  echo "node: $("$NODE" --version) ($NODE)"; echo "herdr-chat: $(cat "$REPO/.box-rev" 2>/dev/null || git -C "$REPO" rev-parse --short HEAD 2>/dev/null)"
+  echo "node: $("$NODE" --version) ($NODE)"; echo "pi-chat: $(cat "$REPO/.box-rev" 2>/dev/null || git -C "$REPO" rev-parse --short HEAD 2>/dev/null)"
   if [ "$OS" = Darwin ]; then echo "macOS: $(sw_vers -productVersion 2>/dev/null)"; else echo "Linux: $(. /etc/os-release; echo "$PRETTY_NAME") (test box, display $DISPLAY)"; fi; } | tee -a "$LOG"
 [ -n "${E2E_NO_INSTALL:-}" ] || install_mods
 hc server start >>"$LOG" 2>&1

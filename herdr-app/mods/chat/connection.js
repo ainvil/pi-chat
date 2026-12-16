@@ -2,7 +2,7 @@ import { appHome, hc, readTextFile, terminals } from "herdr";
 import { openLink } from "./transport.js";
 import { DEFAULT_PROVIDER, MOD, message } from "./util.js";
 
-export const stateDir = () => `${appHome()}/data/herdr-chat`;
+export const stateDir = () => `${appHome()}/data/pi-chat`;
 export const registryPath = (chat) => `${stateDir()}/chats/${chat}.json`;
 
 async function readJson(path) {
@@ -17,7 +17,7 @@ async function readJson(path) {
 export const settingsPath = () => `${stateDir()}/settings.json`;
 
 /**
- * What install wrote (mods/chat/config.json: the host, node and pi) with the
+ * What install wrote (mods/pi-chat/config.json: the host, node and pi) with the
  * person's settings over it. The agent's: {command, args, env, tui}, `tui` an
  * argv or null.
  */
@@ -62,7 +62,7 @@ export function runsHost(t) {
 // starting or refusing) is not it.
 export function registeredHost(entry) {
   const a = entry?.terminal;
-  return (a && terminals().find((t) => t.address === a && t.state === "live" && runsHost(t) && t.labels?.["herdr-chat.chat"] === entry.chat)) || null;
+  return (a && terminals().find((t) => t.address === a && t.state === "live" && runsHost(t) && t.labels?.["pi-chat.chat"] === entry.chat)) || null;
 }
 
 // hc run's error, for the person. The host starts as /usr/bin/env, which is
@@ -269,13 +269,13 @@ export class Connection {
     if (cfg.node) env.HERDR_CHAT_NODE = cfg.node;
     const session = this.o.session ?? entry?.sessionFile ?? null;
     const args = [
-      // No --name: the registry and the herdr-chat.chat label identify it, and
+      // No --name: the registry and the pi-chat.chat label identify it, and
       // Herdr's toasts then show the title the host sets (OSC 0). No herdr.*
       // labels yet: the app would adopt it as a visible pane. The chat adds
       // its pane, hidden, to the layout document, then labels it (main.js
       // keepHostHidden). --keep: the core keeps it, as adoption would.
       "run", "--bg", "--json", "--keep", "--no-parent", "--cwd", this.o.cwd,
-      "--label", `herdr-chat.chat=${this.o.chat}`, "--label", "herdr-chat.role=host",
+      "--label", `pi-chat.chat=${this.o.chat}`,
       "--", "/usr/bin/env", ...Object.entries(env).map(([k, v]) => `${k}=${v}`), host, "serve", "--chat", this.o.chat, "--cwd", this.o.cwd, "--state-dir", stateDir(), "--app-home", appHome(), "--provider", provider,
       ...(session ? ["--session", session] : []),
       // The agent's command and arguments (readConfig).

@@ -11,8 +11,8 @@ import { WebSocket } from "websocket";
 import { Buffer } from "buffer";
 import { message } from "./util.js";
 
-const LINKS = Symbol.for("herdr-chat.links");
-const BUILDS = Symbol.for("herdr-chat.builds");
+const LINKS = Symbol.for("pi-chat.links");
+const BUILDS = Symbol.for("pi-chat.builds");
 const BUILD = (globalThis[BUILDS] = (globalThis[BUILDS] ?? 0) + 1);
 
 function retireOlderBuilds(links) {

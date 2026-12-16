@@ -21,13 +21,13 @@ PY
   }
   trap 'oh_artifact; cleanup' EXIT
   # Every host terminal of chat $1 the core knows (live or finished): address, state.
-  hosts_of() { hc ls --all --json --label "herdr-chat.chat=$1" | python3 -c 'import json,sys; [print(t["address"], t["state"]) for t in json.load(sys.stdin)["terminals"]]'; }
+  hosts_of() { hc ls --all --json --label "pi-chat.chat=$1" | python3 -c 'import json,sys; [print(t["address"], t["state"]) for t in json.load(sys.stdin)["terminals"]]'; }
   live_hosts() { hosts_of "$1" | awk '$2 == "live"' | wc -l | tr -d ' '; }
   served() { grep -c " serve chat=$1 " "$STATE/logs/$1.log" || true; }
   refused() { grep -c " refused: chat $1 already has a host" "$STATE/logs/$1.log" || true; }
-  reload_chat_mod() { printf '\n// e2e one-host reload %s\n' "$RANDOM" >>"$HERDR_APP_HOME/mods/chat/main.js"; }
+  reload_chat_mod() { printf '\n// e2e one-host reload %s\n' "$RANDOM" >>"$HERDR_APP_HOME/mods/pi-chat/main.js"; }
   # An install: config.json names another build, installed now (so the running host is older).
-  CFGF="$HERDR_APP_HOME/mods/chat/config.json"
+  CFGF="$HERDR_APP_HOME/mods/pi-chat/config.json"
   install_build() { python3 - "$CFGF" "$1" <<'PY'
 import json, sys, time
 p = sys.argv[1]; c = json.load(open(p)); c["build"] = sys.argv[2]; c["installedAt"] = int(time.time() * 1000); json.dump(c, open(p, "w"), indent=1)

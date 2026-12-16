@@ -1,4 +1,4 @@
-// The chat mod of herdr-chat: Pi as a native chat in a Herdr tab. A `tab.new {mod: "chat",
+// The chat view: Pi as a native chat in a Herdr tab. A `tab.new {mod: "pi-chat",
 // props: {chat, cwd}}` pane. It finds (or starts) the chat's herdr-chat-host in
 // a herdr-core terminal whose pane sits in this tab, hidden (hostpane.js: the
 // tab and the agents list show the agent's status, nothing draws the host),
@@ -12,7 +12,7 @@
 // files (open in an editor), keymap (its key bindings, kept when Herdr rebuilds
 // the app's keymap), debug (E2E dump).
 //
-// Commands (`chat.<c>`, also how E2E drives what a click does):
+// Commands (`pi-chat.<c>`, also how E2E drives what a click does):
 //   focus · toggle:<id> (an item, a group `g-…`, `code:…`) · click:<control>
 //   · scroll:up|down · scroll:by:<dy> (the timeline by dy layout px: a wheel event of dy × the UI zoom pt) · hover:<itemId> · svghover:<itemId>:<k> (a diagram's ⤢ hint) · key:<k> · drop:<paths> · clear · type:<text>
 //   · wheel:<dy> (the open menu or picker, as the mouse wheel does) · outside (a press outside it)
@@ -102,7 +102,7 @@ export default class HerdrChat extends View {
     this.groupH = new Map(); // work group id → its cards' natural height (layout px)
     this.codeViews = new Map(); // "<item>:<block>" → {entity, props, block}: finished code blocks (codeview.js)
     this.outputViews = new Map(); // tool item id → {entity, src}: an open tool card's output (codeview.js OutputView)
-    this.codeSel = new Map(); // view key ("<item>:<block>", "out:<tool id>") → its LineSelect (selection.js): the E2E's chat.codesel
+    this.codeSel = new Map(); // view key ("<item>:<block>", "out:<tool id>") → its LineSelect (selection.js): the E2E's pi-chat.codesel
     this.uid = `v${++VIEWS}`;
     owners.set(this.uid, this);
     this.svgSizes = new Map(); // image path → {w, h} | null (loading)
@@ -377,7 +377,7 @@ export default class HerdrChat extends View {
       const h = this.store.state.handoff;
       const live = (a) => terminals().some((x) => x.address === a && x.state === "live");
       if (this.store.state.phase === "handoff" && h && !this.handoff) {
-        const tui = h.terminal ?? terminals().find((x) => x.state === "live" && x.labels?.["herdr-chat.tui"] === this.chat)?.address ?? null;
+        const tui = h.terminal ?? terminals().find((x) => x.state === "live" && x.labels?.["pi-chat.tui"] === this.chat)?.address ?? null;
         if (h.terminal && !live(h.terminal)) {
           this.log(`the hand-off's terminal ${h.terminal} is gone: resume`);
           this.fire("resume", {}, cx);
@@ -606,11 +606,11 @@ export default class HerdrChat extends View {
   // past the read. A host that can't take the label (it just ended) gets no write.
   async beforeAppRead(address, cx) {
     const n = String(Date.now());
-    const r = await hc(["label", address, `herdr-chat.sync=${n}`]);
+    const r = await hc(["label", address, `pi-chat.sync=${n}`]);
     if (r.code !== 0) return false;
     const until = Date.now() + 1500;
     while (Date.now() < until) {
-      if (terminals().find((t) => t.address === address)?.labels?.["herdr-chat.sync"] === n) {
+      if (terminals().find((t) => t.address === address)?.labels?.["pi-chat.sync"] === n) {
         this.phased = (this.phased ?? 0) + 1;
         return Date.now() + APP_READ_AFTER_ECHO;
       }
@@ -651,11 +651,11 @@ export default class HerdrChat extends View {
   noticeFallback(reason) {
     let version = null;
     try { version = updates()?.app?.version ?? null; } catch {}
-    const key = "chat.hiddenPaneFallback";
+    const key = "pi-chat.hiddenPaneFallback";
     if (shared(key) === (version ?? "unknown")) return;
     setShared(key, version ?? "unknown");
     notify({
-      title: "Chat",
+      title: "Pi chat",
       body: `Herdr${version ? ` ${version}` : ""} changed how panes hide; the chat uses a fallback: the agent's terminal sits in a thin seam at the tab's edge. (${reason})`,
       level: "warning",
     });
@@ -711,10 +711,8 @@ export default class HerdrChat extends View {
       const registries = new Map(); // chat → its registry entry, read once per sweep
       const toEnd = new Map(); // terminal → why it goes
       for (const t of terminals()) {
-        const chat = t.labels?.["herdr-chat.chat"];
+        const chat = t.labels?.["pi-chat.chat"];
         if (t.state !== "live" || !chat) continue;
-        // Only a host that a chat started (connection.js ensureHost).
-        if (runsHost(t) && t.labels?.["herdr-chat.role"] !== "host") continue;
         let why = null;
         if (!runsHost(t)) why = `${t.address} is a shell restored in chat ${chat}'s host's place`;
         else if (!chats.has(chat)) why = `orphan host ${t.address} (chat ${chat} has no pane)`;
@@ -1399,27 +1397,27 @@ export default class HerdrChat extends View {
     const pk = this.picker;
     const m = this.composer.menu?.items?.length ? this.composer.menu : null;
     const dlg = this.store.state.dialog;
-    if (!pk && !m && dlg && this.composer.dialogKeys && !this.composer.value.trim() && ["herdrchat_up", "herdrchat_down", "herdrchat_enter"].includes(a)) {
+    if (!pk && !m && dlg && this.composer.dialogKeys && !this.composer.value.trim() && ["pichat_up", "pichat_down", "pichat_enter"].includes(a)) {
       const n = dlg.method === "select" ? (dlg.options ?? []).length : 2;
-      if (a === "herdrchat_enter") {
+      if (a === "pichat_enter") {
         if (dlg.method === "select") this.answer("value", dlg.options[this.dialog.sel], cx);
         else this.answer("confirm", this.dialog.sel === 0, cx);
-      } else if (n) { this.dialog.sel = (this.dialog.sel + (a === "herdrchat_up" ? -1 : 1) + n) % n; this.dialog.reveal(); }
+      } else if (n) { this.dialog.sel = (this.dialog.sel + (a === "pichat_up" ? -1 : 1) + n) % n; this.dialog.reveal(); }
     } else if (pk) {
-      if (a === "herdrchat_up") pk.move(-1);
-      else if (a === "herdrchat_down") pk.move(1);
-      else if (a === "herdrchat_enter") pk.choose(null, cx);
-      else if (a === "herdrchat_tab") pk.tab(cx);
-      else if (a === "herdrchat_escape") this.closePicker(cx);
-    } else if (a === "herdrchat_up" && m) this.composer.moveSel(-1);
-    else if (a === "herdrchat_down" && m) this.composer.moveSel(1);
-    else if (a === "herdrchat_enter" && m) return this.pickMenu(null, cx);
-    else if (a === "herdrchat_tab" && m) return this.pickMenu(null, cx, { complete: true });
-    else if (a === "herdrchat_up") this.composer.recall(this.store.sentPrompts(), -1);
-    else if (a === "herdrchat_down") this.composer.recall(this.store.sentPrompts(), 1);
-    else if (a === "herdrchat_enter") this.send(cx);
-    else if (a === "herdrchat_stop") this.abort(cx);
-    else if (a === "herdrchat_escape") {
+      if (a === "pichat_up") pk.move(-1);
+      else if (a === "pichat_down") pk.move(1);
+      else if (a === "pichat_enter") pk.choose(null, cx);
+      else if (a === "pichat_tab") pk.tab(cx);
+      else if (a === "pichat_escape") this.closePicker(cx);
+    } else if (a === "pichat_up" && m) this.composer.moveSel(-1);
+    else if (a === "pichat_down" && m) this.composer.moveSel(1);
+    else if (a === "pichat_enter" && m) return this.pickMenu(null, cx);
+    else if (a === "pichat_tab" && m) return this.pickMenu(null, cx, { complete: true });
+    else if (a === "pichat_up") this.composer.recall(this.store.sentPrompts(), -1);
+    else if (a === "pichat_down") this.composer.recall(this.store.sentPrompts(), 1);
+    else if (a === "pichat_enter") this.send(cx);
+    else if (a === "pichat_stop") this.abort(cx);
+    else if (a === "pichat_escape") {
       if (m) this.composer.menu = null;
       else if (this.store.state.dialog) this.answer("cancel", null, cx);
       else if (this.store.working()) this.abort(cx);
@@ -1641,7 +1639,7 @@ export default class HerdrChat extends View {
     });
   }
 
-  // The click handlers' code, by name (also `chat.click:<name>`).
+  // The click handlers' code, by name (also `pi-chat.click:<name>`).
   control(name, cx) {
     const what = name;
     switch (what) {
@@ -1778,7 +1776,7 @@ export default class HerdrChat extends View {
     }
     else if (c === "scroll:up") this.timeline.scrollBy(600);
     else if (c === "scroll:down") this.timeline.scrollBy(-600);
-    else if (c.startsWith("key:")) this.action(`herdrchat_${c.slice(4)}`, cx);
+    else if (c.startsWith("key:")) this.action(`pichat_${c.slice(4)}`, cx);
     else if (c.startsWith("drop:")) this.drop(c.slice(5).split(","), cx);
     else if (c.startsWith("hover:")) this.setHover(c.slice(6) || this.hover, Boolean(c.slice(6)), cx);
     else if (c.startsWith("svghover:")) this.setSvgHover(c.slice(9) || this.svgHover, Boolean(c.slice(9)), cx);
@@ -1825,7 +1823,7 @@ export default class HerdrChat extends View {
         } else argv = prog ? withProgram(utilityArgv, prog) : [...utilityArgv];
         // No herdr.space/tab labels: no pane, so the layout and the chat's tab stay as they are.
         const r = await hc(["run", "--bg", "--json", "--no-parent", "--name", `chat-tui-${this.chat}`, "--cwd", this.cwd ?? this.store.state.cwd ?? "/",
-          "--label", `herdr-chat.tui=${this.chat}`, "--", ...argv]);
+          "--label", `pi-chat.tui=${this.chat}`, "--", ...argv]);
         if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim() || "hc run failed");
         this.handoff.terminal = JSON.parse(r.stdout).address;
         this.handoff.argv = argv;
@@ -2196,7 +2194,7 @@ export default class HerdrChat extends View {
       .child(h_flex().h(16).px(6).gap(10).items_center()
         .child(div().flex_1().min_w(0).text_size(11).truncate().text_color(this.flashText ? t.blocked : t.dim).child(hintText ?? ""))
         .children([branchChip(this, t, { width: this.colW() })].filter(Boolean)));
-    let root = v_flex().id("herdr-chat").key_context("HerdrChat").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
+    let root = v_flex().id("herdr-chat").key_context("PiChat").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
       .on_size_change((sz, cx) => { if (Math.abs(sz.width - this.widthPt) > 0.5) { this.widthPt = sz.width; this.sized(this.width); cx.notify(); } })
       .on_drop((e, cx) => this.drop(e.paths ?? [], cx))
       .children(banner ? [div().flex_none().pt(10).child(this.column(div().child(banner)))] : []);

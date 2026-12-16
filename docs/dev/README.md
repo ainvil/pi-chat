@@ -36,6 +36,7 @@ It keeps such a private app running, and `tests/e2e/dev-ctl.sh` drives it.
 
 The author of herdr-chat wrote these notes while building it, and we leave them as they are.
 In them, `pi-chat` is an earlier name of herdr-chat, not this repo.
+So the folders, labels and commands with that name in these notes are herdr-chat's first ones, not ours.
 
 - [research/pi-gui-chat.md](research/pi-gui-chat.md): whether Herdr can show pi as a native chat, and why the host runs in a herdr-core terminal.
 - [research/pi-gui-chat-problems.md](research/pi-gui-chat-problems.md): the risks of that design, and how Orca, T3 Code and Paseo handle each one.

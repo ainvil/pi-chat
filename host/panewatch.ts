@@ -8,8 +8,8 @@
 // exits. An app quit doesn't change the document: no event, the host lives
 // on, and the chat reattaches when the app starts again.
 //
-// Never armed: a host that no chat started (not role=host) and a host that never
-// saw its chat's pane (the mod's sweepOrphans covers that one).
+// Never armed: a host that no chat started (its terminal doesn't have the chat's label)
+// and a host that never saw its chat's pane (the mod's sweepOrphans covers that one).
 
 import { spawn } from "node:child_process";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
@@ -142,7 +142,7 @@ export class PaneWatch {
     if (m.id === 2) {
       if (m.error) return this.o.log(`pane watch: events.subscribe failed: ${JSON.stringify(m.error)}`);
       const me = m.result?.terminals?.find((t) => t.address === this.o.terminal);
-      if (me?.labels?.["herdr-chat.role"] !== "host") {
+      if (me?.labels?.["pi-chat.chat"] !== this.o.chat) {
         this.o.log(`pane watch: ${me ? "a host that no chat started" : `no terminal ${this.o.terminal} in the core`}: off`);
         return this.stop();
       }

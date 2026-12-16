@@ -57,9 +57,9 @@ export class Updater {
     this.wanted = true;
   }
 
-  /** "herdr-chat 0.3.0", or a plain name when config.json has no version. */
+  /** "pi-chat 0.3.0", or a plain name when config.json has no version. */
   label() {
-    return this.cfg?.version ? `herdr-chat ${this.cfg.version}` : "the new herdr-chat";
+    return this.cfg?.version ? `pi-chat ${this.cfg.version}` : "the new pi-chat";
   }
 
   /**

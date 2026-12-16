@@ -48,6 +48,10 @@ export function readRegistry(stateDir: string, chat: string): RegistryEntry | nu
 /** `stamp`: the holder's processStamp (absent in locks written before 0.6). */
 export type LockInfo = { pid: number; chat: string; terminal: string | null; startedAt: number; stamp?: string | null };
 
+/**
+ * The session's lock. Herdr-chat's host writes the same file, and its lock extension reads it as ours does. The name must
+ * stay: if a machine has herdr-chat and pi-chat, neither may open a session that the other one has open.
+ */
 export function lockPath(sessionFile: string): string {
   return `${sessionFile}.herdr-chat.lock`;
 }

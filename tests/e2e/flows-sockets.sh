@@ -5,7 +5,7 @@ if want sockets; then
   held() { lsof -nP -a -p "$APP_PID" -iTCP -F n 2>/dev/null | grep -E -- "->127\.0\.0\.1:($1)\$" | sort -u | wc -l | tr -d ' '; }
   sock_note() { printf '%s\t%s\n' "$1" "$2" >>"$SOCK_LOG"; note "$1: $2"; }
   reconnected() { [ "$(dbg "$1" "d['at'] > $2 and d['connection']['status'] == 'connected'")" = true ]; }
-  reload_chat_mod() { printf '\n// e2e sockets reload %s\n' "$RANDOM" >>"$HERDR_APP_HOME/mods/chat/main.js"; }
+  reload_chat_mod() { printf '\n// e2e sockets reload %s\n' "$RANDOM" >>"$HERDR_APP_HOME/mods/pi-chat/main.js"; }
 
   SA=$(open_chat sock-a); CHAT=$SA; ready
   SB=$(open_chat sock-b); CHAT=$SB; ready

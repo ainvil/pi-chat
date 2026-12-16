@@ -32,7 +32,7 @@ help() {
   cat <<'EOF'
 The live app (one per box, kept running: explore a bug by hand, then film it)
   box app up|down|restart|env <item>  start / stop it; restart: the window only (terminals live on)
-  box do <item> <command> [json]    herdr-app do (app and mod commands), e.g. chat.focus
+  box do <item> <command> [json]    herdr-app do (app and mod commands), e.g. pi-chat.focus
   box status|ls <item>              herdr-app status | ls (box ls with no item: the boxes)
   box check <item> <mod>            herdr-app check: load a mod once, report what's wrong
   box sync-mods <item>              the snapshot's mods into the live app (after box sync)

@@ -23,7 +23,7 @@ export class CodeView extends View {
     this.p = props ?? {};
     if (this.p.markdown != null) return;
     this.select = new LineSelect(cx, (cx) => this.changed(cx));
-    owners.get(this.p.owner)?.codeSel?.set(this.p.key, this.select); // the E2E's chat.codesel command
+    owners.get(this.p.owner)?.codeSel?.set(this.p.key, this.select); // the E2E's pi-chat.codesel command
   }
 
   update(props) {
@@ -72,7 +72,7 @@ export class OutputView extends View {
   init(props, cx) {
     this.p = props ?? {};
     this.select = new LineSelect(cx, (cx) => this.changed(cx));
-    owners.get(this.p.owner)?.codeSel?.set(this.p.key, this.select); // the E2E's chat.codesel command
+    owners.get(this.p.owner)?.codeSel?.set(this.p.key, this.select); // the E2E's pi-chat.codesel command
   }
 
   update(props) {

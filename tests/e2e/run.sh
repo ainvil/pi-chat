@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# End-to-end run of the herdr-chat mod in a private Herdr app (see lib.sh): its
+# End-to-end run of the pi-chat mod in a private Herdr app (see lib.sh): its
 # own app home and herdr-core session, the real herdr-chat-host, and fake-pi
 # scenarios (tests/fake-pi) in place of Pi. LIVE=1 runs one flow on real Pi
 # (anthropic/claude-haiku-4-5) instead.
@@ -8,10 +8,10 @@
 #
 # Flows drive the chat as a person does: the new-chat key, typing (keys.py
 # posts keys to the private app only; x11input.py in the test box), Enter, Esc;
-# clicks go through the mod's own commands (`chat.click:<control>`,
-# `chat.toggle:<id>`), which run the click handlers' code. Checks read the host
+# clicks go through the mod's own commands (`pi-chat.click:<control>`,
+# `pi-chat.toggle:<id>`), which run the click handlers' code. Checks read the host
 # (`herdr-chat-host inspect`) and the mod's debug dump
-# (data/herdr-chat/debug/<chat>.json), never the screen. Screenshots are
+# (data/pi-chat/debug/<chat>.json), never the screen. Screenshots are
 # `herdr-app shot`: the app draws them itself, the window hidden.
 #
 # On macOS it runs on the host; on Linux, in the test box:
@@ -47,7 +47,7 @@ else
     "env": {"FAKE_PI_SPEED": "2", "FAKE_PI_SCENARIO": "'"$SCEN"'/tools.json", "FAKE_PI_LOG": "'"$BASE"'/fake-pi.log"}}'
 fi
 install_mods "$CONFIG"
-cp "$HERDR_APP_HOME/mods/chat/config.json" "$ART/config.json"; cp "$STATE/settings.json" "$ART/settings.json"
+cp "$HERDR_APP_HOME/mods/pi-chat/config.json" "$ART/config.json"; cp "$STATE/settings.json" "$ART/settings.json"
 sleep 1.5
 
 PROJ="$BASE/project"
@@ -73,7 +73,7 @@ python3 - "$HERDR_APP_HOME/keys.json" <<'EOF'
 import json, os, sys
 p = sys.argv[1]
 k = json.load(open(p)) if os.path.exists(p) else {}
-k.setdefault("global", {})["cmd-alt-p"] = "mod.open:new-chat"
+k.setdefault("global", {})["cmd-alt-p"] = "mod.open:new-pi-chat"
 json.dump(k, open(p, "w"), indent=1)
 EOF
 
@@ -83,7 +83,7 @@ open_chat() {
   local chat="c-$(openssl rand -hex 4)" env="{}"
   do_ pane.focus --terminal "$SHELL_T"; keys 56:shift # see "primes it" above
   case "${2:-}" in "") ;; /*) env="{\"FAKE_PI_SCENARIO\": \"$2\"}" ;; *) env="{\"FAKE_PI_SCENARIO\": \"$SCEN/$2.json\"}" ;; esac
-  "$APP" do tab.new "{\"name\":\"$1\",\"space\":\"$SPACE\",\"mod\":\"chat\",\"props\":{\"chat\":\"$chat\",\"cwd\":\"$PROJ\",\"hostEnv\":$env}}" >>"$LOG" 2>&1 || fail "tab.new $1"
+  "$APP" do tab.new "{\"name\":\"$1\",\"space\":\"$SPACE\",\"mod\":\"pi-chat\",\"props\":{\"chat\":\"$chat\",\"cwd\":\"$PROJ\",\"hostEnv\":$env}}" >>"$LOG" 2>&1 || fail "tab.new $1"
   echo "$chat"
 }
 # The ids of the chats that wrote a debug dump.
@@ -93,7 +93,7 @@ dumped_chats() { ls "$STATE/debug/" 2>/dev/null | sed -nE 's/^(c-[0-9a-f]{8})\.j
 new_chat() {
   local before; before=$(dumped_chats)
   do_ pane.focus --terminal "$SHELL_T"; sleep 0.4; keys 56:shift 35:cmd,alt
-  until_ '[ "$(dumped_chats)" != "$before" ]' 6 || { by_command "the new-chat key didn't land"; do_ mod.open --name new-chat; }
+  until_ '[ "$(dumped_chats)" != "$before" ]' 6 || { by_command "the new-chat key didn't land"; do_ mod.open --name new-pi-chat; }
   expect '[ "$(dumped_chats)" != "$before" ]' "the new-chat key opened a chat tab (its debug dump appeared)" 15
   CHAT=$(comm -13 <(echo "$before") <(dumped_chats) | head -1)
 }
@@ -103,7 +103,7 @@ connected() { [ "$(d 'd["connection"]["status"]')" = connected ]; }
 phase() { d 'd["phase"]'; }
 items_of() { d "[i['kind'] for i in d['items']]"; }
 count_kind() { d "len([i for i in d['items'] if i['kind']=='$1'])"; }
-cmd() { do_ "chat.$1"; }
+cmd() { do_ "pi-chat.$1"; }
 # Connected, the agent idle, its host's pane hidden in the chat's tab, the composer focused.
 ready() {
   expect connected "connected" 25
@@ -124,7 +124,7 @@ send_text() {
   note "Enter didn't send \"$1\": again"
   cmd focus; sleep 0.3; keys 56:shift enter
   until_ '[ "$(d "d[\"composer\"][\"text\"]")" = "" ]' 3 && return 0
-  note "Enter dropped again: the send button's code (chat.click:send)"
+  note "Enter dropped again: the send button's code (pi-chat.click:send)"
   cmd click:send
   until_ '[ "$(d "d[\"composer\"][\"text\"]")" = "" ]' 3 || true
 }
@@ -137,7 +137,7 @@ press() {
   until_ "$want" 3 && return 0
   note "$k didn't land: again, primed"; cmd focus; sleep 0.3; keys 56:shift "$k"
   until_ "$want" 3 && return 0
-  by_command "$k dropped twice: chat.key:$k"; cmd "key:$([ "$k" = esc ] && echo escape || echo "$k")"
+  by_command "$k dropped twice: pi-chat.key:$k"; cmd "key:$([ "$k" = esc ] && echo escape || echo "$k")"
   until_ "$want" 3 || true
 }
 # Keys ($1, keys.py specs) for the open picker or card, until $2 holds: the check $4. Dropped keys
@@ -188,7 +188,7 @@ type_text() {
   cmd clear; cmd focus; sleep 0.3; keys 56:shift; type_slow "$want" # shift primes the bindings (see "primes it")
   until_ '[ "$(d "d[\"composer\"][\"text\"]")" = "$want" ]' 3 && return 0
   # Still dropped (the undrawn window took no keys at all): put the text in by the mod's command.
-  by_command "retyping didn't land either: chat.type"
+  by_command "retyping didn't land either: pi-chat.type"
   cmd clear; cmd "type:$want"; cmd focus; sleep 0.3; keys 56:shift
   until_ '[ "$(d "d[\"composer\"][\"text\"]")" = "$want" ]' 3 || true
 }
@@ -197,7 +197,7 @@ type_text() {
 if want basic; then
   step "open a chat with the new-chat key (cmd-alt-p), in the focused terminal's folder"
   new_chat
-  ! overlay_open new-chat && ok "nothing is left open over the chat" || fail "the new-chat window stayed open"
+  ! overlay_open new-pi-chat && ok "nothing is left open over the chat" || fail "the new-chat window stayed open"
   echo "chat $CHAT" >>"$LOG"
   expect connected "the mod started the host and connected" 25
   expect '[ "$(reg "$CHAT" port)" != "" ]' "the host wrote its registry entry"

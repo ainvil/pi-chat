@@ -1,6 +1,6 @@
-// Which herdr-chat a host runs: package.json's version, and `build`, a hash of
+// Which pi-chat a host runs: package.json's version, and `build`, a hash of
 // the host's own code (host/). An install writes the same into
-// mods/chat/config.json (`herdr-chat-host build`), so the chat can tell a host
+// mods/pi-chat/config.json (`herdr-chat-host build`), so the chat can tell a host
 // started before the install from one started after it. Only the host's code
 // counts: the mods reload by themselves.
 import { createHash } from "node:crypto";

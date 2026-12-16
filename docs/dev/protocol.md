@@ -1,7 +1,7 @@
 # Wire protocol (v1)
 
 The contract between **herdr-chat-host** (Node, owns `pi --mode rpc`) and its
-clients (the Herdr mod `chat` (folder `herdr-app/mods/chat`), the `herdr-chat-host inspect` CLI, tests).
+clients (the Herdr mod `pi-chat` (folder `herdr-app/mods/chat`), the `herdr-chat-host inspect` CLI, tests).
 Both sides change only together. Bump `v` on breaking changes.
 
 The sections from v3 on keep herdr-chat's version numbers, because the host and the chat view cite them.
@@ -58,12 +58,12 @@ The host writes `<stateDir>/chats/<chat>.json` with mode 0600:
 ```
 
 - `stateDir` is passed on the host command line (`--state-dir`). The mod uses
-  `appHome() + "/data/herdr-chat"`.
+  `appHome() + "/data/pi-chat"`.
 - **Atomic write:** write a temp file, then rename it over the old one.
 - `terminal` is `$HC_TERMINAL_ID` of the host's terminal. It is how the mod
   knows which terminal is the chat's host (connection.js `registeredHost`,
   that terminal while it is live and labelled with the chat): the
-  herdr-chat.chat label alone doesn't say, since a starting, refusing or
+  pi-chat.chat label alone doesn't say, since a starting, refusing or
   older second host carries it too.
 - Only the chat's host writes it: the one holding the chat's claim (below).
   The host checks every 2 s that the file still names it (its `token`) and
@@ -563,7 +563,7 @@ under the composer; a click copies it.
 
 ## v3.5: updates (additive)
 
-- **The host's build.** `welcome.host` is `{pid, version, build, startedAt}`: `version` from package.json, `build` a hash of the host's own code (`host/build.ts`), `startedAt` the process start (ms). The host computes `build` as it starts. So after an install has replaced the files, `build` still names the code that the host runs. The command `herdr-chat-host build` prints `{version, build}`; an install writes them into `mods/chat/config.json` with `installedAt` (ms). We have no install script yet, so until one writes them, no chat counts as outdated.
+- **The host's build.** `welcome.host` is `{pid, version, build, startedAt}`: `version` from package.json, `build` a hash of the host's own code (`host/build.ts`), `startedAt` the process start (ms). The host computes `build` as it starts. So after an install has replaced the files, `build` still names the code that the host runs. The command `herdr-chat-host build` prints `{version, build}`; an install writes them into `mods/pi-chat/config.json` with `installedAt` (ms). We have no install script yet, so until one writes them, no chat counts as outdated.
 - **An outdated chat.** A host that started before `installedAt` and whose `build` differs (or has none: before 0.3) runs older code. A host started after the install never counts, so in a clone, edited code isn't an update until the next install. The chat (`mods/chat/update.js`, one `Updater`) restarts it on the same session (`shutdown`, then a new host, as `healHost` does) once the person asks (Restart in the chat's bar, or `/reload`) and the chat is quiet: idle (or the agent exited), no dialog, nothing queued, no live terminal that this host's agent started with `hc run` (what runs there reports to the host's terminal). One try per install build.
 - **Shutdown** cuts a client that doesn't close its side within 500 ms, so a restart never waits on a client.
 

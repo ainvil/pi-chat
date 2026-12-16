@@ -65,14 +65,14 @@ The action `newChat` works only in a chat.
 To open a chat from anywhere in Herdr, set one of Herdr's global keys in Herdr's own `keys.json`:
 
 ```json
-{ "global": { "cmd-i": "mod.open:new-chat" } }
+{ "global": { "cmd-i": "mod.open:new-pi-chat" } }
 ```
 
 macOS turns ⌘. into Esc before an app sees it, so `stop` uses ⌃C.
 
 ## Your own keys
 
-Put your overrides in `~/.config/herdr-app/data/herdr-chat/keys.json`. It uses the
+Put your overrides in `~/.config/herdr-app/data/pi-chat/keys.json`. It uses the
 same shape as `keys.default.json` in this folder, and goes over the defaults
 (on Linux, over the Linux ones):
 

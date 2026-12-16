@@ -3,7 +3,7 @@
 # 1.2 and 1, a chat longer than the host's 200-item snapshot is scrolled up in
 # equal steps with a frame after each; shift.py measures how far the transcript
 # moved on screen. Every check here is on frames:
-#   - bottom: chat.scroll:by:<dy> steps from the bottom move it dy × zoom pt (the
+#   - bottom: pi-chat.scroll:by:<dy> steps from the bottom move it dy × zoom pt (the
 #     first unstick, rows measured for the first time);
 #   - wheel: real wheel events (platform.sh wheel). macOS (E2E_WHEEL=1): 48 pt each, at the session's
 #     event tap (moves the pointer for a moment). Linux test box (always): one notch each on the box's

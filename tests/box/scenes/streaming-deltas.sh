@@ -27,7 +27,7 @@ case ${1:?setup, play, check or crop} in
     ' >"$SCEN"
     app chat scene-deltas deltas >/dev/null
     until_ '[ "$(app dbg "d[\"connection\"][\"status\"]")" = connected ] && [ "$(app dbg "d[\"phase\"]")" = idle ]' 200
-    app do chat.focus >/dev/null; sleep 0.3
+    app do pi-chat.focus >/dev/null; sleep 0.3
     app move 900 400 900 400
     ;;
   play)

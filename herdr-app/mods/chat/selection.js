@@ -9,7 +9,7 @@ import { div } from "gpui-kit";
 import { v_flex, Scrollbar } from "gpui-base";
 import { alpha, uiScale } from "./util.js";
 
-const COPY = "herdrchat_code_copy", CLEAR = "herdrchat_code_clear";
+const COPY = "pichat_code_copy", CLEAR = "pichat_code_clear";
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const before = (a, b) => a.r < b.r || (a.r === b.r && a.c <= b.c);
 const same = (a, b) => a.r === b.r && a.c === b.c;
@@ -17,8 +17,8 @@ const WORD = /[\p{L}\p{N}_$]/u;
 
 // The selectable lines' bindings in the app's keymap (keymap.js says when).
 export function bindSelectKeys(cx) {
-  cx.bind_keys([{ keystroke: "cmd-c", action: COPY, context: "HerdrChatCode" }, { keystroke: "ctrl-c", action: COPY, context: "HerdrChatCode" },
-    { keystroke: "escape", action: CLEAR, context: "HerdrChatCode" }]);
+  cx.bind_keys([{ keystroke: "cmd-c", action: COPY, context: "PiChatCode" }, { keystroke: "ctrl-c", action: COPY, context: "PiChatCode" },
+    { keystroke: "escape", action: CLEAR, context: "PiChatCode" }]);
 }
 
 export class LineSelect {
@@ -129,7 +129,7 @@ export class LineSelect {
       .child(v_flex().flex_none().items_start().children(rendered)
         .on_size_change((sz, cx) => { const w = sz.width / uiScale(); if (Math.abs(w - this.linesW) > 0.5) { this.linesW = w; this.changed(cx); } }));
     const wide = this.linesW + 2 * padX > this.viewW + 0.5 && this.viewW > 0;
-    return div().relative().w_full().key_context("HerdrChatCode").track_focus(this.focus)
+    return div().relative().w_full().key_context("PiChatCode").track_focus(this.focus)
       .on_action(COPY, (_e, cx) => {
         const text = this.selected(texts);
         if (text != null) onCopy(text, cx);
