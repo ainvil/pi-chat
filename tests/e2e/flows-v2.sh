@@ -221,4 +221,19 @@ EOF
   expect '[ "$(d "d[\"lastOpen\"][\"how\"]")" = herdr-nvim ]' "with herdr-nvim installed it opens there" 10
   grep -q -- "open --tab .* $PROJ/src/parse.ts:" "$BASE/herdr-nvim.log" && ok "herdr-nvim open --tab <tab> --space <space> <file>:<line> ($(cat "$BASE/herdr-nvim.log"))" || fail "herdr-nvim args: $(cat "$BASE/herdr-nvim.log" 2>/dev/null)"
   rm -rf "$HERDR_APP_HOME/mods/herdr-nvim"
+
+  step "v2 §1 settings.json \"cost\": false hides the cost in a chat opened after it"
+  if needs_frames "the footer's cost (drawn)"; then
+    expect '[ "$(d "\"cost\" in d[\"footerChips\"]")" = true ]' "without the setting, the footer shows the cost ($(d 'd["footerChips"]'))" 5
+  fi
+  cp "$STATE/settings.json" "$BASE/settings.saved.json"
+  python3 -c 'import json, sys; p = sys.argv[1]; s = json.load(open(p)); s["cost"] = False; json.dump(s, open(p, "w"), indent=1)' "$STATE/settings.json"
+  CHAT=$(open_chat no-cost mod-v2)
+  ready
+  send_text "hello"
+  expect '[ "$(phase)" = idle ] && [ "$(count_kind assistant)" = 1 ]' "the answer" 15
+  if needs_frames "the footer without the cost (drawn)"; then
+    expect '[ "$(d "\"context\" in d[\"footerChips\"] and \"cost\" not in d[\"footerChips\"]")" = true ]' "the footer shows the context and no cost ($(d 'd["footerChips"]'))" 5
+  fi
+  mv "$BASE/settings.saved.json" "$STATE/settings.json"
 fi

@@ -114,6 +114,9 @@ test("images: prompts downscaled to 2000 px, tool-result and user images saved a
     const files = readdirSync(join(again.stateDir, "images", "c-test")).sort();
     assert.deepEqual(files, [`${tool.id}-1.png`, `${user.id}-1.png`].sort());
     again.artifact("image-files-resumed");
+    await c.req("send", { text: "/new" });
+    await c.waitFor((x) => idle(x) && x.items.length === 0, 5000, "a new session");
+    assert.deepEqual(readdirSync(join(again.stateDir, "images", "c-test")), [], "the old session's images go with it");
   } finally {
     await again.stop();
   }

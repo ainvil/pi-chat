@@ -65,6 +65,27 @@ test("abort mid-tool with a queue: clear_queue then abort, the steer then the he
   }
 });
 
+test("/new during a run: the run stops first, and the new session starts empty", async () => {
+  const h = await startHost({ name: "new-mid-run", scenario: "abort.json" });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    await c.req("send", { text: "Build it" });
+    await c.waitFor((x) => x.items.some((i) => i.kind === "tool" && i.status === "running"), 5000, "tool running");
+    const old = c.state.sessionFile;
+    await c.req("send", { text: "/new" });
+    await c.waitFor((x) => idle(x) && x.state.sessionFile !== old, 5000, "a new session");
+    assert.equal(c.items.length, 0);
+    assert.deepEqual(h.piCommands().map((x) => x.type).filter((t) => t === "abort" || t === "new_session"), ["abort", "new_session"]);
+    await c.req("send", { text: "a quick one" });
+    await c.waitFor((x) => idle(x) && x.items.at(-1)?.text === "Quick answer.", 5000, "answered");
+    assert.deepEqual(c.items.map((i) => i.text), ["a quick one", "Quick answer."], "nothing of the old run");
+    h.artifact("new-mid-run");
+  } finally {
+    await h.stop();
+  }
+});
+
 test("Esc while a dialog is open cancels the dialog and stops the run", async () => {
   const h = await startHost({ name: "abort-dialog", scenario: "dialogs.json", speed: 1 });
   try {

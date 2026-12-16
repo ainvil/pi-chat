@@ -1,12 +1,14 @@
-// /resume's list: two chats in two folders share one --session-dir. `sessions`
-// lists this folder's; `{scope: "all"}` both, each with its folder and whether
-// it's this chat's (`here`: the client switches to it in place, else it opens a
-// chat in that folder). A query searches words in the name, first message or
-// folder.
+// /resume's list: two chats in two folders. Pi keeps each folder's sessions in a
+// folder of their own, or all of them in one (--session-dir). The op `sessions`
+// lists this folder's; with `{scope: "all"}` it lists both, each with its folder
+// and whether it's this chat's (`here`: the client switches to it in place, else
+// it opens a chat in that folder). A query searches words in the name, first
+// message or folder.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { join, dirname, basename } from "node:path";
-import { writeFileSync, rmSync, utimesSync } from "node:fs";
+import { mkdtempSync, realpathSync, writeFileSync, rmSync, utimesSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { startHost, idle, Host } from "./harness.ts";
 import type { ChatClient } from "../../host/client.ts";
 
@@ -26,46 +28,43 @@ async function list(c: ChatClient, args: Record<string, unknown> = {}): Promise<
 // What /resume shows of a session, its path aside.
 const row = (s: any) => ({ first: s.firstMessage, messages: s.messageCount, cwd: s.cwd, here: s.here });
 
-type Start = (o: { name: string; dir?: string; cwd?: string; chat?: string }) => Promise<Host>;
-
-async function twoFolders(name: string, start: Start, firstElsewhere: string) {
-  const a = await start({ name });
+for (const own of [true, false]) test(`pi: two folders' sessions ${own ? "in Pi's own folders" : "in one --session-dir"}; this folder's, then all; a \`pi @brief.md\` session reads as typed`, async () => {
+  // `pi @brief.md go` sends the file inline; the list shows what was typed.
+  const brief = '<file name="/tmp/review/brief.task.md">\nRead the diff.\nReport back.\n</file>\ngo';
+  const name = own ? "sessions-pi-own" : "sessions-pi";
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), `pich-${name}-`)));
+  const o = { name, dir, speed: 5, ...(own ? { piArgs: [], env: { PI_CODING_AGENT_DIR: join(dir, "agent") } } : {}) };
+  const a = await startHost(o);
   const other = join(a.dir, "other");
   let b: Host | null = null;
   try {
     await a.client.waitFor(idle, 10_000);
     await a.client.req("send", { text: "plan the release" });
     await a.client.waitFor(answered, 10_000);
-    b = await start({ name, dir: a.dir, cwd: other, chat: "c-other" });
+    b = await startHost({ ...o, cwd: other, chat: "c-other" });
     await b.client.waitFor(idle, 10_000);
-    await b.client.req("send", { text: firstElsewhere });
+    await b.client.req("send", { text: brief });
     await b.client.waitFor(answered, 10_000);
     const here = (await list(a.client, { refresh: true })).sessions;
     const all = (await list(a.client, { scope: "all", refresh: true })).sessions;
     const fromB = (await list(b.client, { refresh: true })).sessions;
-    // Every word, in the name or first message, else (every folder's list) the folder. In this folder's list a word of its path matches nothing.
+    // A search finds a session if each word is in its name or first message, or (in the list of every folder) in its folder.
     const search = async (query: string, scope = "all") => (await list(a.client, { scope, query })).sessions.map((s: any) => s.firstMessage);
     const found = { release: await search("RELEASE"), both: await search("plan release"), folder: await search("other"), none: await search("plan flaky"), ownFolder: await search(basename(a.cwd), "cwd") };
     a.artifact(`${name}-a`, { here, all, found });
     b.artifact(`${name}-b`, { fromB });
-    return { a, other, here, all, fromB, found, aFile: a.client.state.sessionFile, bFile: b.client.state.sessionFile };
+    assert.equal(dirname(a.client.state.sessionFile) === dirname(b.client.state.sessionFile), !own);
+    assert.deepEqual(here.map((s: any) => s.path), [a.client.state.sessionFile], "this folder's only");
+    assert.deepEqual(all.map(row), [
+      { first: "@/tmp/review/brief.task.md go", messages: 2, cwd: other, here: false },
+      { first: "plan the release", messages: 2, cwd: a.cwd, here: true },
+    ]);
+    assert.deepEqual(fromB.map((s: any) => s.path), [b.client.state.sessionFile]);
+    assert.deepEqual(found, { release: ["plan the release"], both: ["plan the release"], folder: ["@/tmp/review/brief.task.md go"], none: [], ownFolder: [] });
   } finally {
     await b?.stop();
     await a.stop();
   }
-}
-
-test("pi: one --session-dir for two folders; this folder's, then all; a `pi @brief.md` session reads as typed", async () => {
-  // `pi @brief.md go` sends the file inline; the list shows what was typed.
-  const brief = '<file name="/tmp/review/brief.task.md">\nRead the diff.\nReport back.\n</file>\ngo';
-  const r = await twoFolders("sessions-pi", (o) => startHost({ ...o, speed: 5 }), brief);
-  assert.deepEqual(r.here.map((s: any) => s.path), [r.aFile], "this folder's only, though the folder holds both");
-  assert.deepEqual(r.all.map(row), [
-    { first: "@/tmp/review/brief.task.md go", messages: 2, cwd: r.other, here: false },
-    { first: "plan the release", messages: 2, cwd: r.a.cwd, here: true },
-  ]);
-  assert.deepEqual(r.fromB.map((s: any) => s.path), [r.bFile]);
-  assert.deepEqual(r.found, { release: ["plan the release"], both: ["plan the release"], folder: ["@/tmp/review/brief.task.md go"], none: [], ownFolder: [] });
 });
 
 /** A Pi session file as Pi writes it (header, then entries), last written at `t`. */

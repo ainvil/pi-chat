@@ -1,6 +1,6 @@
-// /fork: `fork_points` lists the person's messages (newest first, as typed),
-// and `fork {point}` moves the chat to a new session holding what came before
-// that message, with the message back for the composer (Pi's `fork`).
+// /fork, done with Pi's `fork`: `fork_points` lists the person's messages (newest
+// first, as typed), and `fork {point}` moves the chat to a new session holding
+// what came before that message, with the message back for the composer.
 //
 // What could go wrong: the fork keeps the chosen message or drops the one
 // before it; the original session changes; the chat stays on the old session

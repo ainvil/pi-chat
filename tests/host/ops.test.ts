@@ -186,7 +186,6 @@ test("images: a PNG becomes Pi ImageContent; a text-only model gets a path hint;
   }
 });
 
-/** The processes under `pid`, at any depth. */
 function descendants(pid: number): number[] {
   const kids = spawnSync("pgrep", ["-P", String(pid)], { encoding: "utf8" }).stdout.split("\n").map(Number).filter(Boolean);
   return kids.flatMap((k) => [k, ...descendants(k)]);

@@ -5,12 +5,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { startHost, idle, FAKE_PI } from "./harness.ts";
+import * as commands from "../../host/commands.ts";
 
 // The protocol's contract is the name and handler table (protocol.md "Built-in slash commands"), in menu order.
 const builtins = (state: any) => state.commands.filter((c: any) => c.source === "builtin")
   .map((c: any) => [c.name, c.handler, ...(c.argv ? [c.argv] : []), ...(c.input ? [{ input: c.input }] : [])]);
 
-test("menu: Pi's built-ins, named for it, with its terminal utilities", async () => {
+test("menu: Pi's built-ins, with descriptions that name Pi, and its terminal utilities", async () => {
   const pi = await startHost({ name: "menu-pi", speed: 4 });
   try {
     await pi.client.waitFor(idle, 10_000);
@@ -27,7 +28,27 @@ test("menu: Pi's built-ins, named for it, with its terminal utilities", async ()
     assert.match(desc("reload"), /^Restart Pi on this session/);
     assert.match(desc("tui"), /in Pi's terminal UI$/);
     assert.deepEqual(await pi.client.req("utility", { name: "scoped-models" }), { argv: utility });
+    await assert.rejects(pi.client.req("utility", { name: "nope" }), /Pi has no \/nope/);
   } finally {
     await pi.stop();
   }
+});
+
+test("menu: a built-in that the agent doesn't support isn't offered", () => {
+  const menu = (on: boolean) => commands.builtins({
+    name: "Agent", utility: () => null, tuiCommands: [{ name: "tree", description: "" }],
+    capabilities: { steer: on, followUp: on, thinkingLevels: on ? ["low"] : [], extensionUi: on, compact: on, compactInstructions: on, rename: on, fork: on, images: on, cost: on, tui: on },
+  }).map((c) => c.name);
+  const always = ["model", "new", "clear", "resume", "reload", "copy", "transcript"];
+  assert.deepEqual(menu(false), always);
+  assert.deepEqual(menu(true).filter((n) => !always.includes(n)), ["thinking", "compact", "name", "tui", "fork", "tree"], "each needs its capability");
+});
+
+test("menu: an extension's command or a prompt with a built-in's name isn't listed", () => {
+  const own: commands.Command[] = [{ name: "copy", description: "Copy the last answer", source: "builtin", handler: "client" }];
+  const got = commands.mergeCommands(own, [
+    { name: "copy", source: "extension" }, { name: "new", source: "prompt" }, // one that the menu offers, one that it doesn't
+    { name: "review", description: "Review a change", source: "prompt" },
+  ]);
+  assert.deepEqual(got.map((c) => [c.name, c.source]), [["copy", "builtin"], ["review", "prompt"]]);
 });

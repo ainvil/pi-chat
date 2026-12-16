@@ -39,6 +39,21 @@ if want dialogs; then
   cmd focus; sleep 0.3
   keys_or esc '[ "$(d "d[\"dialog\"]")" = null ]' "key:escape" "Esc cancels it"
   [ "$(d 'd["lastAnswer"]["cancelled"]')" = true ] && ok "sent cancelled: true" || fail "cancel"
+
+  step "dialogs: a card goes away while its field has the keyboard: the composer gets it back"
+  cmd focus; sleep 0.3
+  send_text "/rpc-input"
+  expect '[ "$(d "d[\"dialog\"][\"method\"]")" = input ]' "an input card is open" 8
+  sleep 0.5
+  keys "text:x"
+  until_ '[ "$(d "\"x\" in d[\"dialog\"][\"value\"]")" = true ]' 3 || { note "x didn't land: again, primed"; keys 56:shift "text:x"; until_ '[ "$(d "\"x\" in d[\"dialog\"][\"value\"]")" = true ]' 3 || true; }
+  [ "$(d '"x" in d["dialog"]["value"]')" = true ] && ok "its field has the keyboard" || fail "the field has \"$(d 'd["dialog"]["value"]')\", the composer \"$(d 'd["composer"]["text"]')\""
+  "$REPO/bin/herdr-chat-host" op --chat "$CHAT" --state-dir "$STATE" dialog_answer "{\"dialog\": \"$(d 'd["dialog"]["id"]')\", \"cancelled\": true}" >>"$LOG" 2>&1 || fail "another client's answer"
+  expect '[ "$(d "d[\"dialog\"]")" = null ]' "another client cancels the dialog: the card goes" 5
+  keys "text:hi"
+  until_ '[ "$(d "\"hi\" in d[\"composer\"][\"text\"]")" = true ]' 3 || { note "hi didn't land: again, primed"; keys 56:shift "text:hi"; until_ '[ "$(d "\"hi\" in d[\"composer\"][\"text\"]")" = true ]' 3 || true; }
+  [ "$(d '"hi" in d["composer"]["text"]')" = true ] && ok "typing lands in the composer" || fail "the composer has \"$(d 'd["composer"]["text"]')\""
+  cmd clear
 fi
 
 # --- flow: a select whose title is a 64-line command -------------------------------------------

@@ -1,7 +1,9 @@
-// One live host per session: a session another chat's host (or the agent's own
-// guard) holds is not opened; take_over moves it.
+// One live host per session: a session whose lock another live process holds is
+// not opened; take_over moves it from another chat.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdirSync, writeFileSync, rmSync, realpathSync, mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -104,6 +106,34 @@ test("conflict: a lock naming the holder's terminal is refused with it; Pi opens
     await c.waitFor(answered("after the holder left"), 5000);
     h.artifact("conflict-lock-released");
   } finally {
+    await h.stop();
+  }
+});
+
+test("conflict: a lock that doesn't name a chat is held outside any chat: take_over can't end its holder, and works once it is gone", async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-cf-outside-")));
+  const session = join(dir, "sessions", "chat.jsonl");
+  mkdirSync(join(dir, "sessions"), { recursive: true });
+  const holder = spawn("sleep", ["60"]);
+  writeFileSync(lockPath(session), JSON.stringify({ pid: holder.pid, startedAt: 1 }));
+  const h = await startHost({ name: "cf-outside", dir, speed: 4, session });
+  try {
+    const c = h.client;
+    await c.waitFor((x) => x.state.phase === "conflict", 10_000, "conflict");
+    assert.deepEqual(c.state.conflict, { chat: null, terminal: null, pid: holder.pid });
+    const quitThere = new RegExp(`open in Pi outside a chat \\(pid ${holder.pid}\\)\\. Quit it there, then use resume\\.`);
+    await assert.rejects(c.req("send", { text: "hi" }), quitThere);
+    await assert.rejects(c.req("take_over"), quitThere);
+    assert.equal(c.state.phase, "conflict");
+    assert.equal(h.piCommands().length, 0, "Pi never started");
+    holder.kill("SIGKILL");
+    await once(holder, "exit");
+    await c.req("take_over");
+    await c.waitFor(idle, 10_000, "the session opens");
+    assert.equal(c.state.conflict, null);
+    h.artifact("conflict-outside");
+  } finally {
+    holder.kill("SIGKILL");
     await h.stop();
   }
 });

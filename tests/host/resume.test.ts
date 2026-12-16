@@ -58,6 +58,33 @@ test("resume from history: a restarted host on the same session shows the same t
   }
 });
 
+test("resume a session that holds more than prompts and answers: a compaction, a switched branch, a command run in Pi, an extension's messages", async () => {
+  const timestamp = Date.now();
+  const history = [
+    { role: "compactionSummary", summary: "The parser is fixed.", tokensBefore: 151_234, timestamp },
+    { role: "branchSummary", summary: "Tried a regex.", fromId: null, timestamp },
+    { role: "bashExecution", command: "npm test", output: "2 failed", exitCode: 1, cancelled: false, truncated: false, timestamp },
+    { role: "custom", customType: "ci", content: "Build 12 is red", display: true, timestamp },
+    { role: "custom", customType: "ci", content: "for the model only", display: false, timestamp },
+    { role: "user", content: "go on", timestamp },
+  ];
+  const h = await startHost({ name: "resume-other", scenario: { history, historyAlways: true } });
+  try {
+    const c = h.client;
+    await c.waitFor((x) => idle(x) && x.items.some((i) => i.kind === "user"), 10_000, "history loaded");
+    assert.deepEqual(c.items.map((i) => [i.kind, i.kind === "tool" ? `${i.title}: ${i.status}: ${i.output}` : i.text]), [
+      ["notice", "Compacted the conversation (151k tokens before)."],
+      ["notice", "Continued from another branch."],
+      ["tool", "$ npm test: error: 2 failed"],
+      ["custom", "Build 12 is red"],
+      ["user", "go on"],
+    ]);
+    h.artifact("resume-other");
+  } finally {
+    await h.stop();
+  }
+});
+
 test("resume a session whose history is over 8 MiB: every turn comes back, no warning", async () => {
   // A long working session as Pi writes it: 60 turns, each a bash call with ~190 KiB of output,
   // so Pi's get_messages reply is ~11 MiB on one line (a real chat's was 11,149,836 bytes).

@@ -46,6 +46,26 @@ test("a select and a confirm with a timeout, then an input: cards, answers, OSC 
   }
 });
 
+test("a confirm: Yes and No reach Pi", async () => {
+  const then = { true: [{ assistant: { text: "Deleted." } }], false: [{ assistant: { text: "Kept." } }] };
+  const h = await startHost({ name: "confirm", scenario: { default: [{ dialog: { method: "confirm", title: "Delete the build folder?" }, then }] } });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    for (const [confirmed, answer] of [[true, "Deleted."], [false, "Kept."]] as const) {
+      await c.req("send", { text: "clean up" });
+      await c.waitFor((x) => x.state.dialog?.method === "confirm", 5000, "the card");
+      const dialog = c.state.dialog.id;
+      await assert.rejects(c.req("dialog_answer", { dialog, value: "Yes" }), /confirm needs `confirmed: true\|false`/);
+      await c.req("dialog_answer", { dialog, confirmed });
+      await c.waitFor((x) => idle(x) && x.items.at(-1)?.text === answer, 5000, answer);
+    }
+    h.artifact("confirm");
+  } finally {
+    await h.stop();
+  }
+});
+
 test("an extension command's dialog outside a run: handled, blocked status, answered after the reply race", async () => {
   const h = await startHost({ name: "cmd-dialog", scenario: "dialogs.json", speed: 1 });
   try {

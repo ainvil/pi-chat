@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
-import { startHost, idle } from "./harness.ts";
+import { existsSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { startHost, idle, FAKE_PI } from "./harness.ts";
 import { lockPath } from "../../host/registry.ts";
 
 test("Pi crashes mid-run: the run closes, the error shows, the next send restarts Pi on the same session", async () => {
@@ -52,6 +54,51 @@ test("Pi exits between turns: surfaced at once, not only on the next send", asyn
     await c.waitFor(idle, 10_000, "idle after reload");
     assert.equal(c.state.error, null);
     h.artifact("crash-between-turns");
+  } finally {
+    await h.stop();
+  }
+});
+
+test("/reload while Pi runs: a new Pi on the same session, with the conversation", async () => {
+  const h = await startHost({ name: "reload", speed: 4 });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    await c.req("send", { text: "hello" });
+    await c.waitFor((x) => idle(x) && x.items.at(-1)?.text === "ok: hello", 5000, "answered");
+    const file = c.state.sessionFile;
+    await c.req("send", { text: "/reload" });
+    await c.waitFor((x) => idle(x) && x.items.length === 2, 10_000, "idle after reload");
+    const starts = h.piCommands().filter((x) => x.type === "_start");
+    assert.equal(starts.length, 2);
+    assert.throws(() => process.kill(starts[0].pid, 0), /ESRCH/, "the first Pi is gone");
+    assert.equal(starts[1].argv[starts[1].argv.indexOf("--session") + 1], file);
+    assert.equal(c.state.sessionFile, file);
+    assert.deepEqual(c.items.map((i) => i.text), ["hello", "ok: hello"]);
+    h.artifact("reload");
+  } finally {
+    await h.stop();
+  }
+});
+
+test("Pi doesn't start, or is killed: the chat says why, and /reload starts it", async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-start-fails-")));
+  const pi = join(dir, "pi");
+  writeFileSync(pi, "#!/bin/sh\necho 'Error: Unknown option: --modle' >&2\nexit 2\n", { mode: 0o755 });
+  const h = await startHost({ name: "start-fails", dir, pi });
+  try {
+    const c = h.client;
+    await c.waitFor((x) => x.state.phase === "error", 10_000, "the error");
+    assert.equal(c.state.error, "Pi failed to start (code 2): Error: Unknown option: --modle");
+    assert.match(c.items.at(-1).text, /Send a message or use \/reload to restart Pi/);
+    writeFileSync(pi, `#!/bin/sh\nexec "${FAKE_PI}" "$@"\n`);
+    await c.req("send", { text: "/reload" });
+    await c.waitFor(idle, 10_000, "started");
+    assert.equal(c.state.error, null);
+    process.kill(h.piCommands().find((x) => x.type === "_start").pid, "SIGKILL"); // as a server that runs out of memory does
+    await c.waitFor((x) => x.state.phase === "exited", 5000, "killed");
+    assert.equal(c.state.error, "Pi exited (signal SIGKILL)");
+    h.artifact("start-fails");
   } finally {
     await h.stop();
   }

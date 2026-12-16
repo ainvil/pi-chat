@@ -33,7 +33,7 @@ function setTerminal(hc: string, address: string, state: "live" | "finished" | n
   else rmSync(f, { force: true });
 }
 
-/** The hand-off argv's env and program, past its `env K=V …` (process.ts withEnv). */
+/** The env that the hand-off argv sets, and the program it runs (process.ts unwrapEnv). */
 function tuiLaunch(argv: string[]): { env: Record<string, string>; prog: string; args: string[] } {
   const { env, argv: [prog, ...args] } = unwrapEnv(argv);
   return { env, prog: prog!, args };

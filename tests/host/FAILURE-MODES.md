@@ -29,13 +29,14 @@ the test that has to catch it; "not covered" rows are known gaps.
 
 | Failure | Test |
 |---|---|
-| The prompt shows only when Pi echoes it, which an extension's handler can hold back | `prompt-echo.test.ts` "pi: a prompt that an extension holds back…": the user item within 150 ms, before any answer |
+| The prompt shows only when Pi echoes it, and an extension's handler can hold the echo back | `prompt-echo.test.ts` "pi: a prompt that an extension holds back…": the user item within 150 ms, before any answer |
 | The echo adds a second item instead of confirming the shown one | `prompt-echo.test.ts`: one user item, the same id, after the echo |
 | An expanded skill's echo is dropped or added beside the prompt | `skills.test.ts` "pi: /skill:name shows a pill at once, Pi's expanded echo keeps it": one item with its pill |
 | Several skills: Pi expands only the first, the rest reach it as the first one's arguments | `skills.test.ts` "pi: three skills…": the model gets one run of Pi's blocks |
 | A later skill without a file (Pi gives none, or it's gone) is dropped and the message goes without it | `skills.test.ts` "pi: a later skill Pi gives no file for…": the send fails, Pi gets nothing, the item goes |
 | The pills shown and the skills sent differ (a skill named twice, a list the adapter splits by on its own) | `skills.test.ts`: `/skill:tdd /skill:tdd once` reaches Pi once, shown once |
 | Several pills come back out of order, or a resumed session shows fewer | `skills.test.ts`: the three pills in order, live and resumed; `fork_points` and the session list give them as typed |
+| A command that isn't a skill, or a message that only mentions one, becomes a pill | `skills.test.ts` "pi: a command that isn't a skill…": they stay text, and Pi gets them as typed |
 | A rejected prompt stays on the timeline | `prompt-echo.test.ts` "pi: … a prompt Pi rejects" |
 | A prompt rejected after `send` returned `pending` is lost (or an external send / drained follow-up corrupts `editorText`) | `prompt-echo.test.ts` "pi: a rejection after send returned pending…": composer draft returns via `editorText`, external sends don't, drained follow-ups return once; E2E `reject`: the composer gets it back (text and image chip at once, after typed text when late) |
 | The fake echoes in an order the real Pi doesn't (hiding the above) | `fake-fidelity.test.ts`: the fake against a real recording |
@@ -58,6 +59,7 @@ the test that has to catch it; "not covered" rows are known gaps.
 | A missing `agent_settled` (lost or old Pi) hangs the chat | `lifecycle.test.ts` "a lost agent_settled": the get_state probe settles it |
 | A dialog racing the settle: dialog lost or status not `blocked` | `dialogs.test.ts` "an extension command's dialog outside a run": a dialog with no run; status `blocked`, answer still delivered |
 | A dialog's timeout: Pi resolves it but the card stays | `dialogs.test.ts` "a select and a confirm with a timeout": the confirm times out and disappears |
+| A confirm's No reaches Pi as a Yes, or as a cancelled dialog | `dialogs.test.ts` "a confirm: Yes and No reach Pi": Pi goes on with the step for each answer |
 
 ## Abort and queue
 
@@ -66,6 +68,8 @@ the test that has to catch it; "not covered" rows are known gaps.
 | `abort` without `clear_queue` first: Pi runs the queued text after the abort | `steer-abort.test.ts` "abort mid-tool with a queue": commands are `clear_queue` then `abort`; no new run starts; `restored` has Pi's steers, then the host's held follow-up, which never reached Pi |
 | A tool left `running` after an abort | `steer-abort.test.ts` "abort mid-tool with a queue": the tool ends `error` |
 | Abort while a dialog is open hangs Pi | `steer-abort.test.ts` "Esc while a dialog is open" |
+| After `/new` during a run, the old run goes on, or its items land in the new session | `steer-abort.test.ts` "/new during a run": Pi gets `abort`, then `new_session`; the new timeline has only the next prompt and its answer |
+| Taking one steer back (×, a click, ⇄) loses the others or their order, or its own text or images | `queue.test.ts` "steer removal", "steer edit and move": the others go to Pi again in order, the taken one comes back whole |
 | A steer shows up twice (queue strip and timeline) or never | `steer-abort.test.ts` "steer during a tool": queue strip while queued, then one `queued` user item |
 
 ## Composer images (`attachments.test.ts`; E2E `thumb`, `paste`)
@@ -100,6 +104,8 @@ All of the Linux rows run on any OS (`HERDR_CHAT_PLATFORM=linux`, stand-ins on P
 | Pi exits mid-run: items stuck streaming/running | `lifecycle.test.ts` "Pi crashes mid-run" |
 | Pi exits while idle and nobody notices | `lifecycle.test.ts` "Pi exits between turns" |
 | A crash leaves no way back | `lifecycle.test.ts` "Pi crashes mid-run": the next send restarts Pi on the same session |
+| Pi doesn't start (a wrong argument, a broken extension), and the chat doesn't say why | `lifecycle.test.ts` "Pi doesn't start, or is killed": the error has Pi's exit code and what it printed; `/reload` starts Pi once the cause is fixed |
+| A `/reload` while Pi runs leaves the old Pi running beside the new one, or starts an empty session | `lifecycle.test.ts` "/reload while Pi runs": the first Pi is gone, the second has the same session and the conversation |
 | Pi never answers at startup (an extension dialog in `session_start`) | `dialogs.test.ts` "startup dialog" |
 | Pi is slow or silent at startup with no dialog | not covered (the 10 s hint and the 45 s error) |
 | Leftover processes after shutdown | `ops.test.ts` "shutdown": registry `pid: null`, the Pi pid is gone |
@@ -108,6 +114,7 @@ All of the Linux rows run on any OS (`HERDR_CHAT_PLATFORM=linux`, stand-ins on P
 | The chat resumes the old session after a fork or /resume in the TUI | `handoff.test.ts` "forks and exits" |
 | Resuming while the TUI still writes the session | `handoff.test.ts` "terminal is killed": waits for the TUI's pid |
 | Two chats write one session | `conflict.test.ts`: phase `conflict`, `take_over` |
+| The op `take_over` treats a process outside any chat as another chat | `conflict.test.ts` "a lock that doesn't name a chat": refused, with the process's pid and how to go on; once that process is gone, `take_over` opens the session |
 | Two hosts serve one chat (two starts at once: both register, both start an agent on the session) | `one-host.test.ts` "N hosts started at once": one serves, the registry names it, the rest exit 3 with the error, one agent process; E2E `one-host`: six restarts under mod reloads, one host each, none refused |
 | Two takers of a dead host's claim both win; a reused pid keeps a dead claim (`claim.test.ts` tests the module itself: whole hosts start ~100 ms apart, too far apart to race for one claim) | `claim.test.ts`: 8 contenders at one instant, 12 rounds through fresh, released, SIGKILLed and pid-reused claims; `one-host.test.ts` "SIGKILL", "pid reuse" |
 | The chat's live host can't be reached: something else wrote or removed its registry entry (a 0.5.0 duplicate's exit), and the mod starts hosts the claim refuses | `one-host.test.ts` "keeps the registry naming it": the entry overwritten, then deleted, is written back and a client works |
@@ -145,7 +152,17 @@ releases a mod's `net` socket once its build reloads or its view closes.
 | Failure | Test |
 |---|---|
 | Resumed timeline differs from the live one | `resume.test.ts`: the same item kinds, texts, tool titles, statuses and details |
+| A compaction, a command run in Pi or an extension's message is missing from a resumed session, or one that the extension hides shows | `resume.test.ts` "a session that holds more than prompts and answers" |
 | `hasOlder` paging loses or repeats items | `ops.test.ts` "history paging" |
+| The image files of a session stay on disk after the chat has left it | `images.test.ts` "images: prompts downscaled": after `/new`, the chat's image folder is empty |
+
+## Tool cards and extensions
+
+| Failure | Test |
+|---|---|
+| A card shows the full path of a file in the chat's folder | `tools.test.ts` "a path in the chat's folder" |
+| An extension's tool or an MCP call gets a title without its arguments, or one of several lines | `tools.test.ts` "a command of several lines" |
+| An extension's status or widget stays after the extension cleared it | `stream.test.ts` "an extension's status and widget" |
 
 ## Terminal
 
@@ -203,7 +220,8 @@ A chat whose host started before an install runs older code (protocol.md v3.5).
 
 | Failure | Covered by |
 |---|---|
-| The welcome, the registry and `herdr-chat-host build` disagree, so the install's build never matches a host's and every chat looks outdated | `update.test.ts` "the build" |
+| The welcome and `herdr-chat-host build` disagree, so the install's build never matches a host's and every chat looks outdated | `update.test.ts` "the build" |
+| A host hashes its files only after an install has replaced them, so its chat misses the update | `update.test.ts` "the build": a file changes after the host started, and the welcome still says the old build |
 | A restart's shutdown hangs on a client that never closes its side, so the new host never starts | `update.test.ts` "shutdown ends the host even when a client never closes its side" |
 | A host hangs on its way out | not covered: the chat kills a host terminal that's still live 5 s after its shutdown |
 | A chat restarts before the person asks | E2E `update`: the host pids of A and B unchanged until Restart |
@@ -221,7 +239,7 @@ A chat whose host started before an install runs older code (protocol.md v3.5).
 | Failure | Covered by |
 |---|---|
 | Only the newest 100 sessions exist | 402 Pi sessions: every one is listed, newest first, and an old one is found by a search |
-| Another folder's sessions in this folder's list (a Pi `--session-dir` holds every folder's flat) | one store, two folders: this folder's list has only its own; every folder's has both, each with its folder and `here` |
+| Another folder's sessions in this folder's list (a Pi `--session-dir` holds every folder's flat) | two folders' sessions, once in Pi's own folders and once in one `--session-dir`: this folder's list has only its own; every folder's has both, each with its folder and `here` |
 | A search finds too much or too little | every word, case-insensitive; name and first message before folder; this folder's list ignores its own path |
 | A line bigger than one read (a 1.5 MiB brief inlined in the first message, 3 MB of tool output) loses the first message or miscounts | that session: `@/tmp/big.md summarise it`, 3 messages (tool output isn't one) |
 | A rename, a deleted session or a new one doesn't show | after `refresh`: the new name, the file gone, the new one first; without `refresh`, what was read before (protocol) |

@@ -1,7 +1,7 @@
 // A message that runs skills shows each skill as a pill and only what the
 // person wrote after them, never the skills' whole text (Pi echoes the
-// expanded SKILL.md): `skills: [{name, command, path?, body?}]` and `text` =
-// the rest.
+// expanded SKILL.md). The item has `skills: [{name, command, path?, body?}]`,
+// and its `text` is the rest.
 //
 // What could go wrong: the echo puts the expanded text back; a resumed session
 // shows the raw `<skill …>` blocks; a command that is not a skill (or a message
@@ -57,6 +57,29 @@ test("pi: /skill:name shows a pill at once, Pi's expanded echo keeps it, and a r
     assert.deepEqual([u.text, u.skills], [liveUser.text, liveUser.skills], "history shows the same pill");
   } finally {
     await again.stop();
+  }
+});
+
+test("pi: a command that isn't a skill, and a message that only mentions one, stay text", async () => {
+  const h = await startHost({ name: "skills-pi-none", speed: 1, scenario: { default: [{ assistant: { text: "ok" } }] } });
+  try {
+    const c = h.client;
+    await c.waitFor((x) => idle(x) && x.state.commands.some((m: any) => m.name === "skill:diagnose"), 10_000, "commands listed");
+    const typed = ["/review the parser", "Run /skill:diagnose on it", "/skill:unknown fix it", "/skill:diagnose /review 12"];
+    for (const [i, text] of typed.entries()) {
+      await c.req("send", { text });
+      await c.waitFor((x) => idle(x) && users(x).length === i + 1 && x.items.at(-1)?.kind === "assistant", 10_000, `"${text}" answered`);
+    }
+    assert.deepEqual(users(c).map((u: any) => [u.text, u.skills?.map((s: any) => s.name)]), [
+      ["/review the parser", undefined],
+      ["Run /skill:diagnose on it", undefined],
+      ["/skill:unknown fix it", undefined],
+      ["/review 12", ["diagnose"]], // the skill in front, then the command as text
+    ]);
+    assert.deepEqual(h.piCommands().filter((r) => r.type === "prompt").map((r) => r.message), typed, "Pi gets each as typed");
+    h.artifact("skills-pi-none");
+  } finally {
+    await h.stop();
   }
 });
 

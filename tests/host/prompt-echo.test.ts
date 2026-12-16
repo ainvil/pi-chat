@@ -1,35 +1,27 @@
-// The user's prompt is on the timeline as soon as it is sent. Pi echoes it only
-// once its run starts, which an extension's handler can hold back for seconds,
-// so a chat that waited for the echo would show the prompt late. The echo
+// The user's prompt is on the timeline as soon as it is sent. Pi echoes a prompt
+// only once its run starts, and an extension's handler can hold the run back for
+// seconds. A chat that waited for the echo would show the prompt late. The echo
 // confirms the same item; it never adds a second one.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { idle, startHost } from "./harness.ts";
-import type { Host } from "./harness.ts";
-
-const SHOWN_MS = 150;
-
-/** Sends `text` to an idle chat; the prompt must show within SHOWN_MS, before any answer; one user item once settled. */
-async function promptShowsAtOnce(h: Host, text: string, answered: RegExp): Promise<void> {
-  const c = h.client;
-  await c.waitFor(idle, 10_000, "started");
-  const t0 = Date.now();
-  const sent = c.req("send", { text });
-  await c.waitFor((x) => x.items.some((i) => i.kind === "user"), SHOWN_MS, `the prompt on the timeline within ${SHOWN_MS} ms`);
-  const shown = c.items.find((i) => i.kind === "user");
-  assert.equal(shown.text, text);
-  assert.equal(shown.source, "composer");
-  assert.deepEqual(c.items.filter((i) => i.kind !== "notice").map((i) => i.kind), ["user"], `nothing of the answer yet (${Date.now() - t0} ms)`);
-  await sent;
-  await c.waitFor((x) => idle(x) && x.items.some((i) => i.kind === "assistant" && answered.test(i.text)), 15_000, "answered");
-  const users = c.items.filter((i) => i.kind === "user");
-  assert.deepEqual(users.map((u) => [u.id, u.text]), [[shown.id, text]], "the echo confirmed the shown item");
-}
 
 test("pi: a prompt that an extension holds back shows at once; its echo confirms it", async () => {
   const h = await startHost({ name: "echo-pi-slow", speed: 1, scenario: { startDelayMs: 1000, default: [{ assistant: { text: "done" } }] } });
   try {
-    await promptShowsAtOnce(h, "first", /^done$/);
+    const c = h.client;
+    await c.waitFor(idle, 10_000, "started");
+    const t0 = Date.now();
+    const sent = c.req("send", { text: "first" });
+    await c.waitFor((x) => x.items.some((i) => i.kind === "user"), 150, "the prompt on the timeline within 150 ms");
+    const shown = c.items.find((i) => i.kind === "user");
+    assert.equal(shown.text, "first");
+    assert.equal(shown.source, "composer");
+    assert.deepEqual(c.items.filter((i) => i.kind !== "notice").map((i) => i.kind), ["user"], `nothing of the answer yet (${Date.now() - t0} ms)`);
+    await sent;
+    await c.waitFor((x) => idle(x) && x.items.some((i) => i.kind === "assistant" && i.text === "done"), 15_000, "answered");
+    const users = c.items.filter((i) => i.kind === "user");
+    assert.deepEqual(users.map((u) => [u.id, u.text]), [[shown.id, "first"]], "the echo confirmed the shown item");
     h.artifact("echo-pi-slow");
   } finally {
     await h.stop();

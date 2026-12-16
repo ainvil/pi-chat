@@ -175,6 +175,34 @@ test("steer removal (pi): × on a steer clears Pi's queue and re-adds the others
   }
 });
 
+test("steer edit and move (pi): a click takes a steer back with its image, ⇄ makes it a follow-up", async () => {
+  const h = await pi("q-pi-steer-ops");
+  try {
+    const c = h.client;
+    const shot = join(h.cwd, "shot.png");
+    writeFileSync(shot, png(8, 8));
+    await c.req("send", { text: "work it" });
+    await c.waitFor(running, 5000, "tool running");
+    await c.req("send", { text: "steer keep" });
+    await c.req("send", { text: "steer edit", images: [shot] });
+    await c.req("send", { text: "steer move" });
+    await c.waitFor((x) => x.state.queue.steering.length === 3, 2000, "three steers");
+    const [, edit, move] = c.state.queue.steeringIds;
+    assert.deepEqual(await c.req("queue_edit", { message: edit }), { text: "steer edit", images: [shot] });
+    await c.waitFor((x) => x.state.queue.steering.length === 2, 2000, "edited out");
+    await c.req("queue_move", { message: move, to: "followUp" });
+    await c.waitFor((x) => x.state.queue.steering.length === 1 && x.state.queue.followUp.length === 1, 2000, "one steer, one follow-up");
+    assert.deepEqual([c.state.queue.steering, c.state.queue.followUp], [["steer keep"], ["steer move"]]);
+    await c.waitFor(answered(/^ok: steer move/), 15_000, "the follow-up answered");
+    assert.deepEqual(users(c), ["composer:work it", "queued:steer keep", "queued:steer move"]);
+    const last = prompts(h).at(-1);
+    assert.deepEqual([last.message, last.streamingBehavior], ["steer move", undefined], "a new prompt after the run");
+    h.artifact("queue-pi-steer-ops");
+  } finally {
+    await h.stop();
+  }
+});
+
 test("reconnect (pi): a client that connects mid-run sees the held follow-ups in its snapshot", async () => {
   const h = await pi("q-reconnect");
   try {

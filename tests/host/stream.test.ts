@@ -73,6 +73,36 @@ test("multi-tool turn: every tool kind, in order, with the details a user sees",
   }
 });
 
+test("an extension's status and widget change, and go once it clears them", async () => {
+  const ui = (status?: string, lines?: string[]) => [
+    { ui: { method: "setStatus", statusKey: "build", ...(status ? { statusText: status } : {}) } },
+    { ui: { method: "setWidget", widgetKey: "todo", ...(lines ? { widgetLines: lines } : {}) } },
+    { assistant: { text: "ok" } },
+  ];
+  const h = await startHost({ name: "ext-ui", scenario: { prompts: [
+    { match: "start", steps: ui("building", ["1. compile"]) },
+    { match: "next", steps: ui("testing", ["1. compile", "2. test"]) },
+    { match: "end", steps: ui() },
+  ] } });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    const shown = async (text: string) => {
+      const n = c.items.length;
+      await c.req("send", { text });
+      await c.waitFor((x) => idle(x) && x.items.length === n + 2, 5000, `"${text}" answered`);
+      const read = (spans: any[]) => spans.map((s) => s.text).join("");
+      return [c.state.statuses.map((s: any) => [s.key, read(s.spans)]), c.state.widgets.map((w: any) => [w.key, w.lines.map(read)])];
+    };
+    assert.deepEqual(await shown("start"), [[["build", "building"]], [["todo", ["1. compile"]]]]);
+    assert.deepEqual(await shown("next"), [[["build", "testing"]], [["todo", ["1. compile", "2. test"]]]]);
+    assert.deepEqual(await shown("end"), [[], []]);
+    h.artifact("extension-ui");
+  } finally {
+    await h.stop();
+  }
+});
+
 test("coalescing and U+2028: a long streamed answer arrives in ~50 ms batches, separators intact", async () => {
   const h = await startHost({ name: "coalesce", scenario: "long-markdown.json", speed: 1 });
   try {

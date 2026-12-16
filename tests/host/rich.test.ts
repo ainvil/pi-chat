@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, copyFileSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { startHost, idle, Host, ARTIFACTS } from "./harness.ts";
 
 const text = (spans: any[]) => spans.map((s) => s.text).join("");
@@ -73,7 +73,8 @@ test("rich content: blocks mid-stream and done, highlighting, mermaid SVG, ANSI 
 
     // Mermaid: a themed SVG file a native renderer can draw.
     svgPath = mermaid.svg;
-    assert.match(svgPath, new RegExp(`^${h.stateDir}/images/c-test/mermaid-[0-9a-f]{16}\\.svg$`));
+    assert.equal(dirname(svgPath), join(h.stateDir, "images", "c-test"));
+    assert.match(basename(svgPath), /^mermaid-[0-9a-f]{16}\.svg$/);
     const svg = readFileSync(svgPath, "utf8");
     assert.ok(wellFormed(svg), "the SVG is well-formed");
     assert.match(svg, /^<svg [^>]*viewBox="[\d. ]+"/);

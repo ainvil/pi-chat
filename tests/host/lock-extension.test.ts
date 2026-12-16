@@ -1,6 +1,6 @@
-// The herdr-chat-lock extension, as it runs in the person's own Pi: it keeps that Pi from writing a
-// session that a chat has open, and it tells a chat which session its hand-off's TUI ended on. It runs
-// here with a stand-in for Pi's ExtensionAPI.
+// The herdr-chat-lock extension, as it runs in the person's own Pi. It cancels a /resume into a session
+// that a chat has open. When Pi starts on such a session, it asks whether to quit. It also tells a chat
+// which session its hand-off's TUI ended on. It runs here with a stand-in for Pi's ExtensionAPI.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -15,7 +15,7 @@ const EXT = join(ROOT, "extension", "herdr-chat-lock.ts");
 
 type Handler = (event: unknown, ctx: unknown) => unknown;
 
-/** The extension's handlers in a Pi with this environment, which the test keeps until it ends. */
+/** The extension's handlers in a Pi with this environment. The environment stays set until the test ends. */
 async function load(t: TestContext, env: { HERDR_CHAT_HOST?: string; HERDR_CHAT_HANDOFF?: string } = {}): Promise<Record<string, Handler>> {
   for (const k of ["HERDR_CHAT_HOST", "HERDR_CHAT_HANDOFF"] as const) {
     const was = process.env[k];
@@ -48,7 +48,7 @@ test("lock extension: /resume into a session that a chat has open is cancelled a
   assert.equal(await resume(), undefined, "its host is gone");
 });
 
-test("lock extension: a Pi that opens a session that a chat has open asks whether to quit: yes quits it, no warns", async (t) => {
+test("lock extension: when Pi opens a session that a chat has open, it asks whether to quit; yes quits Pi, and no only warns", async (t) => {
   const pi = await load(t);
   const { file, lock } = session();
   const asked: string[] = [], notes: string[] = [];
@@ -70,7 +70,7 @@ test("lock extension: a Pi that opens a session that a chat has open asks whethe
   assert.deepEqual([quits, notes.length], [1, 1]);
 });
 
-test("lock extension: in a hand-off's TUI, each session it opens (at the start, then after a switch) is the one the chat reads", async (t) => {
+test("lock extension: in a hand-off's TUI, it reports each session that the TUI opens (at the start, then after a switch) to the chat", async (t) => {
   const report = join(mkdtempSync(join(tmpdir(), "herdr-chat-ext-")), "handoff", "c-1.json");
   const pi = await load(t, { HERDR_CHAT_HANDOFF: report });
   for (const file of ["/s/first.jsonl", "/s/after-resume.jsonl"]) {
