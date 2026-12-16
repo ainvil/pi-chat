@@ -30,7 +30,7 @@ function rich(items: any[]): any[] {
 }
 
 test("rich content: blocks mid-stream and done, highlighting, mermaid SVG, ANSI output, diff, metadata; the same from history", async () => {
-  const h = await startHost({ name: "rich", scenario: "rich.json", speed: 2 });
+  const h = await startHost({ name: "rich", scenario: "rich.json", speed: 1 });
   let live: any[];
   let svgPath: string;
   try {

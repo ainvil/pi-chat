@@ -64,6 +64,16 @@ async function race(o: { dir: string; chat: string; session: string; name: strin
   return hosts;
 }
 
+/**
+ * Waits until one of `hosts` has the session open, and then a second more: a duplicate that got
+ * through starts its agent too. A host takes the session's lock once its agent has answered.
+ */
+async function agentsStarted(session: string, hosts: Host[]): Promise<void> {
+  const t0 = Date.now();
+  while (!hosts.some((h) => h.proc.pid === readLock(session)?.pid) && Date.now() - t0 < 15_000) await sleep(50);
+  await sleep(1000);
+}
+
 test("one host per chat: N hosts started at once for one chat: one serves, the registry names it, the rest refuse; one agent on the session", async () => {
   const { dir, chat, session } = await chatWithSession("race");
   const piLog = join(dir, "pi-commands.jsonl");
@@ -73,8 +83,7 @@ test("one host per chat: N hosts started at once for one chat: one serves, the r
     const serving = hosts.filter((h) => h.exitCode === null);
     const refused = hosts.filter((h) => h.exitCode !== null);
     const reg = readRegistry(hosts[0]!.stateDir, chat);
-    // Give a duplicate that got through the time to start its agent too.
-    await sleep(1000);
+    await agentsStarted(session, hosts);
     const started = agents(piLog).slice(before);
     const data = {
       test: "one-host-race",
@@ -121,7 +130,7 @@ test("one host per chat: a host killed with SIGKILL leaves a stale claim; the ne
   const hosts = await race({ dir, chat, session, name: "stale-race", n: 4 });
   try {
     const serving = hosts.filter((h) => h.exitCode === null);
-    await sleep(1000);
+    await agentsStarted(session, hosts);
     const started = agents(join(dir, "pi-commands.jsonl")).slice(before);
     const path = artifact("one-host-stale", {
       test: "one-host-stale", killed: first.proc.pid,
