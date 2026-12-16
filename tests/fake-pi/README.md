@@ -136,3 +136,4 @@ sent, `out` is what Pi wrote.
 - Gating commands (`prompt`, `steer`, `follow_up`, `abort`, `extension_ui_response`, `compact`, `new_session`, `switch_session`, `set_model`, `set_thinking_level`, `set_session_name`): playback stops at each recorded one until the client sends a command of the same type. Then the records after it play. The response to it carries the client's `id`.
 - Query commands (`get_state`, `get_messages`, `get_commands`, `get_session_stats`, …) are answered at once from the recording: the latest recorded answer at the current playback position, with the client's `id`. Their recorded responses are skipped during playback.
 - Dialog ids are the recorded ones, so answering the replayed `extension_ui_request` by its id works.
+- The recorded session folder, `/tmp/pi-fixture/sessions`, becomes the `--session-dir` that `fake-pi` got. Two test runs at the same time then don't share a session's lock.

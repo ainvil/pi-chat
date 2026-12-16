@@ -785,7 +785,10 @@ const DEFAULT_COMMANDS = [
 // command of the same type. Query commands are answered from the recording.
 // =====================================================================
 function runReplay(path) {
-  const lines = readFileSync(path, "utf8").split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l));
+  // Every recording names its session under one fixed folder: two test runs at once would share the session's lock.
+  const recorded = "/tmp/pi-fixture/sessions";
+  const text = readFileSync(path, "utf8").replaceAll(recorded, flag("--session-dir") ?? recorded);
+  const lines = text.split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l));
   const SEGMENT = new Set(["prompt", "steer", "follow_up", "abort", "extension_ui_response", "compact", "new_session", "switch_session", "set_model", "set_thinking_level", "set_session_name"]);
   const recorderIds = new Set(lines.filter((l) => l.dir === "in" && l.rec.id !== undefined).map((l) => String(l.rec.id)));
   // Recorded answers to query commands, in order, by command type.
