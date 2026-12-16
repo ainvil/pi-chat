@@ -549,6 +549,17 @@ function runScenario() {
     }
   }
 
+  // Aborts the run, if there is one, and calls `then` once it has settled. Pi also ends the run before it
+  // replaces the session (new_session, switch_session, fork): the run's last messages go to the run's own session.
+  function stopRun(then) {
+    const run = S.run;
+    if (!run) return then();
+    run.aborted = true;
+    run.abortSteps = scenario.abort;
+    (run.onSettled ??= []).push(then);
+    wake(run);
+  }
+
   function enqueue(kind, text, images) {
     (kind === "followUp" ? S.followUp : S.steering).push({ text, images });
     emitQueue();
@@ -635,12 +646,7 @@ function runScenario() {
       respond(rec.id, "follow_up", { disposition: "queued" });
     },
     abort(rec) {
-      const run = S.run;
-      if (!run) { respond(rec.id, "abort"); return; }
-      run.aborted = true;
-      run.abortSteps = scenario.abort;
-      (run.onSettled ??= []).push(() => respond(rec.id, "abort"));
-      wake(run);
+      stopRun(() => respond(rec.id, "abort"));
     },
     clear_queue(rec) {
       const data = { steering: S.steering.map((q) => q.text), followUp: S.followUp.map((q) => q.text) };
@@ -686,17 +692,21 @@ function runScenario() {
     },
     new_session(rec) {
       if (scenario.cancelNewSession) return respond(rec.id, "new_session", { cancelled: true });
-      S.sessionName = null;
-      openSession(undefined);
-      S.lastUsage = null;
-      respond(rec.id, "new_session", { cancelled: false });
+      stopRun(() => {
+        S.sessionName = null;
+        openSession(undefined);
+        S.lastUsage = null;
+        respond(rec.id, "new_session", { cancelled: false });
+      });
     },
     switch_session(rec) {
       const p = rec.sessionPath;
       if (!p || (!existsSync(p) && !scenario.sessions?.[p])) return respond(rec.id, "switch_session", undefined, `Session not found: ${p}`);
-      S.sessionName = scenario.sessions?.[p]?.name ?? null;
-      openSession(p, scenario.sessions?.[p]?.history);
-      respond(rec.id, "switch_session", { cancelled: false });
+      stopRun(() => {
+        S.sessionName = scenario.sessions?.[p]?.name ?? null;
+        openSession(p, scenario.sessions?.[p]?.history);
+        respond(rec.id, "switch_session", { cancelled: false });
+      });
     },
     // Pi's fork: the person's messages (entry ids from the session file), and a
     // new session file holding what came before one of them (Pi switches to it).
@@ -708,17 +718,19 @@ function runScenario() {
       const i = entries.findIndex((e) => e.id === rec.entryId && e.message.role === "user");
       if (i < 0) return respond(rec.id, "fork", undefined, `Entry not found: ${rec.entryId}`);
       if (scenario.cancelFork) return respond(rec.id, "fork", { text: "", cancelled: true });
-      const parent = S.sessionFile;
-      S.sessionName = null;
-      openSessionFile(undefined);
-      if (S.sessionFile) {
-        mkdirSync(dirname(S.sessionFile), { recursive: true });
-        writeFileSync(S.sessionFile, JSON.stringify({ type: "session", version: 3, id: S.sessionId, timestamp: new Date().toISOString(), cwd, parentSession: parent }) + "\n");
-        S.headerWritten = true;
-      }
-      for (const e of entries.slice(0, i)) persist(e.message);
-      S.lastUsage = null;
-      respond(rec.id, "fork", { text: textOfContent(entries[i].message.content), cancelled: false });
+      stopRun(() => {
+        const parent = S.sessionFile;
+        S.sessionName = null;
+        openSessionFile(undefined);
+        if (S.sessionFile) {
+          mkdirSync(dirname(S.sessionFile), { recursive: true });
+          writeFileSync(S.sessionFile, JSON.stringify({ type: "session", version: 3, id: S.sessionId, timestamp: new Date().toISOString(), cwd, parentSession: parent }) + "\n");
+          S.headerWritten = true;
+        }
+        for (const e of entries.slice(0, i)) persist(e.message);
+        S.lastUsage = null;
+        respond(rec.id, "fork", { text: textOfContent(entries[i].message.content), cancelled: false });
+      });
     },
     set_session_name(rec) {
       S.sessionName = rec.name || null;
