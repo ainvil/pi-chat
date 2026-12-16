@@ -7,7 +7,7 @@ A **host** process runs pi.
 ```
 Herdr tab
  ├─ mod pane "pi-chat"   mods/pi-chat   (GPUI, JS: timeline, composer, dialogs, pickers)
- │      │  WebSocket on 127.0.0.1, a token, one JSON record per message (protocol.md "Transport")
+ │      │  WebSocket on 127.0.0.1, a token, JSON records (protocol.md "Transport")
  └─ hidden pane: a herdr-core terminal (outlives the window)
         └─ herdr-chat-host  (TypeScript, Node 24+)
                └─ pi --mode rpc
