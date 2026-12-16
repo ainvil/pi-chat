@@ -1,4 +1,4 @@
-# herdr-chat wire protocol (v1)
+# Wire protocol (v1)
 
 The contract between **herdr-chat-host** (Node, owns `pi --mode rpc`) and its
 clients (the Herdr mod `chat` (folder `herdr-app/mods/chat`), the `herdr-chat-host inspect` CLI, tests).
@@ -6,6 +6,7 @@ Both sides change only together. Bump `v` on breaking changes.
 
 The sections from v3 on keep herdr-chat's version numbers, because the host and the chat view cite them.
 Numbers that are missing here belonged to parts of herdr-chat that we dropped.
+Release numbers such as 0.4 and 0.6 are herdr-chat's too.
 
 ## Transport
 
@@ -280,7 +281,7 @@ type ToolDetail =
   - A message that runs skills carries `skills`, in the order typed, and
     `text` is only what the person wrote after them. The mod draws each skill
     as a pill (a click shows `body`, what the agent got).
-  - `command` is what the person types to run it again, without the slash: `skill:<name>`.
+  - The `command` is what the person types to run it again, without the slash: `skill:<name>`.
   - As sent and as typed again (Edit and resend, `fork_points`, the session
     list, the transcript), a message names its skills first: `/a /b text`.
     The mod's composer puts every skill pill there, wherever it stands; a pill
@@ -449,7 +450,7 @@ conflict: { chat: string | null; terminal: string | null; pid: number } | null;
   // start time the lock records, `stamp`; a lock from before 0.6 has none). chat may be this same chat: a
   // second host of it from before the claim ("One host per chat"; its pid must still run `serve --chat`
   // for the chat), which the mod's sweep ends;
-  // chat: null = the lock names no chat
+  // chat: null = the lock doesn't name a chat
 queue: { steering: string[]; followUp: string[];
          steeringFrom?: (string | null)[]; followUpFrom?: (string | null)[] };
   // aligned with the texts: the `from` of an `hc send` report (e.g. "t7 review"), null = the user. Present only when some entry has a sender.

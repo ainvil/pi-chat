@@ -56,10 +56,10 @@ export type Capabilities = {
 // ---------------------------------------------------------------- asks
 
 /**
- * An extension's dialog. Text may hold ANSI; the core strips it. A select
- * answers `value` (one of `options`), a confirm `confirmed`, input and editor
- * `value`. `timeoutAt`: the agent resolves the ask itself then, and the core
- * drops it.
+ * An extension's dialog. The core strips ANSI from `title`, `message` and
+ * `options`. A select answers `value` (the stripped option), a confirm
+ * `confirmed`, input and editor `value`. `timeoutAt`: the agent resolves the
+ * ask itself then, and the core drops it.
  */
 export type Ask = {
   id: string; kind: "select" | "confirm" | "input" | "editor"; title: string;

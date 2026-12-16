@@ -2,9 +2,7 @@
 
 The chat binds these keys in its own key context only: they work while the
 chat pane has the keyboard, never in a terminal pane, and none of them is one
-of Herdr's keys or a key in the shipped `keys.json`. An action the model can't
-do (effort for a model without levels) says so in the hint line under the
-composer.
+of Herdr's keys or a key in the shipped `keys.json`.
 
 The defaults below are macOS's (`keys.default.json`).
 
@@ -36,7 +34,7 @@ Konsole's Ctrl+Alt+T).
 | `followUp` | ⌥↩ (`alt-enter`) | Sends the message. While the agent works, it **queues a follow-up**: the message waits in the yellow "Follow-up: after this run" lane and is sent when the run ends, one per run. |
 | `model` | ⇧⌘M (`cmd-shift-m`) | Opens the model picker. Press it again to close the picker. |
 | `effort` | ⇧⌘T (`cmd-shift-t`) | Opens the thinking-level (effort) picker. |
-| `cycleEffort` | ⇧⇥ (`shift-tab`) | Switches to the next thinking level the model allows, wrapping around, and says it in the hint line ("Thinking: high"). It works only in the composer, and not while a menu is open. |
+| `cycleEffort` | ⇧⇥ (`shift-tab`) | Switches to the next thinking level, wrapping around, and says it in the hint line ("Thinking: high"). It works only in the composer, and not while a menu is open. |
 | `stop` | ⌃C (`ctrl-c`) | Stops the agent's run. Esc stops it too. |
 | `tui` | ⌥⌘T (`cmd-alt-t`) | Continues the chat in the agent's own terminal UI (`/tui`). |
 | `resume` | ⇧⌘R (`cmd-shift-r`) | Opens the sessions picker (`/resume`). |
@@ -63,8 +61,8 @@ Esc while the agent works stops it, and both lanes come back into the composer.
 You can take a steer back until Pi gives it to the model. You can always take
 a follow-up back, because the chat holds it, not Pi.
 
-The key that opens a chat isn't a chat key: it is one of Herdr's global keys.
-Set it in Herdr's own `keys.json`:
+The action `newChat` works only in a chat.
+To open a chat from anywhere in Herdr, set one of Herdr's global keys in Herdr's own `keys.json`:
 
 ```json
 { "global": { "cmd-i": "mod.open:new-chat" } }
@@ -103,8 +101,10 @@ same shape as `keys.default.json` in this folder, and goes over the defaults
   debug dump lists the error under `keyErrors`, along with a chord you bound
   to two actions.
 
-Pi's TUI opens its model picker with ⌃L. To use that key here too, write
-`{"model": "ctrl-l"}`: nothing in the composer binds it.
+Pi's TUI opens its model picker with ⌃L.
+To use that key here too, write `{"model": "ctrl-l"}`.
+The composer's text field doesn't use ⌃L, so the key reaches the chat.
+On Linux, this takes ⌃L from `focusComposer`.
 
 The chat reads the file when it starts. After you edit it, restart the app.
 A mod reload rebinds your keys too, but a key that you removed can stay bound

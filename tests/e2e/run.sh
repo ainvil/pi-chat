@@ -68,7 +68,7 @@ sleep 1; do_ pane.focus --terminal "$SHELL_T"; sleep 0.3; keys 56:shift
 # locked screen): the frame checks must SKIP and the rest still pass.
 if [ -n "${E2E_NO_FRAMES:-}" ]; then do_ window.minimize; note "E2E_NO_FRAMES: the window is minimized (no frames)"; fi
 
-# Bind the command that opens a chat to a key in the private keys.json.
+# Bind a key in the private keys.json to the command that opens a chat.
 python3 - "$HERDR_APP_HOME/keys.json" <<'EOF'
 import json, os, sys
 p = sys.argv[1]

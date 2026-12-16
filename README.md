@@ -21,9 +21,9 @@ The code is a copy of [herdr-chat](https://github.com/ChmaraX/herdr-chat) at com
 Each chat has a host, a Node process that runs `pi --mode rpc`, keeps the timeline and reports the status to Herdr.
 It runs in a Herdr terminal, so a chat goes on when the app closes.
 The chat view is a mod in the Herdr app.
-It draws the timeline and sends what you type to the host.
-You need version 0.1.19 or later of the Herdr app, pi 1.5 or later, and Node 24 or later.
-For more about both parts, see [docs/dev/architecture.md](docs/dev/architecture.md).
+It draws the timeline and sends the host what you type.
+You need version 0.1.18 or later of the Herdr app, pi 1.5 or later, and Node 24 or later.
+For more about the host and the chat view, see [docs/dev/architecture.md](docs/dev/architecture.md).
 
 ## Configuration
 
@@ -71,7 +71,8 @@ For the tests that need the app, and for the design documents, see [docs/dev/REA
 
 ### Fixes from herdr-chat
 
-We kept the names and places of herdr-chat's files, so that git can match its fixes to our files:
+We kept the names and places of herdr-chat's files, so that git can match its fixes to our files.
+To take over a fix:
 
 ```sh
 git remote add upstream https://github.com/ChmaraX/herdr-chat
@@ -85,7 +86,7 @@ Don't skip the second command.
 Without it, `gh` prefers the remote named `upstream`, so a script or an agent that opens a pull request aims at herdr-chat's public repo.
 
 Some fixes apply as they are.
-A fix that also changes a part that we removed stops with a conflict, which you have to resolve.
+If a fix also changes a part that we removed, the cherry-pick stops with a conflict, which you have to resolve.
 
 ## License
 

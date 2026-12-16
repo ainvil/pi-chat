@@ -106,8 +106,8 @@ bexec() { local item=$1; shift; docker exec -i -w /home/box "$(cname "$item")" b
 # The live app's verbs (image/app.sh owns them and their help).
 appv() { local item=$1; shift; check_item "$item"; need_box "$item"; bexec "$item" /opt/box/app.sh "$@"; }
 
-# The worktree into the box: the file list sync.sh copies from /work: what git tracks
-# or would track (not ignored), and node_modules. The same files `git status` reports, so the
+# Copies the worktree into the box. The box's sync.sh takes these files from /work: what git tracks
+# or would track (not ignored), and node_modules. `git status` reports on the same files, so the
 # run's stamp (.worktree-rev, "(dirty)") says what the box has.
 send_worktree() { # send_worktree <item> <worktree> <rev>; sync.sh under the box's lock
   local item=$1 wt=$2 rev=$3

@@ -2,7 +2,7 @@
 
 A chat has two halves.
 A **host** process runs pi.
-**Mods** in the Herdr app draw the chat and send what you do to the host.
+**Mods** in the Herdr app draw the chat and tell the host what you do in it.
 
 ```
 Herdr tab
@@ -46,7 +46,7 @@ The goal is a host on a server, with the mods in the app on a Mac.
 | `new-chat` | The command `mod.open:new-chat`, which opens a chat in a new tab, in the focused terminal's folder. Herdr's command palette lists it as "New pi chat" |
 
 The chat takes its host's terminal from the registry's `terminal` (`connection.js` `registeredHost`), never from the first terminal that carries the chat's label.
-Hiding the pane, the labels, the seen mark and restarts all act on that terminal.
+The chat acts on that terminal when it hides the pane, sets the labels, marks the chat as seen or restarts the host.
 Every 30 s, each open chat looks for leftover host terminals and ends them (`main.js` `sweepOrphans`): a host whose chat has no pane any more, a second host of a chat, and a shell that herdr-core started in place of a host.
 
 ## The hidden host pane
@@ -70,10 +70,12 @@ There is no install script yet.
 A script has to do this, with the app home in `$HERDR_APP_HOME`, else `~/.config/herdr-app`:
 
 1. Copy the folders in `herdr-app/mods/` to `mods/` in the app home.
-2. Write `mods/chat/config.json` with the absolute paths of `host` (`bin/herdr-chat-host`), `node`, `hc` and `pi`.
+2. Write `mods/chat/config.json` with the absolute paths of `host` (`bin/herdr-chat-host`), `node` and `pi`.
    To let open chats offer a restart after an update, it also needs `version` and `build` (both from `herdr-chat-host build`) and `installedAt` (ms; protocol.md v3.5).
 3. Bind a key to `mod.open:new-chat` in Herdr's `keys.json`.
 4. Copy `extension/herdr-chat-lock.ts` to `~/.pi/agent/extensions/`.
-   With it, Pi's TUI refuses to resume a session that a chat has open, and asks before it starts on one.
+   With it, Pi's TUI refuses to `/resume` a session that a chat has open.
+   If Pi starts on such a session (`pi --session <file>`, `-c`), it asks whether to quit.
 
-The app tests do steps 1 and 2 in a private app home (`install_mods` in [`tests/e2e/lib.sh`](../../tests/e2e/lib.sh)).
+The app tests do steps 1 to 3 in a private app home.
+The function `install_mods` in [`tests/e2e/lib.sh`](../../tests/e2e/lib.sh) does steps 1 and 2, and [`tests/e2e/run.sh`](../../tests/e2e/run.sh) binds the key.

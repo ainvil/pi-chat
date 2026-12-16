@@ -992,8 +992,8 @@ export default class HerdrChat extends View {
       } else this.flash("Nothing to copy yet", cx);
       return;
     }
-    // The rest of the client built-ins come from the host, per provider (protocol
-    // "Built-in commands per provider"): one with `argv` is a terminal utility
+    // The rest of the client built-ins come from the host (protocol.md "What
+    // decides the built-in commands"): one with `argv` is a terminal utility
     // (/login, /settings…) run as it is; any other is a hand-off to the agent's
     // own TUI on this session (/tui, and /tree, /export… where the agent lists them).
     const cmd = this.store.state.commands.find((c) => c.name === name && c.handler === "client");
@@ -1171,8 +1171,7 @@ export default class HerdrChat extends View {
     if (moved) cx.notify();
   }
 
-  // The chat-scoped shortcuts (shortcuts.js, KEYS.md). One the model can't do
-  // (a thinking level) says so.
+  // The chat-scoped shortcuts (shortcuts.js, KEYS.md). One the agent can't do says so.
   shortcut(a, cx) {
     this.lastShortcut = { action: a, at: Date.now() };
     this.log(`shortcut ${a}`);
@@ -1209,7 +1208,7 @@ export default class HerdrChat extends View {
     return this.thinkingLevels().length > 0;
   }
 
-  // Shift+Tab: the next thinking level (effort) the current model allows, wrapping around.
+  // Shift+Tab: the next thinking level (effort) the agent lists, wrapping around.
   cycleEffort(cx) {
     if (!this.hasThinking()) return this.flash(`${this.providerName()} has no thinking levels for this model`, cx);
     const levels = this.thinkingLevels();
@@ -2207,7 +2206,7 @@ export default class HerdrChat extends View {
       // Startup notices (an extension's warning) don't end the empty state: they show under it.
       const notes = rows.filter((r) => r.kind === "item" && r.item.kind === "notice").slice(-3);
       // min_h(0) down to `bottom`, the rest flex_none: a dialog taller than the chat scrolls its list
-      // here too (dialogs.js), and its Submit and the composer stay on screen.
+      // here too (dialogs.js), and the composer stays on screen.
       return this.hud(root.child(v_flex().flex_1().min_h(0).justify_center().pb(40)
         .child(this.column(v_flex().min_h(0).gap(18).child(div().flex_none().child(emptyState(this, t))).child(bottom.min_h(0))
           .when(notes.length > 0, (e) => e.child(v_flex().flex_none().gap(2).children(notes.map((r) => row(r, c)))))).min_h(0))));

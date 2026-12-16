@@ -9,8 +9,9 @@ permissions:
 
 jobs:
   test:
-    # The host runs on Linux servers, so its tests run on Linux. The tests of the chat view
-    # (tests/e2e, tests/box) need the Herdr app and don't run here.
+    # Linux only: the goal is a host on a Linux server. No job runs the host's macOS code, which
+    # reads the clipboard and shrinks images. The tests of the chat view (tests/e2e, tests/box)
+    # need the Herdr app and don't run here.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

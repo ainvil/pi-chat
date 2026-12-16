@@ -1,6 +1,6 @@
 # The update flow, sourced by run.sh.
 
-# config.json as an install writes it, a host's build.
+# What the flow uses: config.json as an install writes it (`setcfg`), and a host's build (`build_of`).
 CFGF="$HERDR_APP_HOME/mods/chat/config.json"
 # setcfg k=v…: set keys in config.json; `installed` also stamps installedAt (an install happened now).
 setcfg() { python3 - "$CFGF" "$@" <<'PY'
@@ -16,7 +16,8 @@ build_of() { "$1" build | python3 -c 'import json,sys; print(json.load(sys.stdin
 
 # --- flow `update`: an install with new host code, under open chats ----------------------------
 # Nothing restarts until the person asks: the Restart in the chat's bar, or /reload. The chat
-# then restarts its host on the same session, a working one once its turn ends.
+# then restarts its host on the same session. If Pi is working, the chat first waits until the
+# turn ends.
 if want update; then
   step "update: chats on older host code restart on the same session when the person says so"
   # What an install does to a running app: new mod files (the app reloads them), config.json naming the new host.
@@ -59,7 +60,7 @@ if want update; then
   expect '[ "$(dbg "$A" "d[\"update\"][\"outdated\"]")" = true ] && [ "$(dbg "$B" "d[\"update\"][\"outdated\"]")" = true ]' "A and B know their host is older" 15
   B_PID=$(reg "$B" pid); sleep 3
   [ "$(reg "$A" pid)" = "$A_PID" ] && [ "$(reg "$B" pid)" = "$B_PID" ] && [ "$(dbg "$A" 'd["update"]["wanted"]')" = false ] &&
-    ok "nothing restarts: the bar in each chat offers it" || fail "a chat restarted before the person asked"
+    ok "nothing restarts: the bar in each chat offers the restart" || fail "a chat restarted before the person asked"
   CHAT=$A; show_tab "$A"; shot update-1-bar 0.3
   # Every debug dump of A from the Restart on, until its new host has the history: what the person
   # saw of the conversation during the restart (the artifact: update-restart-frames.tsv).
@@ -111,7 +112,7 @@ if want update; then
   send_text "/reload"
   expect '[ "$(reg "$B" pid)" != "$B_PID" ] && [ "$(dbg "$B" "d[\"update\"][\"outdated\"]")" = false ]' "B: /reload restarts the outdated host" 30
   [ "$(reg "$B" sessionFile)" = "$B_SESSION" ] && ok "B: still the same session" || fail "B's session changed"
-  # Its chats go (their hosts end with their tabs).
+  # The flow closes its chats (a chat's host ends with its tab).
   for c in "$A" "$B"; do do_ tab.close --id "$(dbg "$c" 'd["place"]["tab"]')"; done
   until_ '[ -z "$(reg "$A" pid)" ] && [ -z "$(reg "$B" pid)" ]' 15 || note "a chat's host outlived its tab"
 fi

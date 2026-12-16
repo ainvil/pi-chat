@@ -1,7 +1,6 @@
 # Developer docs
 
 These documents came with the code from [herdr-chat](https://github.com/ChmaraX/herdr-chat), and we keep them up to date.
-Where they say herdr-chat, they mean the code in this repo.
 
 - [architecture.md](architecture.md): the host, the mods, the hidden host pane, and what an install has to do.
 - [protocol.md](protocol.md): what the host and its clients (the chat view, `herdr-chat-host inspect`, the tests) send each other.
@@ -17,11 +16,12 @@ The command `npm test` runs `tests/host/*.test.ts`: the real host process with a
 With `LIVE=1`, a few more tests run the real pi with your login, on a cheap model.
 
 Write a test as something that a person does, and check what that person would see: the timeline, the state or the transcript.
-For the ways in which the host can fail, and the test that catches each one, see [tests/host/FAILURE-MODES.md](../../tests/host/FAILURE-MODES.md).
+For the ways in which the host can fail, and which of them a test catches, see [tests/host/FAILURE-MODES.md](../../tests/host/FAILURE-MODES.md).
 
 ## Tests in the real app
 
-Both ways run the same flows, with the fake pi.
+There are two ways to run these tests, on a Mac and in Docker.
+Both run the same flows, with the fake pi.
 CI doesn't run them, because they need the Herdr app.
 
 - **On a Mac:** `tests/e2e/run.sh [artifacts dir] [flows…]` starts a private Herdr app with its own app home and its own herdr-core session, and installs the mods there.
@@ -29,7 +29,8 @@ CI doesn't run them, because they need the Herdr app.
   Screenshots, dumps and logs go to `tests/artifacts/`, which git ignores.
 - **In Docker:** `tests/box/box run <item> [flows…]` runs them on Linux, without a network and with the worktree read-only ([tests/box/README.md](../../tests/box/README.md)).
 
-To look at the chat while you change it, `tests/e2e/dev.sh` keeps such a private app running, and `tests/e2e/dev-ctl.sh` drives it.
+To look at the chat while you change it, run `tests/e2e/dev.sh`.
+It keeps such a private app running, and `tests/e2e/dev-ctl.sh` drives it.
 
 ## Research
 

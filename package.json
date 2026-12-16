@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Chats with pi in the Herdr desktop app, with pi running on a remote machine",
+  "description": "Chats with pi in the Herdr desktop app",
   "license": "MIT",
   "engines": {
     "node": ">=24"

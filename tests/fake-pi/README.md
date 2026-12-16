@@ -72,7 +72,7 @@ Behaviour that mirrors Pi 1.5:
   "extensionCommands": {"name": [Step, ...]},  // "/name args" → disposition handled; "{args}" is replaced by args
   "rejectPrompts": "regex",                 // a matching prompt fails (success: false), as Pi's do
   "rejectDelayMs": 0,                       // wait ms (scaled) before replying with the rejection error
-  "startDelayMs": 0,                        // a prompt's reply and run come after ms (scaled), as behind an extension's slow handler
+  "startDelayMs": 0,                        // wait ms (scaled) before a prompt's reply and its run, as when an extension's handler is slow
   "expandPrompts": {"regex": "replacement"}, // the prompt as Pi expands it (a skill, a template): the echo and the turn get this text
   "abort": [Step, ...],                     // extra steps emitted after an aborted run's steps stop
   "compactMs": 150,

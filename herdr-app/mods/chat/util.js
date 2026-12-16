@@ -167,7 +167,6 @@ function under(p, dir) {
   if (a === d) return "";
   return a.startsWith(d + "/") ? a.slice(d.length + 1) : null;
 }
-/** A path's last part. */
 export const baseName = (p) => String(p ?? "").split("/").pop();
 
 // A path under the app home, relative to it (what image() takes), else null.

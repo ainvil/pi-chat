@@ -10,8 +10,8 @@ The [README](README.md) says what the code can do today and what is missing.
   The adapter for pi is in `host/providers/pi/`, behind the interface in `host/providers/types.ts`.
 - `herdr-app/mods/`: the mods for the Herdr app (JavaScript, GPUI).
   The mod `chat` is the chat view, and `new-chat` is the command that opens a chat.
-- `bin/herdr-chat-host` starts the host.
-- `extension/` has the extension that makes pi's own terminal UI respect a chat's lock on a session.
+- `bin/herdr-chat-host`: the script that starts the host.
+- `extension/`: the extension that makes pi's own terminal UI respect a chat's lock on a session.
 - `tests/host/`: `npm test`, the real host with a fake pi (`tests/fake-pi/`) and recorded sessions (`tests/fixtures/`).
 - `tests/e2e/` and `tests/box/`: tests of the chat view in the real Herdr app, on a Mac or in Docker.
 - `docs/dev/`: start with [architecture.md](docs/dev/architecture.md).
@@ -21,9 +21,9 @@ The [README](README.md) says what the code can do today and what is missing.
 - The host runs through Node's type stripping: no enums, no parameter properties, and `.ts` in imports.
 - Pi is the only agent, but code that only pi needs still goes into `host/providers/pi/`.
   For the reason, see [docs/dev/providers.md](docs/dev/providers.md).
-- A change to the wire protocol changes the host, the chat view and [docs/dev/protocol.md](docs/dev/protocol.md) together.
+- When you change the wire protocol, change the host, the chat view and [docs/dev/protocol.md](docs/dev/protocol.md) together.
 - The host supports macOS and Linux.
-  Code that asks which one it runs on asks `host/platform.ts`, so that the tests can run Linux's code on any machine.
+  When the host's code needs to know which one it runs on, it asks `host/platform.ts`, so that the tests can run Linux's code on any machine.
 - Commits and pull request titles follow [Conventional Commits](https://www.conventionalcommits.org/): `feat:`, `fix:`, `docs:`, `test:`, `build:`, `ci:`, `refactor:`, `chore:`.
 
 ## How to verify a change
@@ -37,6 +37,6 @@ for f in herdr-app/mods/*/*.js; do node --check "$f"; done
 - None of these draws anything.
   A change to the chat view also needs the app tests ([docs/dev/README.md](docs/dev/README.md#tests-in-the-real-app)) or a look at the real app.
   If you can't run them, say so.
-- Run code that nobody has reviewed only in the test box ([tests/box/README.md](tests/box/README.md)).
-  It has no network and can't change the worktree.
+- Run unreviewed code only in the test box ([tests/box/README.md](tests/box/README.md)).
+  The box has no network and can't change the worktree.
 - Tests listen on `127.0.0.1` only, and stop only the processes that they started.

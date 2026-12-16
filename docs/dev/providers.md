@@ -17,7 +17,7 @@ So code that only Pi needs belongs in `host/providers/pi/`, and the core and the
 
 The core does the rest: the timeline, code highlighting and diagrams, images on disk, the queue, the registry, the session lock, the status for Herdr (OSC 7501), `hc send` and the built-in slash commands.
 
-The comments in `types.ts` describe each event and each command.
+The comments in `types.ts` describe the events and the commands.
 This is an overview:
 
 | Events (adapter → core) | Names |
@@ -44,7 +44,7 @@ The adapter also maps its tools' names to the kinds of tool cards that the chat 
 
 - **Approvals:** Pi has none. An extension can ask with a dialog, which the chat shows.
 - **Follow-ups:** Pi has its own queue for them, but the host holds them itself and sends one per run (protocol.md v3.2).
-- **Steers:** Pi has no ids for messages. The adapter matches Pi's echoes with what it sent by their order.
+- **Steers:** Pi has no ids for messages. The adapter relies on their order to match Pi's echoes with the messages that it sent.
 - **Sessions:** Pi doesn't lock its session files. The host writes a lock next to the file, and the extension `extension/herdr-chat-lock.ts` makes Pi's TUI respect it.
 - **`/tui`:** the same extension writes down which session the TUI is on, so the chat continues on that one when the TUI ends.
 - **Cost and context:** Pi reports both.

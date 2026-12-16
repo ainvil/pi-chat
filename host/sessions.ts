@@ -10,7 +10,7 @@ import { realDir } from "./jsonl.ts";
 import type { SessionInfo, SessionScope, SessionSource } from "./providers/types.ts";
 
 export type ListedSession = SessionInfo & { here: boolean };
-/** `loading`: still reading. */
+/** `loading`: null once every session has been read. */
 export type SessionList = { sessions: ListedSession[]; loading: { done: number; total: number } | null };
 
 type Pass = { done: number; total: number; found: SessionInfo[]; finished: boolean; error: unknown; ended: Promise<void> };

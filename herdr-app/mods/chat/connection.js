@@ -17,9 +17,9 @@ async function readJson(path) {
 export const settingsPath = () => `${stateDir()}/settings.json`;
 
 /**
- * What install wrote (mods/chat/config.json: the host, node, hc and each agent
- * it found) with the person's settings over it. One agent's:
- * {command, args, env, tui}, `tui` an argv or null.
+ * What install wrote (mods/chat/config.json: the host, node and pi) with the
+ * person's settings over it. The agent's: {command, args, env, tui}, `tui` an
+ * argv or null.
  */
 export async function readConfig() {
   const cfg = await readJson(`${appHome()}/mods/${MOD}/config.json`);

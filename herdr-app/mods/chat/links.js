@@ -14,7 +14,7 @@ export function linkTarget(url) {
   let path = hash < 0 ? raw : raw.slice(0, hash);
   let line = /^L(\d+)(?:-L?\d+)?$/i.test(frag) ? Number(/\d+/.exec(frag)[0]) : null;
   if (/^file:/i.test(path)) {
-    // file:///p and file://localhost/p are local; file://server/p is on another server (refused below).
+    // Local: file:///p and file://localhost/p. On another server (refused below): file://server/p.
     const m = /^file:(?:\/\/(?:localhost)?)?(\/.*)$/i.exec(path);
     if (!m) return refused;
     path = decode(m[1]);
