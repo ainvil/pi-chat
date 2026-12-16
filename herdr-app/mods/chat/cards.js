@@ -41,7 +41,7 @@ function rowBody(r, c) {
 
 // `slot`: an answer that ends its turn keeps its actions and footer in a row
 // under it (inside the turn gap); otherwise they show over its last line on hover.
-export function item(it, c, footer, slot = true) {
+export function item(it, c, footer, slot) {
   switch (it.kind) {
     case "user": return user(it, c);
     case "assistant": return assistant(it, c, footer, slot);

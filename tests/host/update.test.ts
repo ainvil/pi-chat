@@ -1,26 +1,37 @@
-// What an update needs from the host (protocol.md "v3.5: updates"): it says
-// which build it runs (the welcome, the registry, `herdr-chat-host build`, the
-// same three), and a restart's shutdown ends the process even when a client
-// keeps its socket open (the chat then starts the new host).
+// What an update needs from the host (protocol.md "v3.5: updates"): the welcome
+// says which build it runs, the same as `herdr-chat-host build`, also once an
+// install has changed the files; and a restart's shutdown ends the process even
+// when a client keeps its socket open (the chat then starts the new host).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { appendFileSync, cpSync, mkdtempSync, realpathSync, symlinkSync } from "node:fs";
 import net from "node:net";
-import { startHost, idle, sleep, HOST_ENTRY, HOST_NODE } from "./harness.ts";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { startHost, idle, sleep, Host, ROOT } from "./harness.ts";
 
-test("the build: the welcome, the registry and `herdr-chat-host build` agree", async () => {
-  const h = await startHost({ name: "update-build" });
+const buildOf = (entry: string) => JSON.parse(execFileSync(process.execPath, [entry, "build"], { encoding: "utf8" }));
+
+test("the build: the welcome says what `herdr-chat-host build` said when the host started, whatever an install changed since", async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-update-build-")));
+  const install = join(dir, "install");
+  cpSync(join(ROOT, "host"), join(install, "host"), { recursive: true });
+  cpSync(join(ROOT, "package.json"), join(install, "package.json"));
+  symlinkSync(join(ROOT, "node_modules"), join(install, "node_modules"));
+  const entry = join(install, "host", "main.ts");
+  const started = buildOf(entry);
+  assert.match(started.build, /^[0-9a-f]{12}$/);
+  assert.match(started.version, /^\d+\.\d+\.\d+$/);
+  const h = new Host({ name: "update-build", dir, entry }).spawn();
   try {
-    await h.client.waitFor(idle, 10_000);
-    const cli = JSON.parse(execFileSync(HOST_NODE, [HOST_ENTRY, "build"], { encoding: "utf8" }));
-    assert.match(cli.build, /^[0-9a-f]{12}$/);
-    assert.match(cli.version, /^\d+\.\d+\.\d+$/);
-    const welcome = h.client.records.find((r) => r.t === "welcome");
-    assert.equal(welcome.host.build, cli.build);
-    assert.equal(welcome.host.version, cli.version);
-    assert.equal(h.registry?.build, cli.build);
-    assert.equal(h.registry?.version, cli.version);
-    h.artifact("update-build", { cli });
+    await h.registered();
+    appendFileSync(join(install, "host", "build.ts"), "\n// an install with other host code\n");
+    assert.notEqual(buildOf(entry).build, started.build);
+    h.client = await h.connect();
+    const { build, version } = h.client.records.find((r) => r.t === "welcome").host;
+    assert.deepEqual({ build, version }, started);
+    h.artifact("update-build", { started });
   } finally {
     await h.stop();
   }

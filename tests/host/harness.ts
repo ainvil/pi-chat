@@ -14,9 +14,7 @@ export const FAKE_PI = join(ROOT, "tests", "fake-pi", "fake-pi.mjs");
 export const SCENARIOS = join(ROOT, "tests", "fake-pi", "scenarios");
 export const FIXTURES = join(ROOT, "tests", "fixtures");
 export const ARTIFACTS = join(ROOT, "tests", "artifacts", "host");
-/** The host under test: host/main.ts on this Node. */
 export const HOST_ENTRY = join(ROOT, "host", "main.ts");
-export const HOST_NODE = process.execPath;
 
 export type HostOptions = {
   name: string;
@@ -30,6 +28,7 @@ export type HostOptions = {
   dir?: string; // reuse a temp dir (restart on the same state)
   cwd?: string;
   chat?: string;
+  entry?: string; // another copy's host/main.ts
 };
 
 export function sleep(ms: number): Promise<void> {
@@ -91,11 +90,11 @@ export class Host {
     }
     if (this.opts.replay) env.FAKE_PI_REPLAY = join(FIXTURES, this.opts.replay);
     Object.assign(env, this.opts.env ?? {});
-    const args = [HOST_ENTRY, "serve", "--chat", this.chat, "--cwd", this.cwd, "--state-dir", this.stateDir, "--pi", this.opts.pi ?? FAKE_PI];
+    const args = [this.opts.entry ?? HOST_ENTRY, "serve", "--chat", this.chat, "--cwd", this.cwd, "--state-dir", this.stateDir, "--pi", this.opts.pi ?? FAKE_PI];
     if (this.opts.session) args.push("--session", this.opts.session);
     const piArgs = this.opts.piArgs ?? ["--session-dir", join(this.dir, "sessions")];
     if (piArgs.length) args.push("--", ...piArgs);
-    this.proc = spawn(HOST_NODE, args, { cwd: this.cwd, env, stdio: ["pipe", "pipe", "pipe"] });
+    this.proc = spawn(process.execPath, args, { cwd: this.cwd, env, stdio: ["pipe", "pipe", "pipe"] });
     this.proc.stdout!.on("data", (d) => (this.screen += d.toString("utf8")));
     this.proc.stderr!.on("data", (d) => (this.screen += d.toString("utf8")));
     this.proc.on("exit", (code) => {

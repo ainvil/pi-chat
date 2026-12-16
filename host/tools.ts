@@ -75,11 +75,11 @@ export function presentTool(map: ToolMap, name: string, args: unknown, cwd: stri
     }
     return p;
   };
-  const path = str(a.path) ?? str(a.file_path) ?? str(a.filePath) ?? str(a.notebook_path) ?? "";
+  const path = str(a.path) ?? str(a.file_path) ?? "";
   const lower = name.toLowerCase();
   switch (kindOf(map, name)) {
     case "bash": {
-      const command = str(a.command) ?? (Array.isArray(a.command) ? a.command.join(" ") : "");
+      const command = str(a.command) ?? "";
       return { title: `$ ${firstLine(command)}`, detail: { type: "bash", command } };
     }
     case "read": {
@@ -117,8 +117,7 @@ export function presentTool(map: ToolMap, name: string, args: unknown, cwd: stri
   return { title: summary ? `${name} ${firstLine(summary, 80)}` : name, detail: { type: "generic", tool: name } };
 }
 
-function exitCode(map: ToolMap, name: string, result: unknown, isError: boolean, output: string): number | null | undefined {
-  if (kindOf(map, name) !== "bash") return undefined;
+function exitCode(result: unknown, isError: boolean, output: string): number | null {
   const r: Rec = result && typeof result === "object" ? (result as Rec) : {};
   const sc = r.structuredContent;
   if (sc && typeof sc === "object") {
@@ -134,14 +133,11 @@ function exitCode(map: ToolMap, name: string, result: unknown, isError: boolean,
 }
 
 /** Updates a tool card's detail from the tool's native result: the exit code for shells, the real patch for edits. */
-export function applyResult(map: ToolMap, name: string, detail: ToolDetail, result: unknown, isError: boolean, output: string): ToolDetail {
+export function applyResult(detail: ToolDetail, result: unknown, isError: boolean, output: string): ToolDetail {
   if (detail.type === "edit") {
     const patch = str((result as Rec | null | undefined)?.details?.patch);
     if (patch) detail.diff = patch;
   }
-  if (detail.type === "bash") {
-    const code = exitCode(map, name, result, isError, output);
-    if (code !== undefined) detail.exitCode = code;
-  }
+  if (detail.type === "bash") detail.exitCode = exitCode(result, isError, output);
   return detail;
 }

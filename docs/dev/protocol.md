@@ -53,7 +53,7 @@ The host writes `<stateDir>/chats/<chat>.json` with mode 0600:
 ```json
 { "v": 1, "chat": "c-1a2b3c4d", "pid": 4242, "port": 51234, "wsPort": 51235, "token": "<64 hex>",
   "cwd": "/abs/dir", "sessionFile": "/abs/x.jsonl" | null, "terminal": "t7" | null,
-  "startedAt": 1793700000000, "agentVersion": "1.5.0" | null }
+  "agentVersion": "1.5.0" | null }
 ```
 
 - `stateDir` is passed on the host command line (`--state-dir`). The mod uses
@@ -232,7 +232,7 @@ type Item =
                                   //     by the file's extension (same bounds as `output`)
       detail: ToolDetail }
   | { id; kind: "notice"; ts; level: "info" | "warning" | "error";
-      source: "notify" | "retry" | "compaction" | "extension_error" | "host" | "queue";
+      source: "notify" | "retry" | "compaction" | "extension_error" | "host";
       text: string; spans?: Span[] }
   | { id; kind: "custom"; ts; customType: string; text: string };   // display:true custom messages
 
@@ -444,7 +444,7 @@ The slash menu, `state.commands`, holds the host's built-ins, then Pi's own comm
 phase: … | "conflict";               // new value: another live writer has the session; the agent is not started
 handoff: { argv: string[]; terminal: string | null; since: number } | null;
   // set by `handoff` (argv = the TUI command, terminal = null until `handoff_started`), cleared on resume
-conflict: { chat: string | null; terminal: string | null; pid: number | null } | null;
+conflict: { chat: string | null; terminal: string | null; pid: number } | null;
   // chat/terminal/pid of the other chat's host (from its session lock: a live holder is its pid with the
   // start time the lock records, `stamp`; a lock from before 0.6 has none). chat may be this same chat: a
   // second host of it from before the claim ("One host per chat"; its pid must still run `serve --chat`
@@ -562,8 +562,8 @@ under the composer; a click copies it.
 
 ## v3.5: updates (additive)
 
-- **The host's build.** `welcome.host` is `{pid, version, build, startedAt}`: `version` from package.json, `build` a hash of the host's own code (`host/build.ts`), `startedAt` the process start (ms). The registry records `version` and `build` (it has `startedAt`). `herdr-chat-host build` prints `{version, build}`; an install writes them into `mods/chat/config.json` with `installedAt` (ms). We have no install script yet, so until one writes them, no chat counts as outdated.
-- **An outdated chat.** A host that started before `installedAt` and whose `build` differs (or has none: before 0.3) runs older code. A host started after the install never counts, so in a clone, edited code isn't an update until the next install. The chat (`mods/chat/update.js`, one `Updater`) restarts it on the same session (`shutdown`, then a new host, as `healHost` does) once the person asks (Restart in the chat's bar, or `/reload`) and the chat is quiet: idle (or the agent exited), no dialog, nothing queued, no live terminal that this host's agent started with `hc run` (its report goes to the host's terminal). One try per install build.
+- **The host's build.** `welcome.host` is `{pid, version, build, startedAt}`: `version` from package.json, `build` a hash of the host's own code (`host/build.ts`), `startedAt` the process start (ms). The host computes `build` as it starts. So after an install has replaced the files, `build` still names the code that the host runs. The command `herdr-chat-host build` prints `{version, build}`; an install writes them into `mods/chat/config.json` with `installedAt` (ms). We have no install script yet, so until one writes them, no chat counts as outdated.
+- **An outdated chat.** A host that started before `installedAt` and whose `build` differs (or has none: before 0.3) runs older code. A host started after the install never counts, so in a clone, edited code isn't an update until the next install. The chat (`mods/chat/update.js`, one `Updater`) restarts it on the same session (`shutdown`, then a new host, as `healHost` does) once the person asks (Restart in the chat's bar, or `/reload`) and the chat is quiet: idle (or the agent exited), no dialog, nothing queued, no live terminal that this host's agent started with `hc run` (what runs there reports to the host's terminal). One try per install build.
 - **Shutdown** cuts a client that doesn't close its side within 500 ms, so a restart never waits on a client.
 
 ## v3.7: image sizes (additive)

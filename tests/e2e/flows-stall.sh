@@ -12,32 +12,27 @@ if want stall; then
     echo "$1" >"$HERDR_APP_HOME/stall-$STALLS"
     until_ '[ -f "$HERDR_APP_HOME/stalled-$STALLS" ]' 20 || fail "the staller never ran stall $STALLS ($1 ms)"
   }
-  link_of() { [ -n "$(reg "$1" wsPort)" ] && echo websocket || echo tcp; }
   stall_row() {
-    local label=$1 chat=$2 when=$3 ms=$4 c0 c1 s0 s1 ph row
-    c0=$(dbg "$chat" 'd["connection"]["connects"]'); s0=$(dbg "$chat" 'd["snapshots"]')
+    local when=$1 ms=$2 c0 c1 s0 s1 ph row
+    c0=$(d 'd["connection"]["connects"]'); s0=$(d 'd["snapshots"]')
     stall_for "$ms"; sleep 2
-    c1=$(dbg "$chat" 'd["connection"]["connects"]'); s1=$(dbg "$chat" 'd["snapshots"]'); ph=$(dbg "$chat" 'd["phase"]')
-    row="$label ($(link_of "$chat")): $when stall ${ms}ms: connects $c0->$c1 snapshots $s0->$s1 phase $ph"
+    c1=$(d 'd["connection"]["connects"]'); s1=$(d 'd["snapshots"]'); ph=$(phase)
+    row="$when stall ${ms}ms: connects $c0->$c1 snapshots $s0->$s1 phase $ph"
     printf '%s\n' "$row" >>"$STALL_LOG"
     [ "$c0" = "$c1" ] && [ "$s0" = "$s1" ] || fail "$row: the link dropped"
     [ "$when" = idle ] || [ "$ph" = working ] || fail "$row: the turn ended before the stall did"
     ok "$row"
   }
-  stall_case() {
-    local label=$1 ms
-    CHAT=$2; ready
-    stall_row "$label" "$CHAT" idle 3200
-    send_text "stream please"
-    expect '[ "$(phase)" = working ]' "$label: the answer streams" 10
-    sleep 2
-    for ms in 400 800 1600 3200; do stall_row "$label" "$CHAT" streaming "$ms"; done
-    cmd click:stop
-    expect '[ "$(phase)" = idle ]' "$label: stopped" 10
-    do_ tab.close --id "$(d 'd["place"]["tab"]')"
-  }
 
-  stall_case "this host" "$(open_chat stall-new "$SCEN/long-stream.json")"
+  CHAT=$(open_chat stall long-stream); ready
+  stall_row idle 3200
+  send_text "stream please"
+  expect '[ "$(phase)" = working ]' "the answer streams" 10
+  sleep 2
+  for ms in 400 800 1600 3200; do stall_row streaming "$ms"; done
+  cmd click:stop
+  expect '[ "$(phase)" = idle ]' "stopped" 10
+  do_ tab.close --id "$(d 'd["place"]["tab"]')"
   do_ tab.close --id "$STALLER"
   rm -rf "$HERDR_APP_HOME/mods/staller"
   cat "$STALL_LOG"

@@ -150,6 +150,8 @@ export class ChatServer implements Sink {
   port = 0;
   wsPort = 0;
   private pinger: NodeJS.Timeout;
+  /** Who this host is, for the welcome. Read as the host starts: an install may change the files under it later. */
+  private host = { pid: process.pid, ...hostBuild(), startedAt: Math.round(performance.timeOrigin) };
 
   constructor(chat: Chat, token: string, log: (msg: string) => void) {
     this.chat = chat;
@@ -248,7 +250,7 @@ export class ChatServer implements Sink {
         // Flush pending changes to the others first: this client starts from the snapshot.
         this.chat.flush();
         this.clients.add(client);
-        client.send({ t: "welcome", v: PROTOCOL_VERSION, chat: this.chat.opts.chat, host: { pid: process.pid, ...hostBuild(), startedAt: Math.round(performance.timeOrigin) } });
+        client.send({ t: "welcome", v: PROTOCOL_VERSION, chat: this.chat.opts.chat, host: this.host });
         this.sendSnapshot(client);
         return;
       }

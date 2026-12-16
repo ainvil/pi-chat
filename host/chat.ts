@@ -45,8 +45,8 @@ const CHAT_HOST = /herdr-chat-host$|host\/main\.ts$/;
 export type Phase = "starting" | "idle" | "working" | "compacting" | "handoff" | "conflict" | "exited" | "error";
 /** The session is in the agent's TUI: `argv` runs it, `terminal` is the TUI's terminal once the client reports it. */
 export type Handoff = { argv: string[]; terminal: string | null; since: number };
-/** Another live writer has the session, by its lock: a chat's host (`chat`, `terminal`), or an agent process outside any chat (`chat: null`). */
-export type Conflict = { chat: string | null; terminal: string | null; pid: number | null };
+/** Another live process holds the session's lock. Its `chat` and `terminal` come from the lock: a process outside any chat has no `chat`. */
+export type Conflict = { chat: string | null; terminal: string | null; pid: number };
 export type Dialog = {
   id: string; method: "select" | "confirm" | "input" | "editor"; title: string;
   message?: string; options?: string[]; placeholder?: string; prefill?: string; timeoutAt?: number;
@@ -195,7 +195,6 @@ export class Chat {
   private statsBusy = false;
   private statsAgain = false;
   private lockedFile: string | null = null;
-  private sessionId: string | null = null;
   private files: FileIndex;
   private git: GitWatch;
   private catalog: SessionCatalog;
@@ -365,10 +364,7 @@ export class Chat {
     };
   }
 
-  /**
-   * Starts the agent on `sessionFile`, unless another live writer has it
-   * (phase "conflict").
-   */
+  /** Starts the agent on `sessionFile`, unless another live process holds its lock (phase "conflict"). */
   start(sessionFile: string | null = this.state.sessionFile): void {
     const gen = ++this.generation;
     this.git.refresh();
@@ -418,7 +414,7 @@ export class Chat {
   private conflictText(c: Conflict): string {
     if (c.chat === this.opts.chat) return `This session is open in a second host of this chat (pid ${c.pid}), one started before herdr-chat kept one host per chat.`;
     if (c.chat) return `This session is open in another chat${c.terminal ? ` (terminal ${c.terminal})` : ""}.`;
-    return `This session is open in ${this.agent} outside a chat${c.pid ? ` (pid ${c.pid})` : ""}.`;
+    return `This session is open in ${this.agent} outside a chat (pid ${c.pid}).`;
   }
 
   private conflictWayOut(c: Conflict): string {
@@ -431,7 +427,7 @@ export class Chat {
     const file = this.state.sessionFile;
     if (this.state.phase !== "conflict" || !file) throw new Error("Nothing to take over: no other chat has this session.");
     const c = this.lockHolder(file) ?? this.state.conflict;
-    if (c?.pid && pidAlive(c.pid)) {
+    if (c && pidAlive(c.pid)) {
       if (!c.chat) throw new Error(`${this.conflictText(c)} Quit it there, then use resume.`);
       await this.closeOtherChat(c);
     }
@@ -454,7 +450,7 @@ export class Chat {
       client.close();
     }
     const t0 = Date.now();
-    while (pidAlive(c.pid!)) {
+    while (pidAlive(c.pid)) {
       if (Date.now() - t0 > 15_000) throw new Error(`The other chat (${where}) did not close. Close it there, then use resume.`);
       await new Promise((r) => setTimeout(r, 100));
     }
@@ -679,7 +675,6 @@ export class Chat {
         return;
       case "session": {
         const patch: Partial<ChatState> = {};
-        if (ev.id !== undefined) this.sessionId = ev.id;
         if (ev.name !== undefined) patch.sessionName = ev.name;
         if (ev.file !== undefined) patch.sessionFile = ev.file;
         this.set(patch);
@@ -1519,7 +1514,7 @@ export class Chat {
     const token = argv.at(-1);
     const program = unwrapEnv(argv).argv[0]; // the TUI's own program, past its env (process.ts withEnv)
     if (!token || !program) return Promise.resolve(null);
-    const names = new Set(["pi", programName(program)]);
+    const names = new Set([this.adapter.id, programName(program)]);
     return commandLines().then((procs) => {
       for (const { pid, args } of procs) {
         if (pid === process.pid || !args.includes(token)) continue;
@@ -1548,7 +1543,7 @@ export class Chat {
     if (this.state.phase === "conflict" && this.state.conflict) throw new Error(`${this.conflictText(this.state.conflict)} ${this.conflictWayOut(this.state.conflict)}`);
     const hf = this.handoffPath();
     if (hf) rmSync(hf, { force: true });
-    const argv = this.adapter.tuiCommand(this.sessionId ?? file, { handoffFile: hf });
+    const argv = this.adapter.tuiCommand(file, { handoffFile: hf });
     if (this.adapter.alive && this.busy) {
       const { restored } = await this.abort();
       if (restored.length) this.set({ editorText: restored.join("\n\n") });

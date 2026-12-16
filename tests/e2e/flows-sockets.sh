@@ -1,7 +1,7 @@
 if want sockets; then
   step "sockets: two chats on the host's WebSocket"
   SOCK_LOG="$ART/sockets.txt"; : >"$SOCK_LOG"
-  port_pattern() { echo "$(reg "$1" port)|$(reg "$1" wsPort)" | sed 's/|$//'; }
+  port_pattern() { echo "$(reg "$1" port)|$(reg "$1" wsPort)"; }
   held() { lsof -nP -a -p "$APP_PID" -iTCP -F n 2>/dev/null | grep -E -- "->127\.0\.0\.1:($1)\$" | sort -u | wc -l | tr -d ' '; }
   sock_note() { printf '%s\t%s\n' "$1" "$2" >>"$SOCK_LOG"; note "$1: $2"; }
   reconnected() { [ "$(dbg "$1" "d['at'] > $2 and d['connection']['status'] == 'connected'")" = true ]; }

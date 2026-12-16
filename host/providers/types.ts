@@ -159,7 +159,7 @@ export type NormalizedEvent = Common &
 
     // ---- session
     /** Omitted fields are unchanged. `file` is what the session lock and hand-off use. */
-    | { type: "session"; id?: string | null; file?: string | null; name?: string | null }
+    | { type: "session"; file?: string | null; name?: string | null }
     | { type: "model"; model: ModelInfo }
     | { type: "thinking"; level: string }
     | { type: "capabilities"; capabilities: Partial<Capabilities> }

@@ -10,8 +10,6 @@ import { MOD, alpha, count, icon, money, providerIcon, spans, spansText } from "
 import { withKey } from "./shortcuts.js";
 
 const STATUS_MAX = 28;
-// A text chip's width estimate (px), its text cut at `max` characters.
-const chipW = (text, max = Infinity) => Math.min(max, [...text].length) * 6.3 + 18;
 // How used the context window is: red past 90 %, amber past 75 %.
 const usageColor = (pct, t) => (pct > 90 ? t.ansi1 : pct > 75 ? t.blocked : t.muted);
 
@@ -97,7 +95,7 @@ export function footerControls(v, t, { width }) {
   const list = caps?.extensionUi === false ? [] : v.visibleStatuses();
   const shown = [];
   for (const x of list) {
-    const w = chipW(x.text, STATUS_MAX);
+    const w = Math.min(STATUS_MAX, [...x.text].length) * 6.3 + 18; // estimated, as leftW
     if (w > room && shown.length < list.length) break;
     room -= w + 4;
     shown.push(x);

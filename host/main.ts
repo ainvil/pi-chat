@@ -19,7 +19,7 @@ import { PaneWatch } from "./panewatch.ts";
 import { hostBuild } from "./build.ts";
 
 const USAGE = `herdr-chat-host serve   --chat <id> --cwd <dir> --state-dir <dir> [--provider pi] [--session <file>] [--app-home <dir>] [--<provider> <cmd>] [-- <agent args>]
-  (--app-home: the Herdr app's home, whose app it asks to close its hidden pane once its chat's pane is gone; default $HERDR_APP_HOME, else ~/.config/herdr-app)
+  (--app-home: the Herdr app's home; once its chat's pane is gone, the host asks that app to close its hidden pane and exits. Without it, the host runs on)
   (--provider defaults to the chat's registered provider, else pi; --pi <cmd> or HERDR_CHAT_PI picks the pi binary)
 herdr-chat-host inspect --chat <id> --state-dir <dir> [--wait 'phase=idle,items>=3'] [--timeout <s>]
   (inspect/send/op wait up to --timeout seconds, default 10 s for connecting and 30 s for --wait, for a starting host)
@@ -38,10 +38,6 @@ function die(msg: string): never {
 
 function defaultStateDir(): string {
   return join(homedir(), ".local", "state", "herdr-chat");
-}
-
-function defaultAppHome(): string {
-  return process.env.HERDR_APP_HOME || join(homedir(), ".config", "herdr-app");
 }
 
 async function serve(a: Args): Promise<void> {
@@ -80,13 +76,12 @@ async function serve(a: Args): Promise<void> {
 
   // Images saved by an earlier run of this chat belong to items that no longer exist.
   rmSync(join(stateDir, "images", chatId), { recursive: true, force: true });
-  const startedAt = Date.now();
   let entry: RegistryEntry = {
     v: 1, chat: chatId, pid: process.pid, port: null, wsPort: null, token, cwd,
     provider,
     // A session of another provider can't be resumed by this one.
     sessionFile: session ?? (previous?.provider === provider ? previous?.sessionFile ?? null : null),
-    terminal: terminalId, startedAt, agentVersion: null, ...hostBuild(),
+    terminal: terminalId, agentVersion: null,
   };
   // Only the chat's claim holder writes the registry: none after the claim is released.
   let holding = true;
@@ -146,8 +141,9 @@ async function serve(a: Args): Promise<void> {
   // Its chat's pane closed: its own hidden pane (and the tab) closes, then it exits (panewatch.ts).
   // Only then is the chat closed: any other end (a restart, its kill, a take-over) leaves a composer
   // that still holds the attachments.
-  const watch = terminalId
-    ? new PaneWatch({ chat: chatId, terminal: terminalId, appHome: resolve(a.flags.get("app-home")?.[0] ?? defaultAppHome()),
+  const appHome = a.flags.get("app-home")?.[0];
+  const watch = terminalId && appHome
+    ? new PaneWatch({ chat: chatId, terminal: terminalId, appHome: resolve(appHome),
         hc: process.env.HERDR_CHAT_HC || "hc", log, onGone: () => {
           attachments.clear();
           void exit(0);

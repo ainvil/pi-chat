@@ -46,7 +46,6 @@ if want update; then
   expect '[ "$(d "d[\"hostAgent\"][\"pinned\"]")" = true ]' "A: pinned in the agents list" 10
   B=$(open_chat upd-busy abort); CHAT=$B; ready
   B_SESSION=$(reg "$B" sessionFile)
-  [ "$(reg "$A" build)" = "$V1_BUILD" ] && ok "the registry records the host's build" || fail "registry build $(reg "$A" build), want $V1_BUILD"
   CHAT=$B; show_tab "$B"
   send_text "build it"
   expect '[ "$(phase)" = working ]' "B: working (a long bash)" 15

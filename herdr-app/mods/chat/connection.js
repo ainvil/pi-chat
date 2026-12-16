@@ -35,7 +35,7 @@ export async function readConfig() {
     };
   };
   // With `"cost": false` the chat hides the cost, in the footer and for each run (README "Configuration").
-  return { host: cfg.host ?? null, node: cfg.node ?? null, hc: cfg.hc ?? null, version: cfg.version ?? null, build: cfg.build ?? null, installedAt: cfg.installedAt ?? null, showCost: mine.cost !== false, agent };
+  return { host: cfg.host ?? null, node: cfg.node ?? null, version: cfg.version ?? null, build: cfg.build ?? null, installedAt: cfg.installedAt ?? null, showCost: mine.cost !== false, agent };
 }
 
 export async function readRegistry(chat) {

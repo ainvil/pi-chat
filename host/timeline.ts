@@ -53,7 +53,7 @@ export type ToolItem = {
   status: "pending" | "running" | "done" | "error"; args: string; output: string; outputTruncated: boolean;
   durationMs?: number; imageFiles?: ImageFile[]; outputLines?: Span[][]; detail: ToolDetail;
 };
-export type NoticeItem = { id: string; kind: "notice"; ts: number; level: "info" | "warning" | "error"; source: "notify" | "retry" | "compaction" | "extension_error" | "host" | "queue"; text: string; spans?: Span[] };
+export type NoticeItem = { id: string; kind: "notice"; ts: number; level: "info" | "warning" | "error"; source: "notify" | "retry" | "compaction" | "extension_error" | "host"; text: string; spans?: Span[] };
 export type CustomItem = { id: string; kind: "custom"; ts: number; customType: string; text: string };
 export type Item = UserItem | AssistantItem | ThinkingItem | ToolItem | NoticeItem | CustomItem;
 
@@ -89,9 +89,9 @@ export function newId(prefix = "i"): string {
   return `${prefix}${(++idCounter).toString(36)}`;
 }
 
-function bounded(text: string, max = LIMITS.text): string {
-  if (text.length <= max) return text;
-  return text.slice(0, max) + "\n\n… [truncated]";
+function bounded(text: string): string {
+  if (text.length <= LIMITS.text) return text;
+  return text.slice(0, LIMITS.text) + "\n\n… [truncated]";
 }
 
 /** Writes an item's `n`th image; returns its absolute path, or null. Injected so the timeline stays pure. */
@@ -392,7 +392,7 @@ export class Timeline {
     t.status = ev.isError ? "error" : "done";
     if (ev.durationMs !== undefined) t.durationMs = ev.durationMs;
     else if (ran) t.durationMs ??= Math.max(0, Date.now() - t.ts);
-    t.detail = applyResult(this.tools, t.name, t.detail, ev.result, ev.isError, text);
+    t.detail = applyResult(t.detail, ev.result, ev.isError, text);
     this.dirty.add(t.id);
   }
 
