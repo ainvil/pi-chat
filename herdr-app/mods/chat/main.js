@@ -2134,8 +2134,6 @@ export default class HerdrChat extends View {
   modelName(m) {
     const s = this.store.state.model;
     if (s && (`${s.provider}/${s.id}` === m || s.id === m)) return s.name || s.id;
-    // An alias resolved by the agent ("haiku" → "claude-haiku-5-5"): the current model's name.
-    if (s?.id && s.name && String(m).toLowerCase().includes(String(s.id).toLowerCase())) return s.name;
     const known = this.modelNames?.get(m);
     return known ?? String(m).split("/").pop();
   }
