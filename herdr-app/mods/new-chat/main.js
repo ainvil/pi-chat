@@ -19,17 +19,18 @@ function machineOf(address) {
   return at > 0 ? s.slice(0, at) : null;
 }
 
-/** A chat in a new tab, in the focused terminal's folder (else the space's). */
+/** Opens a chat in a new tab, in the focused terminal's folder (else the space's). Returns why it can't, or null. */
 function openChat() {
   const f = focused();
   const space = spaces().find((s) => s.id === f?.space);
   // Another machine's (`hc machine`) focused terminal or space: its folder is there, a chat's host would run here.
   // A focused layout block or window terminal (pane null) isn't the space's; Herdr's own mods tell it the same way.
   const [what, machine] = f?.pane === null ? ["This terminal", machineOf(f.terminal)] : ["This space", space?.machine ?? null];
-  if (machine) throw new Error(`${what} is on ${machine}: chats run on this computer only.`);
+  if (machine) return `${what} is on ${machine}: chats run on this computer only.`;
   const cwd = f?.cwd || space?.folder || null;
   const chat = `c-${randomBytes(4).toString("hex")}`;
   run("tab.new", { name: PROVIDER, mod: "chat", props: { chat, provider: PROVIDER, ...(cwd ? { cwd } : {}) } });
+  return null;
 }
 
 export default class NewChat extends View {
@@ -37,10 +38,13 @@ export default class NewChat extends View {
     const window = props()?.overlay;
     if (checking() || !window) return; // `herdr-app check` runs init() for real; a layout may hold this mod
     closeOverlay(window);
+    const tell = (body) => notify({ title: "New chat", body, level: "error" });
     try {
-      openChat();
+      const refusal = openChat();
+      if (refusal) tell(refusal);
     } catch (e) {
-      notify({ title: "New chat", body: String(e?.message ?? e), level: "error" });
+      tell(`The chat couldn't be opened: ${e?.message ?? e}`);
+      throw e; // for Herdr's log
     }
   }
 
