@@ -7,13 +7,13 @@ import { commandLine, startStamp } from "./process.ts";
 export type RegistryEntry = {
   v: 1;
   chat: string;
-  /** The provider (pi); reopening the chat uses the same one. Absent in entries written before v3 (= pi). */
-  provider?: string;
+  /** The provider (pi); reopening the chat uses the same one. */
+  provider: string;
   pid: number | null;
   /** JSONL over TCP (the CLI, tests, other hosts). */
   port: number | null;
-  /** WebSocket, for the Herdr mod (protocol.md "Transport"). Absent before 0.4: such a host speaks only JSONL. */
-  wsPort?: number | null;
+  /** WebSocket, for the Herdr mod (protocol.md "Transport"). */
+  wsPort: number | null;
   token: string;
   cwd: string;
   sessionFile: string | null;
@@ -45,7 +45,7 @@ export function readRegistry(stateDir: string, chat: string): RegistryEntry | nu
   }
 }
 
-/** `stamp`: the holder's processStamp (absent in locks written before 0.6). */
+/** `stamp`: the holder's processStamp. Null when `ps` couldn't say, and absent in a lock that herdr-chat wrote before its 0.6. */
 export type LockInfo = { pid: number; chat: string; terminal: string | null; startedAt: number; stamp?: string | null };
 
 /**

@@ -6,7 +6,6 @@
 // ends at once, whatever becomes of its object. So a new build closes the links
 // the builds before it left open (`retireOlderBuilds`), and a closed chat its own.
 
-import net from "net";
 import { WebSocket } from "websocket";
 import { Buffer } from "buffer";
 import { message } from "./util.js";
@@ -25,14 +24,11 @@ const closedByEitherSide = (e) => /closed/i.test(message(e));
 // read, before the records are applied, so the next ones are already on their way.
 const ACK = JSON.stringify({ t: "ack" });
 
-export async function openLink(entry) {
-  return entry.wsPort ? wsLink(entry.wsPort) : legacyTcpLink(entry.port);
-}
-
-async function wsLink(port) {
+/** A link to the host that the registry entry names. */
+export async function openLink({ wsPort }) {
   const links = (globalThis[LINKS] ??= new Set());
   retireOlderBuilds(links);
-  const ws = await WebSocket.connect(`ws://127.0.0.1:${port}/`);
+  const ws = await WebSocket.connect(`ws://127.0.0.1:${wsPort}/`);
   let closed = false;
   const link = {
     kind: "websocket",
@@ -59,47 +55,4 @@ async function wsLink(port) {
   };
   links.add(link);
   return link;
-}
-
-async function legacyTcpLink(port) {
-  const sock = await net.connect("127.0.0.1", port);
-  let closed = false;
-  let buf = new Uint8Array(0);
-  return {
-    kind: "tcp",
-    send: (rec) => sock.write(JSON.stringify(rec) + "\n"),
-    async next() {
-      for (;;) {
-        let chunk;
-        try {
-          chunk = await sock.read(1 << 20);
-        } catch (e) {
-          // The runtime's read gives up after ~30 s without data (EAGAIN,
-          // os error 35) though the socket is fine: keep reading.
-          if (!closed && /temporarily unavailable|os error 35|WouldBlock|timed out/i.test(message(e))) continue;
-          throw e;
-        }
-        if (chunk === null) return null;
-        const merged = new Uint8Array(buf.length + chunk.length);
-        merged.set(buf);
-        merged.set(chunk, buf.length);
-        let start = 0;
-        const lines = [];
-        for (let i = 0; i < merged.length; i++) {
-          if (merged[i] !== 10) continue;
-          const line = Buffer.from(merged.subarray(start, i)).toString("utf8");
-          start = i + 1;
-          if (line.trim()) lines.push(line);
-        }
-        buf = merged.slice(start);
-        if (lines.length) return lines;
-      }
-    },
-    close() {
-      closed = true;
-      try {
-        sock.close();
-      } catch {}
-    },
-  };
 }

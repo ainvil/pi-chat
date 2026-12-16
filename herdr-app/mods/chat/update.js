@@ -15,7 +15,7 @@ import { readConfig } from "./connection.js";
 /**
  * Older than the install: other code, and started before the install (a host
  * started after it runs what is there; in a clone, edited code isn't an update
- * until it is installed). A host before 0.3 sends no build.
+ * until it is installed).
  */
 export function older(host, cfg) {
   return Boolean(cfg?.build && host) && host.build !== cfg.build && !(host.startedAt > Number(cfg.installedAt ?? 0));
@@ -69,7 +69,7 @@ export class Updater {
   due({ welcome, state, host, replacing }) {
     if (!this.canRestart(welcome) || replacing || !host) return false;
     if (!this.wanted || !quiet(state, host.address)) return false;
-    this.log(`host ${host.address} runs ${welcome.host?.build ?? "an older build"}, the install ${this.cfg.build}: restarting it`);
+    this.log(`host ${host.address} runs ${welcome.host.build}, the install ${this.cfg.build}: restarting it`);
     this.triedFor = this.cfg.build;
     this.updatingTo = this.label();
     return true;
@@ -83,7 +83,7 @@ export class Updater {
     this.updatingTo = null;
     this.wanted = false;
     if (older(rec.host, this.cfg)) {
-      this.log(`restarted, but the host says ${rec.host?.build ?? "no build"}, the install ${this.cfg?.build}`);
+      this.log(`restarted, but the host says ${rec.host.build}, the install ${this.cfg?.build}`);
       return null;
     }
     return `Restarted on ${to}`;

@@ -6,7 +6,6 @@ Both sides change only together. Bump `v` on breaking changes.
 
 The sections from v3 on keep herdr-chat's version numbers, because the host and the chat view cite them.
 Numbers that are missing here belonged to parts of herdr-chat that we dropped.
-Release numbers such as 0.4 and 0.6 are herdr-chat's too.
 
 ## Transport
 
@@ -36,7 +35,7 @@ which can take hours. A socket of Herdr's `net` module (3 descriptors) is freed
 only with its object; after about 80 the app can't open a file or connect.
 A WebSocket is freed as soon as it's closed, so each new build of the mod closes
 the links older builds left open (`transport.js`), and a closed chat closes its
-own. A host from before 0.4 has no `wsPort`, and the mod reaches it over TCP.
+own.
 
 On either transport:
 
@@ -63,16 +62,16 @@ The host writes `<stateDir>/chats/<chat>.json` with mode 0600:
 - `terminal` is `$HC_TERMINAL_ID` of the host's terminal. It is how the mod
   knows which terminal is the chat's host (connection.js `registeredHost`,
   that terminal while it is live and labelled with the chat): the
-  pi-chat.chat label alone doesn't say, since a starting, refusing or
-  older second host carries it too.
+  pi-chat.chat label alone doesn't say, since a starting, refusing or second
+  host carries it too.
 - Only the chat's host writes it: the one holding the chat's claim (below).
   The host checks every 2 s that the file still names it (its `token`) and
-  writes its entry back when it doesn't (a host from before the claim wrote
-  it, or it was removed), so the chat's live host can always be reached.
+  writes its entry back when it doesn't (a second host of the chat wrote it,
+  or it was removed), so the chat's live host can always be reached.
 - On clean exit the host rewrites the file with `pid: null, port: null, wsPort: null` and
   keeps `sessionFile`, so a client can restart the chat on the same session.
-  It does so only while the file still names it (a second host from before
-  the claim may have written it since).
+  It does so only while the file still names it (a second host of the chat may
+  have written it since).
 - A client treats the host as alive only after a successful `hello`/`welcome`.
   A `pid` alone doesn't prove it.
 
@@ -117,7 +116,6 @@ images, the agent), `serve` claims the chat (`host/claim.ts`):
 {"t":"res","id":"r1","ok":true,"data":…}            // or {"ok":false,"error":"text"}
 {"t":"toast","level":"info"|"warning"|"error","text":"…"}
 {"t":"bye","reason":"…"}
-{"t":"ping"}                                      // TCP only, every 15 s; clients ignore it (keeps a mod's idle TCP socket readable)
 ```
 
 - `snapshot` is sent right after `welcome`, and again whenever the host
@@ -211,8 +209,7 @@ type Item =
       imageSizes?: ({ w: number; h: number } | null)[];   // v3.7: pixel size of each of imagePaths
       source: "composer" | "external" | "queued" | "extension";
       from?: string;             // v3.12: who sent it when not the person: an `hc send` sender ("t7 review"), "an extension"
-      skills?: { name: string; command: string; path?: string; body?: string }[];   // v3.8
-      skill?: { name: string; command: string; path?: string; body?: string } }     // the first of skills, for mods before v3.8
+      skills?: { name: string; command: string; path?: string; body?: string }[] }  // v3.8
   | { id; kind: "assistant"; ts; text: string; streaming: boolean;
       stopReason?: "stop" | "length" | "toolUse" | "error" | "aborted"; error?: string; autonomous?: true;
       blocks?: Block[];           // v2: `text` split for rendering; absent = one markdown block
@@ -447,9 +444,9 @@ handoff: { argv: string[]; terminal: string | null; since: number } | null;
   // set by `handoff` (argv = the TUI command, terminal = null until `handoff_started`), cleared on resume
 conflict: { chat: string | null; terminal: string | null; pid: number } | null;
   // chat/terminal/pid of the other chat's host (from its session lock: a live holder is its pid with the
-  // start time the lock records, `stamp`; a lock from before 0.6 has none). chat may be this same chat: a
-  // second host of it from before the claim ("One host per chat"; its pid must still run `serve --chat`
-  // for the chat), which the mod's sweep ends;
+  // start time the lock records, `stamp`). chat may be this same chat: a second host of it, whose claim
+  // this one didn't see ("One host per chat": it's in another state dir, or was deleted), which the mod's
+  // sweep ends. If that lock has no `stamp`, its pid must still run `serve --chat` for the chat;
   // chat: null = the lock doesn't name a chat
 queue: { steering: string[]; followUp: string[];
          steeringFrom?: (string | null)[]; followUpFrom?: (string | null)[] };
@@ -564,7 +561,7 @@ under the composer; a click copies it.
 ## v3.5: updates (additive)
 
 - **The host's build.** `welcome.host` is `{pid, version, build, startedAt}`: `version` from package.json, `build` a hash of the host's own code (`host/build.ts`), `startedAt` the process start (ms). The host computes `build` as it starts. So after an install has replaced the files, `build` still names the code that the host runs. The command `herdr-chat-host build` prints `{version, build}`; an install writes them into `mods/pi-chat/config.json` with `installedAt` (ms). We have no install script yet, so until one writes them, no chat counts as outdated.
-- **An outdated chat.** A host that started before `installedAt` and whose `build` differs (or has none: before 0.3) runs older code. A host started after the install never counts, so in a clone, edited code isn't an update until the next install. The chat (`mods/chat/update.js`, one `Updater`) restarts it on the same session (`shutdown`, then a new host, as `healHost` does) once the person asks (Restart in the chat's bar, or `/reload`) and the chat is quiet: idle (or the agent exited), no dialog, nothing queued, no live terminal that this host's agent started with `hc run` (what runs there reports to the host's terminal). One try per install build.
+- **An outdated chat.** A host that started before `installedAt` and whose `build` differs runs older code. A host started after the install never counts, so in a clone, edited code isn't an update until the next install. The chat (`mods/chat/update.js`, one `Updater`) restarts it on the same session (`shutdown`, then a new host, as `healHost` does) once the person asks (Restart in the chat's bar, or `/reload`) and the chat is quiet: idle (or the agent exited), no dialog, nothing queued, no live terminal that this host's agent started with `hc run` (what runs there reports to the host's terminal). One try per install build.
 - **Shutdown** cuts a client that doesn't close its side within 500 ms, so a restart never waits on a client.
 
 ## v3.7: image sizes (additive)
@@ -572,12 +569,11 @@ under the composer; a click copies it.
 - Items with saved images carry `imageSizes`: user items next to `imagePaths`, tool items next to `images`. Entry `i` is the pixel size `{w, h}` of path `i` as `image()` draws it, read by the host from the image's header when it saves it (`host/imagesize.ts`: PNG, JPEG, GIF, WebP; a JPEG whose EXIF orientation turns it a quarter, 5–8, has w and h swapped). It is `null` when the header can't be read. Inside the host an item keeps one `{path, size}` list (`imageFiles`); `toWire()` splits it into these arrays.
 - The mod draws each thumbnail at that aspect ratio from the first frame (`cards.js` `images()`), within 320 × 320 points and 60 % of the column, never enlarged. A row with images then has its final height when it first appears, so the rows above it never jump. The size also goes to the viewer when a thumbnail is enlarged.
 - The composer's images carry theirs too: `clipboard_image` and `attach_image` answer `{path, size}`, the size read from the attachment's bytes. A chip keeps its fixed 64 × 48 box (the composer's height doesn't wait on the host's answer), so its size only goes to the viewer when the chip is enlarged. A message sent with chips gets sizes as any user item does, from the images the host saved for it.
-- The mod can't read raster files itself (the manifest grants no `fs.read`). An image without a size (a `null`, or a host older than v3.7) gets a 16:10 box as wide as a thumbnail may be, and the viewer opens it at a 1600 × 1000 guess. SVGs (mermaid blocks) are still sized by the mod, from the file's `viewBox`.
+- The mod can't read raster files itself (the manifest grants no `fs.read`). An image without a size (a `null`) gets a 16:10 box as wide as a thumbnail may be, and the viewer opens it at a 1600 × 1000 guess. SVGs (mermaid blocks) are still sized by the mod, from the file's `viewBox`.
 
 ## v3.8: several skills per message
 
-- A user item names its skills as `skills`, in the order typed; before, one as `skill`. `text` is what the person wrote after all of them. The host still sends the first as `skill`, so a mod older than v3.8 shows one pill instead of none; it drops the others, and nothing else changes for it. A mod at v3.8 reads `skills` and falls back to `skill` from an older host (`util.js` `skillsOf`).
-- Not additive for an old mod: a message with several skills shows only its first there. Mod and host ship together, so this lasts only while an old mod still runs against a newer host, until the app reloads it.
+- A user item names its skills as `skills`, in the order typed. The item's `text` is what the person wrote after all of them.
 - `send` takes any number of leading skill commands (`/a /b text`). The core splits them once, by the chat's `skill` commands, and the adapter gets that split with the message (`Prompt.lead`, providers/types.ts): what the timeline shows and what the agent runs are the same skills. A skill named twice runs once.
 - How Pi gets them is under **Skills** in "Item (timeline)". A Pi skill whose file Pi doesn't give or can't be read refuses the message (`send` fails, the item goes): it is never sent without it.
 
@@ -607,5 +603,5 @@ The chat reads the setting when it opens and on each host welcome (`update.js` `
   Without `from`, the person sent it (`composer`, `queued`, `external`: an `hc send` without an envelope, text typed in the agent's TUI, a send the chat stopped tracking). An echo the chat didn't send and the adapter doesn't name is `external`, not another agent's.
 - **History.** Pi's session stores no sender on a user message, so after a reload an extension's message shows as the person's (a bubble); an `hc` report keeps its sender (its envelope is in the text).
 - **The envelope never reaches a client.** The host strips `<hc …>…</hc>` from a user item's `text`, and from queued texts (`queue.steering`, `queue.followUp`, the sender in `…From`).
-- **The mod follows one rule** (`cards.js` `user()`): a user item with `from` is a report card ("from t7 review", "from an extension"), folded to its first lines when long, its text one view per paragraph, with copy but not Edit and resend; else a bubble. The mod parses no message text. Before v3.12 a host sent extension messages without `from` (bubbles) and could send an `hc` envelope in `text`; a v3.12 mod shows such an envelope as text.
+- **The mod follows one rule** (`cards.js` `user()`): a user item with `from` is a report card ("from t7 review", "from an extension"), folded to its first lines when long, its text one view per paragraph, with copy but not Edit and resend; else a bubble. The mod parses no message text.
 - **`hc read`.** The transcript prints a user line with a sender as `> [t7 review] text`.

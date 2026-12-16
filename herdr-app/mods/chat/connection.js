@@ -58,8 +58,7 @@ export function runsHost(t) {
 // The chat's host: the live terminal its registry names (`terminal`), still
 // labelled with the chat (a core restart reuses addresses). A chat has one host
 // (host/claim.ts), and only that host writes the registry, so a terminal that
-// only carries the chat's label (a second host from before that, one that is
-// starting or refusing) is not it.
+// only carries the chat's label (one that is starting or refusing) is not it.
 export function registeredHost(entry) {
   const a = entry?.terminal;
   return (a && terminals().find((t) => t.address === a && t.state === "live" && runsHost(t) && t.labels?.["pi-chat.chat"] === entry.chat)) || null;
@@ -215,7 +214,7 @@ export class Connection {
               else p.reject(new NotTaken(rec.error ?? "failed"));
             }
           }
-          if (welcomed && rec.t !== "ping") this.o.onRecord(rec, cx); // ping: the host's keepalive
+          if (welcomed) this.o.onRecord(rec, cx);
         }
         if (recs.length) this.o.onFlush?.(cx);
       }

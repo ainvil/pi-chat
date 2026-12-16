@@ -197,16 +197,16 @@ test("one host per chat: a restart (the old host shuts down, then a new one star
   }
 });
 
-test("one host per chat: a host from before the claim (none on disk) still runs the chat: a new host of it doesn't open the session beside it", async () => {
-  const { dir, chat, session } = await chatWithSession("legacy");
-  const old = await new Host({ name: "legacy-old", dir, chat, session }).start();
+test("one host per chat: a host whose claim somebody deleted still runs the chat: a new host of it doesn't open the session beside it", async () => {
+  const { dir, chat, session } = await chatWithSession("no-claim");
+  const old = await new Host({ name: "no-claim-old", dir, chat, session }).start();
   let b: Host | null = null;
   try {
     await old.client.waitFor(idle, 10_000);
-    // A host before 0.6 made no claim: the old host's goes, as if it never made one.
+    // Without the claim, the new host doesn't see that the chat has one.
     rmSync(claimDir(old.stateDir, chat), { recursive: true, force: true });
     const before = agents(join(dir, "pi-commands.jsonl")).length;
-    b = await new Host({ name: "legacy-new", dir, chat, session }).start();
+    b = await new Host({ name: "no-claim-new", dir, chat, session }).start();
     await b.client.waitFor((x) => x.state.phase === "conflict", 10_000, "conflict");
     assert.deepEqual(b.client.state.conflict, { chat, terminal: null, pid: old.proc.pid });
     assert.equal(readLock(session)?.pid, old.proc.pid, "the old host keeps the session");
@@ -216,7 +216,7 @@ test("one host per chat: a host from before the claim (none on disk) still runs 
     await b.client.req("resume");
     await b.client.waitFor((x) => idle(x) && x.items.some((i) => i.text === "ok: before the restart"), 10_000, "opened after resume");
   } finally {
-    artifact("one-host-legacy-duplicate", { test: "one-host-legacy-duplicate", old: old.proc.pid, new: b?.proc.pid ?? null, state: b?.client?.state ?? null, items: b?.client?.items ?? null, lock: readLock(session) });
+    artifact("one-host-no-claim", { test: "one-host-no-claim", old: old.proc.pid, new: b?.proc.pid ?? null, state: b?.client?.state ?? null, items: b?.client?.items ?? null, lock: readLock(session) });
     await b?.stop();
     await old.stop();
   }
@@ -225,11 +225,11 @@ test("one host per chat: a host from before the claim (none on disk) still runs 
 test("one host per chat: a session lock left by a host of this chat that died, its pid now another process's, is stale: the next host opens the session", async () => {
   const { dir, chat, session } = await chatWithSession("stale-lock");
   // What a SIGKILLed host of this chat leaves: its session lock. Its pid went to an unrelated process
-  // (this test runner): once as a 0.6 lock (a start time that isn't the runner's), once as a pre-0.6
-  // lock (no start time: the runner isn't a host of this chat).
+  // (this test runner): once with a start time that isn't the runner's, once without one (`ps` couldn't
+  // say: the runner isn't a host of this chat).
   for (const [label, lock] of [
-    ["0.6", { pid: process.pid, chat, terminal: "t-dead", startedAt: 0, stamp: "Thu Jan  1 00:00:00 1970" }],
-    ["pre-0.6", { pid: process.pid, chat, terminal: "t-dead", startedAt: 0 }],
+    ["start-time", { pid: process.pid, chat, terminal: "t-dead", startedAt: 0, stamp: "Thu Jan  1 00:00:00 1970" }],
+    ["no-start-time", { pid: process.pid, chat, terminal: "t-dead", startedAt: 0, stamp: null }],
   ] as const) {
     writeFileSync(lockPath(session), JSON.stringify(lock) + "\n");
     const h = await new Host({ name: `stale-lock-${label}`, dir, chat, session }).start();
@@ -244,7 +244,7 @@ test("one host per chat: a session lock left by a host of this chat that died, i
   }
 });
 
-test("one host per chat: the serving host keeps the registry naming it: an entry overwritten (a 0.5.0 duplicate's exit) or deleted is written back, and a client can reach it again", async () => {
+test("one host per chat: the serving host keeps the registry naming it: an entry overwritten or deleted is written back, and a client can reach it again", async () => {
   const { dir, chat, session } = await chatWithSession("repair");
   const h = await new Host({ name: "repair", dir, chat, session, env: { HERDR_CHAT_REGISTRY_CHECK_MS: "200" } }).start();
   const seen: unknown[] = [];
@@ -258,7 +258,7 @@ test("one host per chat: the serving host keeps the registry naming it: an entry
       await sleep(20);
     }
     const mine = readRegistry(h.stateDir, chat)!;
-    // A 0.5.0 duplicate's exit: its own entry, cleared, over the live host's.
+    // Another host's entry, cleared, over the live host's.
     const wiped = { ...mine, pid: null, port: null, wsPort: null, terminal: "t-dup", token: "0".repeat(64) };
     writeFileSync(join(h.stateDir, "chats", `${chat}.json`), JSON.stringify(wiped));
     seen.push({ after: "overwritten", registry: readRegistry(h.stateDir, chat) });

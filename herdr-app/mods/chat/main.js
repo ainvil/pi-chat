@@ -2,7 +2,7 @@
 // props: {chat, cwd}}` pane. It finds (or starts) the chat's herdr-chat-host in
 // a herdr-core terminal whose pane sits in this tab, hidden (hostpane.js: the
 // tab and the agents list show the agent's status, nothing draws the host),
-// connects over TCP and renders the host's timeline. It never talks to Pi directly.
+// connects over a WebSocket and renders the host's timeline. It never talks to Pi directly.
 //
 // Modules: connection (host life + socket), hostpane (the host's hidden pane), store (state + items), rows
 // (items → timeline rows: work groups, footers, activity), timeline (own
@@ -132,7 +132,7 @@ export default class HerdrChat extends View {
       placeholder: `Message ${PROVIDER_NAMES[this.provider ?? DEFAULT_PROVIDER] ?? "the agent"}…`,
       onChange: (cx) => { this.updateMenu(cx); this.debug.mark(); cx.notify(); },
       onPasteOther: (cx) => this.pasteImage(cx),
-      // req logs a failure. An older host has no detach_image: its chips aren't the chat's copies.
+      // The catch does nothing because req logs a failure.
       // A paste still being saved has no file yet: pasteImage detaches the one that comes.
       onRemoveChip: (ch) => { if (ch.path) this.req("detach_image", { path: ch.path }).catch(() => {}); },
       skills: () => this.commandList().filter((c) => c.source === "skill").map((c) => ({ command: c.name, name: c.name.replace(/^skill:/, "") })),
@@ -290,9 +290,9 @@ export default class HerdrChat extends View {
 
   // Zoom another pane of this tab over the rest (a hand-off's terminal, the
   // editor): one pane fills the tab. The app may not take it while focus is
-  // moving, so tick() retries for a few seconds. (pane null: the chat's own.)
-  zoomPane(pane, on = true) {
-    this.zoomWant = { pane, on, until: Date.now() + 3000, last: 0 };
+  // moving, so tick() retries for a few seconds.
+  zoomPane(pane) {
+    this.zoomWant = { pane, until: Date.now() + 3000, last: 0 };
     this.applyZoom();
   }
 
@@ -301,8 +301,8 @@ export default class HerdrChat extends View {
     const me = this.myPane();
     if (!w || !me) return;
     if (focused()?.tab !== me.tab) return; // not while another tab shows
-    const target = w.pane ? panes().find((p) => p.pane === w.pane) : me;
-    if (!target || Boolean(target.zoomed) === w.on || Date.now() > w.until) {
+    const target = panes().find((p) => p.pane === w.pane);
+    if (!target || target.zoomed || Date.now() > w.until) {
       this.zoomWant = null;
       return;
     }
@@ -393,7 +393,7 @@ export default class HerdrChat extends View {
       const t = terminals().find((x) => x.address === this.editorTerm.address);
       if (t?.state === "live") this.editorTerm.seen = true;
       const tp = !this.editorTerm.focused && panes().find((p) => p.terminal === this.editorTerm.address);
-      if (tp && shown) { run("pane.focus", { pane: tp.pane }); this.zoomPane(tp.pane, true); this.editorTerm.focused = true; }
+      if (tp && shown) { run("pane.focus", { pane: tp.pane }); this.zoomPane(tp.pane); this.editorTerm.focused = true; }
       if (this.editorTerm.seen ? t?.state !== "live" : Date.now() - this.editorTerm.at > 15000) {
         this.editorTerm = null;
         changed = true;
@@ -430,7 +430,7 @@ export default class HerdrChat extends View {
     // The old host, shutting down, can still take a reconnect (its welcome clears
     // autoStart): once its terminal has ended, start the new one for certain.
     const hl = this.healing;
-    // An old host that said bye but hangs on its way out (hosts before 0.3 waited on their clients): ended for it.
+    // An old host that said bye but hangs on its way out: ended for it.
     if (hl && !hl.restarted && !hl.killed && Date.now() - hl.at > 5000 && this.conn.status !== "connected" && terminals().some((t) => t.address === hl.terminal && t.state === "live")) {
       hl.killed = true;
       this.log(`the old host ${hl.terminal} didn't end after its shutdown: killing it`);
@@ -500,8 +500,7 @@ export default class HerdrChat extends View {
   // the chat's tab for the chat's whole life, hidden (hostpane.js), so a
   // split is one ordinary reflow and the chat stays in Herdr's agents list.
   // A new host (started without herdr.* labels) gets a hidden node, then its
-  // labels; a host that shows (an older chat's, a client that dropped the
-  // flag) gets the flag; a parked one (an older chat's) gets a node. The
+  // labels; a host that shows (a client dropped the flag) gets the flag. The
   // document is checked when the tab's panes change, and every 5 s while
   // the tab shows (30 s when it doesn't), and written only when the tab is quiet. If the flag can't be written or
   // doesn't stick, the pane is resized to 0 px instead (fallbackHide).
@@ -572,14 +571,6 @@ export default class HerdrChat extends View {
           h.labeling = false;
           if (r.code !== 0) this.log(`hc label ${term.address}: ${(r.stderr || r.stdout).trim()}`);
           else this.log(`host ${term.address}: labeled for tab ${tab}`);
-        }
-        // An older chat was zoomed over its host: the host hidden now, the zoom has nothing to hide.
-        // (Once, while its tab shows: layout moves never happen in a background tab.)
-        const mine = this.myPane();
-        if (!this.unzoomed && mine && focused()?.tab === mine.tab && !this.handoff && !this.editorTerm && this.store.state.phase !== "handoff") {
-          this.unzoomed = true;
-          const others = panes().filter((p) => p.tab === mine.tab && p.pane !== mine.pane && p.pane !== h.pane);
-          if (mine.zoomed && !others.length) { this.log("the host is hidden: the chat's zoom goes"); this.zoomPane(null, false); }
         }
       } catch (e) {
         h.errors++;
@@ -694,10 +685,11 @@ export default class HerdrChat extends View {
 
   // A host terminal that shouldn't run, ended once two checks 30 s apart agree:
   // - an orphan: its chat has no pane any more, and it didn't end itself
-  //   (host/panewatch.ts): a host from before that, one whose chat's pane closed
-  //   before it ever saw it (never armed), one whose watch couldn't reach the core;
+  //   (host/panewatch.ts): one whose chat's pane closed before it ever saw it
+  //   (never armed), one whose watch couldn't reach the core;
   // - a duplicate: a second host of a chat whose registry names another live
-  //   host (from before a host refused to be a chat's second, host/claim.ts);
+  //   host (one that hung until the chat gave up on it and started another,
+  //   connection.js START_MAX; one that somebody started by hand);
   // - the shell herdr-core restored in a host's place.
   sweepOrphans(cx) {
     this.sweptAt = Date.now();
@@ -729,7 +721,7 @@ export default class HerdrChat extends View {
       }
       this.orphans = toEnd;
       // The host removes the attachments of chats closed while their host was down (protocol.md
-      // "Attachments"). An older host has no sweep_attachments: req logs it.
+      // "Attachments"). The catch does nothing because req logs a failure.
       if (this.conn.status === "connected") this.req("sweep_attachments", { open: [...chats] }).catch(() => {});
     });
   }
@@ -1030,8 +1022,7 @@ export default class HerdrChat extends View {
   }
 
   // A dropped image's chip holds the dropped file until the host has made the chat's copy
-  // (attach_image), which the chip can show: a send in between carries the file itself. An older
-  // host has no attach_image: the chip keeps the file.
+  // (attach_image), which the chip can show: a send in between carries the file itself.
   attachImage(chip, cx) {
     this.settleChip(chip, this.req("attach_image", { path: chip.path }, cx), cx);
   }
@@ -1046,8 +1037,7 @@ export default class HerdrChat extends View {
         else this.req("detach_image", { path }).catch(() => {});
       } catch (e) {
         const i = this.composer.chips.indexOf(chip);
-        // An older host without the op: a chip that holds a file keeps it; a paste's has none to keep.
-        if (i >= 0 && !(chip.path && /^Unknown op/.test(message(e)))) {
+        if (i >= 0) {
           this.composer.removeChip(i);
           this.flash(message(e), cx);
         }
@@ -1337,9 +1327,6 @@ export default class HerdrChat extends View {
             if (!live()) return;
             const now = Date.now();
             picker.empty = scope === "all" ? "No sessions yet" : "No sessions in this folder yet";
-            // A host from before this picker (a chat open across the upgrade) ignores `query`, has no
-            // `loading`: the picker filters what it sent itself, as it did then.
-            if (d && !("loading" in d)) picker.onQuery = null;
             picker.setItems((d?.sessions ?? []).map((s) => row(s, scope, now)), { progress: d?.loading ?? null }, cx);
             this.debug.mark();
             cx.notify();
@@ -1356,8 +1343,7 @@ export default class HerdrChat extends View {
     };
     const picker = new Picker("sessions", "Resume a session", [], (it, cx) => {
       this.closePicker(cx);
-      // (A host older than `here` lists only this folder's.)
-      if (it.s.here !== false || !it.s.cwd) this.fire("switch_session", { path: it.value }, cx);
+      if (it.s.here) this.fire("switch_session", { path: it.value }, cx);
       else this.newChat(cx, { cwd: it.s.cwd, session: it.value });
     }, {
       hint: keyHint("resume"), loading: true,
@@ -1865,18 +1851,13 @@ export default class HerdrChat extends View {
       .then((r) => this.log(`typed ${text} into ${terminal}: ${(r?.stdout ?? "").trim()}`), (e) => this.log(`typing ${text} into ${terminal}: ${message(e)}`));
   }
 
-  // A host that owns the hand-off (state.handoff) resumes by itself; an older one is asked to.
-  hostOwnsHandoff() {
-    return "handoff" in this.store.state;
-  }
-
   finishHandoff(cx) {
     const h = this.handoff;
     this.handoff = null;
     this.confirmClose = null;
     if (h.overlay) closeOverlay(h.overlay);
     this.log(`handoff ${h.name} finished`);
-    if (h.mode === "utility" || !this.hostOwnsHandoff() || !h.reported) this.fire("resume", {}, cx);
+    if (h.mode === "utility" || !h.reported) this.fire("resume", {}, cx);
     const me = this.myPane();
     if (me) run("pane.focus", { pane: me.pane });
     this.refocus(cx);

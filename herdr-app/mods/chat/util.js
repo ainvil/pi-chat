@@ -207,10 +207,8 @@ export function shortPath(p, cwd) {
   return rest ? rest : p;
 }
 
-// The skills a user message ran, in order (a host before v3.8 sends one, as `skill`).
-export function skillsOf(it) {
-  return it?.skills ?? (it?.skill ? [it.skill] : []);
-}
+// The skills a user message ran, in order.
+export const skillsOf = (it) => it?.skills ?? [];
 
 // A user message as the person would type it again: its skills' `/command`s, then the text.
 export function typedText(it, text = it?.text ?? "") {

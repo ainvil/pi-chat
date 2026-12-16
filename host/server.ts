@@ -11,8 +11,6 @@ import type { WireItem } from "./timeline.ts";
 export const PROTOCOL_VERSION = 1;
 const HELLO_TIMEOUT_MS = 5000;
 const MAX_CLIENT_BUFFER = 64 * 1024 * 1024;
-/** Keepalive: a read on Herdr's `net` module fails after ~30 s idle (a mod on the legacy TCP link). */
-const PING_MS = Number(process.env.HERDR_CHAT_PING_MS ?? "15000") || 15000;
 
 function tokenMatches(given: unknown, expected: string): boolean {
   if (typeof given !== "string") return false;
@@ -27,7 +25,6 @@ interface Peer {
   end(): void;
   destroy(): void;
   readonly open: boolean;
-  readonly keepalive: boolean;
 }
 
 function tcpPeer(socket: Socket): Peer {
@@ -37,7 +34,6 @@ function tcpPeer(socket: Socket): Peer {
     end: () => void socket.end(),
     destroy: () => void socket.destroy(),
     get open() { return !socket.destroyed; },
-    keepalive: true,
   };
 }
 
@@ -91,7 +87,6 @@ function wsPeer(ws: WebSocket): Peer & { acked(): void } {
     },
     destroy: () => ws.terminate(),
     get open() { return ws.readyState === WebSocket.OPEN; },
-    keepalive: false,
   };
 }
 
@@ -149,7 +144,6 @@ export class ChatServer implements Sink {
   log: (msg: string) => void;
   port = 0;
   wsPort = 0;
-  private pinger: NodeJS.Timeout;
   /** Who this host is, for the welcome. Read as the host starts: an install may change the files under it later. */
   private host = { pid: process.pid, ...hostBuild(), startedAt: Math.round(performance.timeOrigin) };
 
@@ -159,10 +153,6 @@ export class ChatServer implements Sink {
     this.log = log;
     this.server = createServer((s) => this.acceptTcp(s));
     chat.sinks.push(this);
-    this.pinger = setInterval(() => {
-      for (const c of this.clients) if (c.peer.keepalive) c.send({ t: "ping" });
-    }, PING_MS);
-    this.pinger.unref();
   }
 
   async listen(): Promise<{ port: number; wsPort: number }> {
@@ -191,7 +181,6 @@ export class ChatServer implements Sink {
 
   /** Stops listening and ends every client; one that doesn't close its side in 500 ms is cut, so a shutdown never waits on a client. */
   close(): Promise<void> {
-    clearInterval(this.pinger);
     for (const c of this.clients) c.peer.end();
     const cut = setTimeout(() => { for (const c of this.clients) c.peer.destroy(); }, 500);
     const closing = [

@@ -78,7 +78,6 @@ class WsClient {
   }
 }
 
-const withoutPings = (recs: Rec[]) => recs.filter((r) => r.t !== "ping");
 const withoutSeq = ({ seq, ...r }: Rec) => r;
 
 async function joinWs(h: Host): Promise<WsClient> {
@@ -107,8 +106,8 @@ test("same records: the WebSocket client gets what the JSONL client gets, and it
     assert.equal(res.ok, true, JSON.stringify(res));
     assert.equal(res.data.disposition, "started");
     await tcp.waitFor((x) => idle(x) && x.items.some((i) => i.kind === "tool"), 15_000, "the turn ends");
-    const wsTurnOf = () => withoutPings(ws!.records.slice(wsFrom)).filter((r) => r.t !== "res");
-    const tcpTurn = withoutPings(tcp.records.slice(tcpFrom));
+    const wsTurnOf = () => ws!.records.slice(wsFrom).filter((r) => r.t !== "res");
+    const tcpTurn = tcp.records.slice(tcpFrom);
     await ws.until(() => wsTurnOf().length >= tcpTurn.length, 5000, "the WebSocket client catches up");
     // Only as many as the JSONL client had when the turn ended: the usage record that follows may have come since.
     const wsTurn = wsTurnOf().slice(0, tcpTurn.length);
@@ -145,14 +144,14 @@ test("a stalled reader: a WebSocket client that stops ACKing mid-stream keeps it
     const heldFrom = ws.messages;
     await tcp.req("send", { text: "Write the long report" });
     await tcp.waitFor(idle, 15_000, "the turn ends");
-    const tcpTurn = withoutPings(tcp.records.slice(tcpFrom)).filter((r) => r.t !== "res");
+    const tcpTurn = tcp.records.slice(tcpFrom).filter((r) => r.t !== "res");
     assert.ok(tcpTurn.length >= 20, `the turn streamed ${tcpTurn.length} records to the JSONL client`);
     assert.equal(ws.closed, false, "the stalled client keeps its connection");
     const whileHeld = ws.messages - heldFrom;
     assert.ok(whileHeld <= 4, `${whileHeld} messages went to a client that ACKed none`);
 
     ws.resume();
-    const wsTurnOf = () => withoutPings(ws!.records.slice(wsFrom));
+    const wsTurnOf = () => ws!.records.slice(wsFrom);
     await ws.until(() => wsTurnOf().length >= tcpTurn.length, 5000, "the WebSocket client catches up");
     assert.deepEqual(wsTurnOf().map(withoutSeq), tcpTurn.map(withoutSeq), "the same records, in order");
     const seqs = ws.records.flatMap((r) => (typeof r.seq === "number" ? [r.seq] : []));

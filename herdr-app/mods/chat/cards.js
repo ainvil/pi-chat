@@ -56,7 +56,7 @@ export function item(it, c, footer, slot) {
 // Thumbnails of image files within 320 × 320 and 60 % of the column, never
 // enlarged; a click enlarges. `sizes`: each file's pixel size from the host
 // (protocol.md v3.7), so the row has its final height in its first frame.
-// Without one (an older host), a 16:10 box. A file image() can't show
+// Without one (the host couldn't read it), a 16:10 box. A file image() can't show
 // (outside the app home) is a named chip.
 function images(paths, sizes, owner, c) {
   if (!paths?.length) return null;

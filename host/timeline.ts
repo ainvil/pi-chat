@@ -59,23 +59,19 @@ export type Item = UserItem | AssistantItem | ThinkingItem | ToolItem | NoticeIt
 
 /**
  * An item as the wire carries it. Saved images go as parallel arrays, paths
- * (`imagePaths` on user items, `images` on tool items) and `imageSizes` (v3.7),
- * so a mod older than the sizes still finds its paths. A user item's first
- * skill also goes as `skill` (v3.8), so a mod older than `skills` still shows
- * a pill.
+ * (`imagePaths` on user items, `images` on tool items) and `imageSizes` (v3.7).
  */
 type WireImages<K extends string> = { [P in K]?: string[] } & { imageSizes?: (ImageSize | null)[] };
 export type WireItem =
   | Exclude<Item, UserItem | ToolItem>
-  | (Omit<UserItem, "imageFiles"> & WireImages<"imagePaths"> & { skill?: SkillRef })
+  | (Omit<UserItem, "imageFiles"> & WireImages<"imagePaths">)
   | (Omit<ToolItem, "imageFiles"> & WireImages<"images">);
 
 export function toWire(item: Item): WireItem {
   const it = structuredClone(item);
   if (it.kind === "user") {
     const { imageFiles, ...rest } = it;
-    const old = rest.skills?.length ? { skill: rest.skills[0] } : {};
-    return imageFiles ? { ...rest, ...old, imagePaths: imageFiles.map((f) => f.path), imageSizes: imageFiles.map((f) => f.size) } : { ...rest, ...old };
+    return imageFiles ? { ...rest, imagePaths: imageFiles.map((f) => f.path), imageSizes: imageFiles.map((f) => f.size) } : rest;
   }
   if (it.kind === "tool") {
     const { imageFiles, ...rest } = it;

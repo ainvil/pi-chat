@@ -50,7 +50,7 @@ export class Viewer {
     this.path = v.path; // relative to the app's home
     this.abs = `${appHome().replace(/\/$/, "")}/${v.path}`;
     this.svg = /\.svg$/i.test(v.path);
-    // A raster's size comes with its item or chip (protocol.md v3.7); without one (an older host) it's a
+    // A raster's size comes with its item or chip (protocol.md v3.7); without one (the host couldn't read it) it's a
     // guess, since the mod can't read raster files (no fs.read grant). An SVG's is read below.
     this.natural = v.w > 0 && v.h > 0 ? { w: v.w, h: v.h } : this.svg ? null : { w: 1600, h: 1000 };
     const [W, H] = v.want ?? [900, 600];

@@ -159,7 +159,7 @@ async function serve(a: Args): Promise<void> {
       await chat.stopAgent();
     } catch {}
     chat.releaseLock();
-    // Cleared only while the registry names this host: a second host from before the claim may have
+    // Cleared only while the registry names this host: a second host of the chat may have
     // written it since, and the chat (connected to that one) must keep finding it.
     if (readRegistry(stateDir, chatId)?.pid === process.pid) save({ pid: null, port: null, wsPort: null });
     release();
@@ -182,8 +182,8 @@ async function serve(a: Args): Promise<void> {
 
   save(await server.listen());
   // The claim says who the chat's host is; the registry is how clients find it, so it must agree.
-  // Anything else that wrote it (a host from before the claim, on its way out) or removed it would
-  // leave this host serving a chat nobody can reach, and the mod starting hosts that refuse.
+  // Anything else that wrote it (a second host of the chat) or removed it would leave this host
+  // serving a chat nobody can reach, and the mod starting hosts that refuse.
   registryCheck = setInterval(() => {
     if (shuttingDown || readRegistry(stateDir, chatId)?.token === entry.token) return;
     log("the registry didn't name this host: written back");

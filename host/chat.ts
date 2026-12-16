@@ -388,8 +388,9 @@ export class Chat {
    * Another live host holding the session lock: its pid runs, with the start time the lock
    * recorded (a host that died leaves its lock; its pid may go to another process). One of this
    * same chat counts too: a chat has one host (claim.ts), so a live one that isn't this process is
-   * a second writer, a host from before the claim (the mod's orphan sweep ends it). Such a host's
-   * lock records no start time: its pid must still run this chat's host (its command line).
+   * a second writer (the mod's orphan sweep ends it). This host didn't see its claim, because it's
+   * in another state folder or somebody deleted it. If such a lock records no start time (`ps`
+   * couldn't say), its pid must still run this chat's host (its command line).
    */
   private lockHolder(file: string): Conflict | null {
     const l = readLock(file);
@@ -412,7 +413,7 @@ export class Chat {
   }
 
   private conflictText(c: Conflict): string {
-    if (c.chat === this.opts.chat) return `This session is open in a second host of this chat (pid ${c.pid}), one started before herdr-chat kept one host per chat.`;
+    if (c.chat === this.opts.chat) return `This session is open in a second host of this chat (pid ${c.pid}).`;
     if (c.chat) return `This session is open in another chat${c.terminal ? ` (terminal ${c.terminal})` : ""}.`;
     return `This session is open in ${this.agent} outside a chat (pid ${c.pid}).`;
   }

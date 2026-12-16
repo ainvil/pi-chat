@@ -108,26 +108,6 @@ test("auth: wrong token, no hello and junk are closed without a reply", async ()
   }
 });
 
-test("keepalive: every client gets a ping on an idle socket and keeps working", async () => {
-  const h = await startHost({ name: "ping", speed: 4, env: { HERDR_CHAT_PING_MS: "200" } });
-  try {
-    const c = h.client;
-    await c.waitFor(idle, 10_000);
-    const second = await h.connect("mod");
-    await sleep(1100);
-    const pings = (x: typeof c) => x.records.filter((r) => r.t === "ping").length;
-    assert.ok(pings(c) >= 4, `${pings(c)} pings`);
-    assert.ok(pings(second) >= 4, `${pings(second)} pings on the second client`);
-    assert.deepEqual(c.records.find((r) => r.t === "ping"), { t: "ping" });
-    // Pings don't count as patches: seq has no gaps.
-    assert.deepEqual(c.seqErrors, []);
-    await c.req("send", { text: "still there?" });
-    await c.waitFor((x) => idle(x) && x.items.some((i) => i.kind === "assistant"), 5000);
-  } finally {
-    await h.stop();
-  }
-});
-
 test("terminal title (OSC 0): Pi, then the first prompt, then the extension title, then the session name", async () => {
   const h = await startHost({
     name: "title",

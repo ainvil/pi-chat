@@ -22,7 +22,7 @@ the test that has to catch it; "not covered" rows are known gaps.
 | Items out of `contentIndex` order (thinking, text, tool calls of one message) | `stream.test.ts` "multi-tool turn" asserts the exact kind sequence |
 | A tool item created twice (at `toolcall_start` and at `tool_execution_start`) | "multi-tool turn": one item per `toolCallId` |
 | The `prompt` reply after `agent_start` or after a dialog | `dialogs.test.ts` "an extension command's dialog outside a run" (`/rpc-input` replies only after its dialog) |
-| `seq` gaps | every test that writes an artifact: `Host.artifact()` asserts each client's `seqErrors` is empty; `terminal.test.ts` "keepalive" (pings don't count) |
+| `seq` gaps | every test that writes an artifact: `Host.artifact()` asserts each client's `seqErrors` is empty |
 | A patch before the snapshot | `terminal.test.ts` "reconnect mid-stream": the second client's first records are `welcome`, `snapshot` |
 
 ## The user's prompt
@@ -119,10 +119,10 @@ All of the Linux rows run on any OS (`HERDR_CHAT_PLATFORM=linux`, stand-ins on P
 | The op `take_over` treats a process outside any chat as another chat | `conflict.test.ts` "a lock that doesn't name a chat": refused, with the process's pid and how to go on; once that process is gone, `take_over` opens the session |
 | Two hosts serve one chat (two starts at once: both register, both start an agent on the session) | `one-host.test.ts` "N hosts started at once": one serves, the registry names it, the rest exit 3 with the error, one agent process; E2E `one-host`: six restarts under mod reloads, one host each, none refused |
 | Two takers of a dead host's claim both win; a reused pid keeps a dead claim (`claim.test.ts` tests the module itself: whole hosts start ~100 ms apart, too far apart to race for one claim) | `claim.test.ts`: 8 contenders at one instant, 12 rounds through fresh, released, SIGKILLed and pid-reused claims; `one-host.test.ts` "SIGKILL", "pid reuse" |
-| The chat's live host can't be reached: something else wrote or removed its registry entry (a 0.5.0 duplicate's exit), and the mod starts hosts the claim refuses | `one-host.test.ts` "keeps the registry naming it": the entry overwritten, then deleted, is written back and a client works |
-| A dead host's session lock, its pid now another process's, keeps the chat in `conflict` | `one-host.test.ts` "a session lock left by a host of this chat that died": a 0.6 lock (another start time) and a pre-0.6 lock (the pid isn't a host of the chat) |
+| The chat's live host can't be reached: something else wrote or removed its registry entry, and the mod starts hosts the claim refuses | `one-host.test.ts` "keeps the registry naming it": the entry overwritten, then deleted, is written back and a client works |
+| A dead host's session lock, its pid now another process's, keeps the chat in `conflict` | `one-host.test.ts` "a session lock left by a host of this chat that died": a lock with another start time, and one without a start time (the pid isn't a host of the chat) |
 | A restart can't start (the old host's claim not released) | `one-host.test.ts` "a restart": shutdown then a new host, SIGTERM then a new host |
-| A second host from before the claim shares the chat's session | `one-host.test.ts` "a host from before the claim": the new host is in `conflict`, starts no agent; not covered: the sweep that ends the other host |
+| A second host that doesn't see the first one's claim shares the chat's session | `one-host.test.ts` "a host whose claim somebody deleted": the new host is in `conflict`, starts no agent; not covered: the sweep that ends the other host |
 
 ## Reconnect
 
