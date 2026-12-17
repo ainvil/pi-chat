@@ -213,7 +213,7 @@ export function message(e) {
   return String(e?.message ?? e ?? "error");
 }
 
-/** What an hc command prints. If the command fails, this throws the error that hc reports: its message, and its `kind`. */
+/** What an hc command prints. If the command fails, this throws the error that hc reports: its message with its hint, and its `kind`. */
 export async function hcOutput(...args) {
   const r = await hc(args);
   if (r.code === 0) return r.stdout;
@@ -222,7 +222,8 @@ export async function hcOutput(...args) {
   try {
     error = JSON.parse(text).error;
   } catch {}
-  throw Object.assign(new Error(error?.message ?? (text || `hc ${args[0]}: exit ${r.code}`)), { kind: error?.kind });
+  const said = error ? `${error.message}${error.hint && ` (${error.hint})`}` : text || `hc ${args[0]}: exit ${r.code}`;
+  throw Object.assign(new Error(said), { kind: error?.kind });
 }
 
 // A one-line label button.

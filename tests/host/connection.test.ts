@@ -291,7 +291,9 @@ test("hc doesn't start the host: the chat says why, and starts its host on Retry
   const causes: [failure: string | Error, shown: string][] = [
     [new Error("cannot run hc: No such file or directory (os error 2)"), "couldn't start the host: cannot run hc: No such file or directory (os error 2)"],
     ["error: unexpected argument '--keep' found", "couldn't start the host: error: unexpected argument '--keep' found"],
-    ['{"error":{"kind":"spawn_failed","message":"cannot start \\"/usr/bin/env\\": No such file or directory (os error 2)"}}',
+    ['{"error":{"hint":"retry; if it keeps failing, run hc server restart","kind":"unavailable","message":"no holder"}}',
+      "couldn't start the host: no holder (retry; if it keeps failing, run hc server restart)"],
+    ['{"error":{"hint":"check the program name and cwd","kind":"spawn_failed","message":"cannot start \\"/usr/bin/env\\": No such file or directory (os error 2)"}}',
       `The chat's folder ${app.home} doesn't exist (a deleted worktree?). Open the chat in a space whose folder exists.`],
   ];
   for (const [failure, shown] of causes) {
@@ -307,7 +309,7 @@ test("hc doesn't start the host: the chat says why, and starts its host on Retry
 
 test("hc fails after the host ended: the chat asks it again, for 60 s at most", async (t) => {
   const app = new App(t, "echo the reason; exit 1");
-  const failure = '{"error":{"kind":"unreachable","message":"no core"}}';
+  const failure = '{"error":{"hint":"","kind":"unreachable","message":"no core"}}';
   app.failing = { get: failure };
   const { conn } = app.open();
   await app.until(() => assert.equal(app.terminals[0]?.state, "finished"));
