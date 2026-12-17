@@ -309,7 +309,7 @@ test("hc doesn't start the host: the chat says why, and starts its host on Retry
 
 test("hc fails after the host ended: the chat asks it again, for 60 s at most", async (t) => {
   const app = new App(t, "echo the reason; exit 1");
-  const failure = '{"error":{"hint":"","kind":"unreachable","message":"no core"}}';
+  const failure = '{"error":{"kind":"unreachable","message":"no core"}}';
   app.failing = { get: failure };
   const { conn } = app.open();
   await app.until(() => assert.equal(app.terminals[0]?.state, "finished"));

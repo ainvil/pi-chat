@@ -222,7 +222,7 @@ export async function hcOutput(...args) {
   try {
     error = JSON.parse(text).error;
   } catch {}
-  const said = error ? `${error.message}${error.hint && ` (${error.hint})`}` : text || `hc ${args[0]}: exit ${r.code}`;
+  const said = error ? `${error.message}${error.hint ? ` (${error.hint})` : ""}` : text || `hc ${args[0]}: exit ${r.code}`;
   throw Object.assign(new Error(said), { kind: error?.kind });
 }
 
