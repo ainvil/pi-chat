@@ -75,6 +75,11 @@ from the app's own frames, draws the cursor on each frame, and writes `clip.mp4`
 Other app versions: `tests/box/box build --app 0.1.15` makes `herdr-chat-box:app0.1.15-core…`
 (the default image stays), and `tests/box/box up <item> <worktree> --image <that tag>` uses it.
 
+CI keeps the default image in GitHub's cache.
+A job builds it again only if `tests/box/Dockerfile` or a file in `tests/box/image/` has changed, or if the cache has dropped it.
+So the Ubuntu packages in it can be months old.
+To get current ones, delete the cache entries that start with `box-image-` on the Actions page of the repo.
+
 The script `tests/box/each.sh <item> [flows…]` runs each flow on its own, because a run stops at a flow's first FAIL.
 It writes a summary, and exits 1 if a flow failed.
 With `--suite composer` it runs only the flows of that suite.
