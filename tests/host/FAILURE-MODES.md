@@ -106,6 +106,7 @@ All of the Linux rows run on any OS (`HERDR_CHAT_PLATFORM=linux`, stand-ins on P
 | A crash leaves no way back | `lifecycle.test.ts` "Pi crashes mid-run": the next send restarts Pi on the same session |
 | Pi doesn't start (a wrong argument, a broken extension), and the chat doesn't say why | `lifecycle.test.ts` "Pi doesn't start, or is killed": the error has Pi's exit code and what it printed; `/reload` starts Pi once the cause is fixed |
 | A `/reload` while Pi runs leaves the old Pi running beside the new one, or starts an empty session | `lifecycle.test.ts` "/reload while Pi runs": the first Pi is gone, the second has the same session and the conversation |
+| After Pi exits or restarts, the chat still shows the statuses, widgets and title of its extensions, such as a list of running subagents | `lifecycle.test.ts` "an extension's status, widget and title go": when Pi exits by itself, and when `/reload` restarts it |
 | Pi never answers at startup (an extension dialog in `session_start`) | `dialogs.test.ts` "startup dialog" |
 | Pi is slow or silent at startup with no dialog | not covered (the 10 s hint and the 45 s error) |
 | The chat's pane closes, and its host and Pi run on, or the host's hidden pane leaves a black tab | `panewatch.test.ts`: the host has the app close the tab (or only its own pane, if the tab has another one), then ends |
@@ -164,7 +165,7 @@ releases a mod's `net` socket once its build reloads or its view closes.
 |---|---|
 | A card shows the full path of a file in the chat's folder | `tools.test.ts` "a path in the chat's folder" |
 | An extension's tool or an MCP call gets a title without its arguments, or one of several lines | `tools.test.ts` "a command of several lines" |
-| An extension's status or widget stays after the extension cleared it | `stream.test.ts` "an extension's status and widget" |
+| An extension's status or widget stays after the extension cleared it, or the others move or disappear when the extension changes one | `stream.test.ts` "an extension's status and widget" |
 
 ## Terminal
 

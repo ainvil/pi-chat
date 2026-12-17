@@ -73,16 +73,20 @@ test("multi-tool turn: every tool kind, in order, with the details a user sees",
   }
 });
 
-test("an extension's status and widget change, and go once it clears them", async () => {
+test("an extension's status and widget change, and go once it clears them; the others stay in their places", async () => {
   const ui = (status?: string, lines?: string[]) => [
     { ui: { method: "setStatus", statusKey: "build", ...(status ? { statusText: status } : {}) } },
     { ui: { method: "setWidget", widgetKey: "todo", ...(lines ? { widgetLines: lines } : {}) } },
-    { assistant: { text: "ok" } },
   ];
+  const others = [
+    { ui: { method: "setStatus", statusKey: "tests", statusText: "12 passed" } },
+    { ui: { method: "setWidget", widgetKey: "notes", widgetLines: ["ask Ann"] } },
+  ];
+  const ok = { assistant: { text: "ok" } };
   const h = await startHost({ name: "ext-ui", scenario: { prompts: [
-    { match: "start", steps: ui("building", ["1. compile"]) },
-    { match: "next", steps: ui("testing", ["1. compile", "2. test"]) },
-    { match: "end", steps: ui() },
+    { match: "start", steps: [...ui("building", ["1. compile"]), ...others, ok] },
+    { match: "next", steps: [...ui("testing", ["1. compile", "2. test"]), ok] },
+    { match: "end", steps: [...ui(), ok] },
   ] } });
   try {
     const c = h.client;
@@ -94,9 +98,10 @@ test("an extension's status and widget change, and go once it clears them", asyn
       const read = (spans: any[]) => spans.map((s) => s.text).join("");
       return [c.state.statuses.map((s: any) => [s.key, read(s.spans)]), c.state.widgets.map((w: any) => [w.key, w.lines.map(read)])];
     };
-    assert.deepEqual(await shown("start"), [[["build", "building"]], [["todo", ["1. compile"]]]]);
-    assert.deepEqual(await shown("next"), [[["build", "testing"]], [["todo", ["1. compile", "2. test"]]]]);
-    assert.deepEqual(await shown("end"), [[], []]);
+    const [tests, notes] = [["tests", "12 passed"], ["notes", ["ask Ann"]]];
+    assert.deepEqual(await shown("start"), [[["build", "building"], tests], [["todo", ["1. compile"]], notes]]);
+    assert.deepEqual(await shown("next"), [[["build", "testing"], tests], [["todo", ["1. compile", "2. test"]], notes]]);
+    assert.deepEqual(await shown("end"), [[tests], [notes]]);
     h.artifact("extension-ui");
   } finally {
     await h.stop();
