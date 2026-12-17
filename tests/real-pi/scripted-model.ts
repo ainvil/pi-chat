@@ -28,7 +28,7 @@ function scriptOf(text: string): Step[] {
   return lines.every((m) => m !== null) ? lines.map((m) => ({ name: m[1]!, args: JSON.parse(m[2]!) })) : [];
 }
 
-/** The model sends a text in pieces, as a real one does. They are short, so that even a short text comes in several. */
+/** The model sends a text in pieces, as a real one does. The pieces are short, so that even a short text comes in several. */
 const pieces = (text: string) => text.match(/.{1,8}/gs) ?? [];
 
 /** How often the model failed on a user message, by the message's time. */

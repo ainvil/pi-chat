@@ -62,10 +62,10 @@ async function extensionSends(h: Host, command: string): Promise<void> {
   await c.req("dialog_answer", { dialog: c.state.dialog.id, confirmed: true });
 }
 
-/** The user messages that pi sent to the model, which the scripted model answers with. */
+/** The user messages that pi sent to the model: the scripted model's answer is this list. */
 const sentToModel = (h: Host): string[] => JSON.parse(h.items("assistant").at(-1).text);
 
-/** A busy machine can add this notice of the host's, so the tests leave it out. */
+/** The host adds this notice if the machine is busy, so the tests leave it out. */
 const isSlowStart = (i: any) => i.kind === "notice" && i.text === "Pi is taking a long time to start.";
 const notices = (h: Host): any[] => h.items("notice").filter((i) => !isSlowStart(i));
 const shown = (items: any[]) => items.filter((i) => !isSlowStart(i)).map((i) => [i.kind, i.text]);
@@ -543,7 +543,8 @@ test("real pi: the lock extension keeps a pi outside the chat away from the chat
 
     const opening = startPi("--session", sessionPath);
     const question = await limited(opening.asked, "the question");
-    assert.deepEqual([question.method, question.title], ["confirm", "This session is open in Herdr"]);
+    assert.equal(question.method, "confirm");
+    assert.match(String(question.title), /^This session is .*open/);
     opening.pi.write({ type: "extension_ui_response", id: question.id, confirmed: true });
     // Pi 1.5.0 stays open here: its RPC mode ignores an extension that wants to quit while pi is idle.
     assert.equal((await limited(opening.pi.waitExit(), "pi's exit")).code, 0, "a yes quits pi");

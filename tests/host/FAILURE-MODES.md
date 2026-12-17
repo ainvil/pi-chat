@@ -259,4 +259,6 @@ CI installs a fixed version of Pi for them.
 | Pi doesn't say any more that a run is over, so every run ends 3 s late, through the `get_state` probe | "a new chat": the host's log has no "settled by get_state probe" |
 | The session lock doesn't work with a newer Pi, and two Pis write one session | "a second chat can't open a session", "the lock extension" |
 | A newer Pi keeps its sessions in another folder, and the list of every folder's sessions misses some | not covered (this folder's list also reads the folder of the chat's own session) |
+| A newer Pi drops `turn_end`, and the usage changes only when the run ends | not covered |
+| A newer Pi drops the number of a retry, and the notice always says "attempt 1" | not covered |
 | A newer Pi writes a `!command` from its terminal UI or the summary of a branch into the session in another form | not covered |
