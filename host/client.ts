@@ -66,7 +66,7 @@ export class ChatClient {
         reject(new Error("Connection closed"));
         this.notify();
       });
-      s.on("connect", () => s.write(JSON.stringify({ t: "hello", v: 1, token, client: kind, ...(deltas ? { deltas: true } : {}) }) + "\n"));
+      s.on("connect", () => s.write(JSON.stringify({ t: "hello", v: 2, token, client: kind, ...(deltas ? { deltas: true } : {}) }) + "\n"));
     });
   }
 

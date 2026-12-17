@@ -8,7 +8,7 @@ import { hostBuild } from "./build.ts";
 import { deltaKind, makeDelta } from "./delta.ts";
 import type { WireItem } from "./timeline.ts";
 
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 const HELLO_TIMEOUT_MS = 5000;
 const MAX_CLIENT_BUFFER = 64 * 1024 * 1024;
 

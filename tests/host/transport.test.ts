@@ -83,7 +83,7 @@ const withoutSeq = ({ seq, ...r }: Rec) => r;
 async function joinWs(h: Host): Promise<WsClient> {
   const ws = new WsClient(h.registry!.wsPort!);
   await ws.opened();
-  ws.send({ t: "hello", v: 1, token: h.registry!.token, client: "mod" });
+  ws.send({ t: "hello", v: 2, token: h.registry!.token, client: "mod" });
   await ws.until(() => ws.records.some((r) => r.t === "snapshot"), 5000, "welcome and snapshot");
   assert.deepEqual(ws.records.slice(0, 2).map((r) => r.t), ["welcome", "snapshot"]);
   return ws;
@@ -173,7 +173,7 @@ test("refused: a wrong token, a silent client and a web page get nothing over th
 
     const wrong = new WsClient(wsPort);
     await wrong.opened();
-    wrong.send({ t: "hello", v: 1, token: "0".repeat(64), client: "mod" });
+    wrong.send({ t: "hello", v: 2, token: "0".repeat(64), client: "mod" });
     await wrong.until(() => wrong.closed, 3000, "a wrong token is closed");
     assert.deepEqual(wrong.records, []);
 

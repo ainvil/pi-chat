@@ -10,7 +10,7 @@ if want dialogs; then
   [ "$(d 'd["dialog"]["title"]')" = "Allow dangerous command?" ] && ok "its title" || fail "title"
   shot dialogs-1-select 0.3
   cmd focus; sleep 0.3 # (keys_or primes the bindings: the window may not be drawn)
-  keys_or "down up enter" '[ "$(d "d[\"lastAnswer\"][\"value\"]")" = Allow ]' "key:down;key:up;key:enter" "↓ ↑ Enter answered Allow, from the keyboard (not the timeout)" quick
+  keys_or "down up enter" '[ "$(d "d[\"lastAnswer\"][\"option\"]")" = 0 ]' "key:down;key:up;key:enter" "↓ ↑ Enter picked the first option, Allow, from the keyboard (not the timeout)" quick
   expect '[ "$(d "d[\"dialog\"][\"method\"]")" = confirm ]' "Allow → the confirm comes next" 8
   cmd focus
   keys_or enter '[ "$(d "d[\"lastAnswer\"][\"confirmed\"]")" = true ]' "key:enter" "Enter answered Yes (selected first; not the timeout)" quick
@@ -76,7 +76,7 @@ if want long-dialog; then
       && ok "the timeline keeps $VH px to scroll in" || fail "the timeline was squeezed to $VH px"
   fi
   cmd focus; sleep 0.3
-  keys_or enter '[ "$(d "d[\"lastAnswer\"][\"value\"]")" = "Allow once" ]' "key:enter" "Enter picked Allow once" quick
+  keys_or enter '[ "$(d "d[\"lastAnswer\"][\"option\"]")" = 0 ]' "key:enter" "Enter picked the first option, Allow once" quick
   expect '[ "$(d "d[\"dialog\"]")" = null ] && [ "$(phase)" = idle ]' "the card closed and the run settled" 10
   shot long-dialog-2-answered 0.4
 
@@ -101,7 +101,7 @@ EOF
     [ "${OUT_PX:-1}" -le 20 ] && ok "the options wrap: nothing is drawn right of the card ($OUT_PX px)" || fail "an option runs past the card's right edge ($OUT_PX light px right of it)"
   fi
   cmd focus; sleep 0.3
-  keys_or "down enter" '[ "$(d "d[\"lastAnswer\"][\"value\"]" | cut -c1-14)" = "release/2026-1" ]' "key:down;key:enter" "↓ Enter picked the second option" quick
+  keys_or "down enter" '[ "$(d "d[\"lastAnswer\"][\"option\"]")" = 1 ]' "key:down;key:enter" "↓ Enter picked the second option" quick
   expect '[ "$(d "d[\"dialog\"]")" = null ] && [ "$(phase)" = idle ]' "the card closed and the run settled" 10
 fi
 

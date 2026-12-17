@@ -46,7 +46,7 @@ export type Handoff = { argv: string[]; terminal: string | null; since: number }
 export type Conflict = { chat: string | null; terminal: string | null; pid: number };
 export type Dialog = {
   id: string; method: "select" | "confirm" | "input" | "editor"; title: string;
-  message?: string; options?: string[]; placeholder?: string; prefill?: string; timeoutAt?: number;
+  message?: string; options?: { id: string; text: string }[]; placeholder?: string; prefill?: string; timeoutAt?: number;
 };
 export type ChatState = {
   phase: Phase;
@@ -891,7 +891,7 @@ export class Chat {
     const d: Dialog = { id, method: ask.kind, title };
     if (typeof ask.message === "string") d.message = stripAnsi(ask.message);
     if (Array.isArray(ask.options)) {
-      d.options = ask.options.map((o) => stripAnsi(o));
+      d.options = ask.options.map((o, i) => ({ id: String(i), text: stripAnsi(o) }));
       this.dialogOptions.set(id, ask.options);
     }
     if (typeof ask.placeholder === "string") d.placeholder = stripAnsi(ask.placeholder);
@@ -1228,7 +1228,7 @@ export class Chat {
     return {};
   }
 
-  dialogAnswer(args: { dialog?: string; value?: unknown; confirmed?: unknown; cancelled?: unknown }): Record<string, never> {
+  dialogAnswer(args: { dialog?: string; option?: unknown; value?: unknown; confirmed?: unknown; cancelled?: unknown }): Record<string, never> {
     const id = String(args.dialog ?? "");
     const d = this.dialogs.find((x) => x.id === id);
     if (!d) throw new Error("That dialog is no longer open");
@@ -1238,16 +1238,13 @@ export class Chat {
     else if (d.method === "confirm") {
       if (typeof args.confirmed !== "boolean") throw new Error("confirm needs `confirmed: true|false`");
       resp = { confirmed: args.confirmed };
+    } else if (d.method === "select") {
+      const i = (d.options ?? []).findIndex((o) => o.id === args.option);
+      if (i < 0) throw new Error("select needs `option`: an id from the dialog's `options`");
+      resp = { value: this.dialogOptions.get(id)![i]! };
     } else {
       if (typeof args.value !== "string") throw new Error(`${d.method} needs a string \`value\``);
-      let value = args.value;
-      if (d.method === "select" && d.options) {
-        // The chat sends the text it shows, but the extension looks for the option as it gave it.
-        const i = d.options.indexOf(value);
-        if (i < 0) throw new Error("Not one of the options");
-        value = this.dialogOptions.get(id)![i]!;
-      }
-      resp = { value };
+      resp = { value: args.value };
     }
     agent.answer(id, resp);
     this.removeDialog(id);
