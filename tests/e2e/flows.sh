@@ -618,8 +618,8 @@ if want folder; then
   expect '[ "$(d "d[\"connection\"][\"status\"]")" = failed ]' "the start fails" 15
   d 'd["connection"]["error"]' | grep -qF "folder $GONE doesn't exist" && ok "the error names the missing folder" || fail "error: $(d 'd["connection"]["error"]')"
   stays_failed && ok "it stays failed, no retry loop (12 s)" || fail "it went back to starting"
-  SHORT=
-  needs_frames "the height of a short error" && SHORT=$(d 'd["viewH"]')
+  VIEWH_SHORT=
+  needs_frames "the timeline's height with a short error" && VIEWH_SHORT=$(d 'd["viewH"]')
   shot folder-1-missing 0.3
   mkdir -p "$GONE"
   cmd click:restart
@@ -637,11 +637,11 @@ if want folder; then
   shot folder-2-no-start 0.3
   # Node's error has about 20 lines of 20 px each, but its box is at most 240 px high. The row of a short error is at
   # least as high as the Retry button (26 px). So the timeline loses at most 214 px more to the long error.
-  if [ -n "$SHORT" ] && needs_frames "the height of a long error"; then
-    LONG=$(d 'd["viewH"]')
-    python3 -c 'import sys; short, long = map(float, sys.argv[1:]); sys.exit(0 if 100 < short - long < 215 else 1)' "$SHORT" "$LONG" \
-      && ok "the long error leaves the timeline $LONG px, the short one $SHORT px" \
-      || fail "the long error leaves the timeline $LONG px, the short one $SHORT px"
+  if [ -n "$VIEWH_SHORT" ] && needs_frames "the timeline's height with a long error"; then
+    VIEWH_LONG=$(d 'd["viewH"]')
+    python3 -c 'import sys; viewh_short, viewh_long = map(float, sys.argv[1:]); sys.exit(0 if 100 < viewh_short - viewh_long < 215 else 1)' "$VIEWH_SHORT" "$VIEWH_LONG" \
+      && ok "the long error leaves the timeline $VIEWH_LONG px, the short one $VIEWH_SHORT px" \
+      || fail "the long error leaves the timeline $VIEWH_LONG px, the short one $VIEWH_SHORT px"
   fi
   mv "$BASE/settings.saved.json" "$STATE/settings.json"
   cmd click:restart

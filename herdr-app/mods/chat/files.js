@@ -41,7 +41,7 @@ export async function openFile(o) {
   const ed = await editorArgv();
   const argv = /(^|\/)(n?vim?|vi|hx|helix|kak|micro|nano|emacs)$/.test(ed[0]) ? [...ed, `+${o.line || 1}`, o.path] : [...ed, o.path];
   if (!o.space || !o.tab) throw new Error("no tab to open the editor in");
-  const ran = await hcOutput("run", "--bg", "--json", "--no-parent", "--cwd", o.cwd ?? "/", "--label", `herdr.space=${o.space}`,
+  const out = await hcOutput("run", "--bg", "--json", "--no-parent", "--cwd", o.cwd ?? "/", "--label", `herdr.space=${o.space}`,
     "--label", `herdr.tab=${o.tab}`, "--label", "pi-chat.editor=1", "--", ...argv);
-  return { how: "editor", terminal: JSON.parse(ran).address, argv };
+  return { how: "editor", terminal: JSON.parse(out).address, argv };
 }
