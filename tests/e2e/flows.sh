@@ -382,11 +382,14 @@ EOF
   python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); u=[i for i in d["items"] if i["kind"]=="user"][-1]; print(u.get("images"), u.get("imagePaths")); sys.exit(0 if u.get("images")==2 else 1)' "$ART/misc-host.json" >>"$LOG" \
     && ok "the user item carries the images" || fail "no images on the user item"
   if [ -n "$SENT_DRAWN" ] && [ "$(ls "$FR" | wc -l)" -gt 10 ]; then
-    RC=0; "$PY" "$E2E/appears.py" "$FR" "$ART/misc-appears.json" 40,110,220 190,110,100 60,200,90 220,200,60 >>"$LOG" || RC=$?
+    RC=0; VERDICT=$("$PY" "$E2E/appears.py" "$FR" "$ART/misc-appears.json" 40,110,220 190,110,100 60,200,90 220,200,60) || RC=$?
+    # Exit code 137: the system killed the script, as it does when the memory runs out.
+    [ -n "$VERDICT" ] || fail "the new row: appears.py ended without a verdict (exit code $RC; misc-send-frames/)"
+    echo "$VERDICT" >>"$LOG"
     case $RC in
       0) ok "the new row is whole (its text drawn) in the frame its place on screen first changes: no hole, no fade-in ($(ls "$FR" | wc -l | tr -d ' ') frames: misc-appears.json)" ;;
-      2) skip "the new row's first frames (too few frames: $(tail -1 "$LOG"))" ;;
-      *) fail "the new row: $(tail -1 "$LOG") (misc-appears.json, misc-send-frames/)" ;;
+      2) skip "the new row's first frames (too few frames: $VERDICT)" ;;
+      *) fail "the new row: $VERDICT (misc-appears.json, misc-send-frames/)" ;;
     esac
   else
     skip "the new row's first frames (no frames: every shot was the same frame)"
