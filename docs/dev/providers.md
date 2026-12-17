@@ -44,6 +44,6 @@ The table `PI_TOOLS` in `host/providers/pi/tools.ts` maps the names of Pi's tool
 - **Approvals:** Pi has none. An extension can ask with a dialog, which the chat shows.
 - **Follow-ups:** Pi has its own queue for them, but the host holds them itself and sends one per run (protocol.md v3.2).
 - **Steers:** Pi has no ids for messages. The adapter relies on their order to match Pi's echoes with the messages that it sent.
-- **Sessions:** Pi doesn't lock its session files. The host writes a lock next to the file, and the extension `extension/herdr-chat-lock.ts` makes Pi's TUI respect it.
+- **Sessions:** Pi doesn't lock its session files. The host writes a lock next to the file, and the extension `extension/herdr-chat-lock.ts` makes Pi's TUI write and respect the same lock.
 - **`/tui`:** the same extension writes down which session the TUI is on, so the chat continues on that one when the TUI ends.
 - **Cost and context:** Pi reports both.

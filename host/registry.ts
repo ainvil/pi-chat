@@ -43,8 +43,11 @@ export function readRegistry(stateDir: string, chat: string): RegistryEntry | nu
   }
 }
 
-/** `stamp`: the holder's processStamp. Null when `ps` couldn't say, and absent in a lock that herdr-chat wrote before its 0.6. */
-export type LockInfo = { pid: number; chat: string; terminal: string | null; startedAt: number; stamp?: string | null };
+/**
+ * The `chat` is null when Pi has the session open outside a chat (extension/herdr-chat-lock.ts). The `stamp` is the
+ * holder's processStamp: null when `ps` couldn't say, and absent in a lock that herdr-chat wrote before its 0.6.
+ */
+export type LockInfo = { pid: number; chat: string | null; terminal: string | null; startedAt: number; stamp?: string | null };
 
 /**
  * The session's lock. Herdr-chat's host writes the same file, and its lock extension reads it as ours does. The name must
@@ -108,34 +111,38 @@ export function readLock(sessionFile: string): LockInfo | null {
  * a second writer (the mod's orphan sweep ends it). This host didn't see its claim, because it's
  * in another state folder or somebody deleted it. If such a lock records no start time (`ps`
  * couldn't say), its pid must still run this chat's host (its command line).
+ * Pi outside a chat asks with null.
  */
-function heldByOther(l: LockInfo, chat: string): boolean {
+function heldByOther(l: LockInfo, chat: string | null): boolean {
   if (l.pid === process.pid || !processRuns(l.pid, l.stamp)) return false;
-  return l.chat !== chat || !!l.stamp || servesChat(l.pid, chat);
+  return chat === null || l.chat !== chat || !!l.stamp || servesChat(l.pid, chat);
 }
 
-/** The session's lock if another live process holds it, as a host of `chat` sees it. */
-export function lockHolder(sessionFile: string, chat: string): LockInfo | null {
+/** The session's lock if another live process holds it, as a host of `chat` sees it. Pi outside a chat asks with null. */
+export function lockHolder(sessionFile: string, chat: string | null): LockInfo | null {
   const l = readLock(sessionFile);
   return l && heldByOther(l, chat) ? l : null;
 }
 
 /**
- * Takes the lock, unless another live process holds it: returns that one's lock and leaves it in place.
+ * Takes the lock for this process, unless another live process holds it: returns that one's lock and leaves it in place.
  * Of several processes that take a lock at the same moment, exactly one gets it, if the file system has hard links.
+ * Throws if the lock can't be written.
  */
-export function takeLock(sessionFile: string, info: LockInfo): LockInfo | null {
+export function takeLock(sessionFile: string, by: Pick<LockInfo, "chat" | "terminal">): LockInfo | null {
   const path = lockPath(sessionFile);
+  const stamp = processStamp(process.pid);
+  const info: LockInfo = { pid: process.pid, ...by, startedAt: Date.now(), stamp: stamp === "gone" ? null : stamp };
   const text = JSON.stringify(info) + "\n";
-  const mine = `${path}.${info.pid}.mine`;
+  const mine = `${path}.${process.pid}.mine`;
   try {
     atomicWrite(mine, text, 0o644);
-    return linkLock(path, mine, info.chat);
+    return linkLock(path, mine, by.chat);
   } catch {
     // The file system has no hard links, or this process can't write here. Without links, two processes that look at
     // the same moment can both find the lock free and take it.
-    const other = lockHolder(sessionFile, info.chat);
-    if (!other) try { atomicWrite(path, text, 0o644); } catch {}
+    const other = lockHolder(sessionFile, by.chat);
+    if (!other) atomicWrite(path, text, 0o644);
     return other;
   } finally {
     try { unlinkSync(mine); } catch {}
@@ -154,7 +161,7 @@ export function takeLock(sessionFile: string, info: LockInfo): LockInfo | null {
  * A chat's claim (claim.ts) is a folder of numbered files instead. The session's lock has to stay one file, since
  * herdr-chat reads and writes it too.
  */
-function linkLock(path: string, mine: string, chat: string): LockInfo | null {
+function linkLock(path: string, mine: string, chat: string | null): LockInfo | null {
   const next = `${path}.next`;
   for (;;) {
     try {

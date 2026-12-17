@@ -7,7 +7,7 @@ import { once } from "node:events";
 import { copyFileSync, mkdirSync, writeFileSync, rmSync, realpathSync, mkdtempSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { tmpdir } from "node:os";
-import { startHost, idle, sleep, Host } from "./harness.ts";
+import { startHost, startTerminalPi, idle, sleep, Host, FAKE_PI } from "./harness.ts";
 import { readLock, lockPath } from "../../host/registry.ts";
 
 const answered = (text: string) => (x: any) => idle(x) && x.items.some((i: any) => i.kind === "assistant" && i.text === `ok: ${text}`);
@@ -112,6 +112,28 @@ test("conflict: a lock naming the holder's terminal is refused with it; Pi opens
     await c.req("send", { text: "after the holder left" });
     await c.waitFor(answered("after the holder left"), 5000);
     h.artifact("conflict-lock-released");
+  } finally {
+    await h.stop();
+  }
+});
+
+test("conflict: Pi in a terminal has the session open: the chat says so and doesn't open it; once Pi has quit, resume opens it with Pi's messages", async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-cf-terminal-")));
+  const session = join(dir, "sessions", "chat.jsonl");
+  const tui = await startTerminalPi({ dir, cwd: dir }, [FAKE_PI, "--session", session]);
+  await tui.prompt("first in the TUI");
+  const h = await startHost({ name: "cf-terminal", dir, speed: 4, session });
+  try {
+    const c = h.client;
+    await c.waitFor((x) => x.state.phase === "conflict", 10_000, "conflict");
+    assert.deepEqual(c.state.conflict, { chat: null, terminal: null, pid: tui.proc.pid });
+    await tui.prompt("second in the TUI");
+    await tui.quit();
+    await c.req("resume");
+    await c.waitFor(idle, 10_000);
+    assert.deepEqual(h.items("user").map((i) => i.text), ["first in the TUI", "second in the TUI"]);
+    assert.equal(readLock(session)!.chat, "c-test");
+    h.artifact("conflict-terminal");
   } finally {
     await h.stop();
   }
@@ -247,8 +269,7 @@ test("conflict: Pi itself opens a session that another chat has (a `--session` i
     b = await startHost({ name: "cf-own-b", dir: a.dir, chat: "c-b", piArgs: ["--session", file], speed: 4 });
     await b.client.waitFor(idle, 10_000);
     assert.equal(b.client.state.sessionFile, file);
-    const warning = new RegExp(`This session is also open in another chat \\(pid ${a.proc.pid}\\)`);
-    assert.equal(b.items("notice").filter((i) => i.level === "warning" && warning.test(i.text)).length, 1);
+    assert.deepEqual(b.items("notice").filter((i) => i.level === "warning").map((i) => i.text), ["This session is open in another chat. Two writers can corrupt it."]);
     assert.equal(readLock(file)!.chat, "c-a");
     await b.stop();
     assert.equal(readLock(file)!.chat, "c-a", "also once the other chat has closed");
@@ -256,5 +277,31 @@ test("conflict: Pi itself opens a session that another chat has (a `--session` i
   } finally {
     await b?.stop();
     await a.stop();
+  }
+});
+
+test("session lock: a chat that can't write it opens the session anyway and says so, after a start and after a switch", async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-cf-unlocked-")));
+  const [first, second] = ["first", "second"].map((name) => {
+    const file = join(dir, "sessions", `${name}.jsonl`);
+    mkdirSync(lockPath(file), { recursive: true }); // a folder is where the lock should go
+    writeFileSync(file, JSON.stringify({ type: "session", version: 3, id: name, timestamp: new Date().toISOString(), cwd: dir }) + "\n");
+    return file;
+  });
+  const h = await startHost({ name: "cf-unlocked", dir, speed: 4, session: first });
+  const warnings = () => h.items("notice").filter((i) => i.text.startsWith("Could not lock this session: "));
+  try {
+    const c = h.client;
+    for (const file of [first, second]) {
+      if (file === second) await c.req("switch_session", { path: second });
+      await c.waitFor((x) => idle(x) && x.state.sessionFile === file && warnings().length, 10_000, `the warning about ${file}`);
+      assert.equal(warnings().length, 1);
+    }
+    await c.req("new_session");
+    await c.waitFor(() => !warnings().length, 5000, "a session with a lock");
+    assert.equal(readLock(c.state.sessionFile)!.pid, h.proc.pid);
+    h.artifact("conflict-unlocked");
+  } finally {
+    await h.stop();
   }
 });

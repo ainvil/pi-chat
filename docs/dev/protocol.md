@@ -115,6 +115,14 @@ The `stamp` is the process's start time, like a claim's `started`.
   On a file system without hard links, two hosts can still both take the lock.
 - Pi can also open a session by itself, through an extension's command or a `--session` in the user's Pi arguments.
   If another process has the lock of that session, the chat only warns, and the lock stays as it is.
+- If the host can't write the lock, the chat opens the session anyway and shows a warning.
+- Pi outside a chat, as in a terminal, takes the same lock if it has the extension `extension/herdr-chat-lock.ts`.
+  The lock's `chat` and `terminal` are then null.
+  Pi takes the lock when it opens a session.
+  If the session's folder doesn't exist yet, Pi takes the lock when the first run starts.
+  Pi removes the lock when it ends or opens another session, but keeps it through `/reload`.
+  If another live process has the lock, Pi refuses a `/resume` into that session.
+  If Pi starts on such a session, it asks whether to quit.
 
 ## Records: client → host
 
@@ -437,7 +445,7 @@ conflict: { chat: string | null; terminal: string | null; pid: number } | null;
   // start time the lock records, `stamp`). chat may be this same chat: a second host of it, whose claim
   // this one didn't see ("One host per chat": it's in another state dir, or was deleted), which the mod's
   // sweep ends. If that lock has no `stamp`, its pid must still run `serve --chat` for the chat;
-  // chat: null = the lock doesn't name a chat
+  // chat: null = Pi has the session open outside a chat, as in a terminal (extension/herdr-chat-lock.ts)
 queue: { steering: string[]; followUp: string[];
          steeringFrom?: (string | null)[]; followUpFrom?: (string | null)[] };
   // aligned with the texts: the `from` of an `hc send` report (e.g. "t7 review"), null = the user. Present only when some entry has a sender.
@@ -450,7 +458,7 @@ queue: { steering: string[]; followUp: string[];
 |---|---|---|---|
 | `handoff` | | `{sessionFile, argv}` | as before, plus: `state.handoff` is set and the host watches the hand-off. Pi's argv is now `["env", "HERDR_CHAT_HANDOFF=<stateDir>/handoff/<chat>.json", "pi", "--session", <file>]`. Asking again during a hand-off returns the same argv. Refused in `conflict` |
 | `handoff_started` | `terminal` (the TUI terminal's hc address) | `{}` | from then on the host polls `hc get <terminal> --json` every 2 s. Idempotent: a reloaded mod can send it again. Error if not in a hand-off |
-| `resume` | | `{}` | works at any time. From a hand-off: reads `<stateDir>/handoff/<chat>.json`; if its `sessionFile` differs and exists, resumes that one (registry updated, an info notice). If the TUI still runs, resumes anyway with a warning notice. In `conflict`: re-checks, stays in conflict (no error) if still held |
+| `resume` | | `{}` | works at any time. From a hand-off: reads `<stateDir>/handoff/<chat>.json`; if its `sessionFile` differs and exists, resumes that one (registry updated, an info notice). Waits up to 3 s for the TUI to end. If it still runs then: phase `conflict` if it holds the session's lock, else resumes anyway with a warning notice. In `conflict`: re-checks, stays in conflict (no error) if still held |
 | `take_over` | | `{}` | in `conflict` with another chat: connects to it through its registry, sends `shutdown`, waits for its pid to exit (15 s), then opens the session. Errors: "…outside a chat (pid N). Quit it there, then use resume." when `conflict.chat` is null; "Can't reach the other chat…" / "…did not close…" |
 | `new_session` | | `{}` | in `conflict`: leaves it and starts a new session |
 | `switch_session` | `path` | `{}` | a path another chat holds → stops the agent, phase `conflict` on that path (timeline emptied). In `conflict`: tries `path` |

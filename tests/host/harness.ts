@@ -8,6 +8,7 @@ import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { ChatClient } from "../../host/client.ts";
+import { unwrapEnv } from "../../host/process.ts";
 import { readRegistry } from "../../host/registry.ts";
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -16,6 +17,7 @@ export const SCENARIOS = join(ROOT, "tests", "fake-pi", "scenarios");
 export const FIXTURES = join(ROOT, "tests", "fixtures");
 export const ARTIFACTS = join(ROOT, "tests", "artifacts", "host");
 export const HOST_ENTRY = join(ROOT, "host", "main.ts");
+export const LOCK_EXTENSION = join(ROOT, "extension", "herdr-chat-lock.ts");
 
 export type HostOptions = {
   name: string;
@@ -231,6 +233,54 @@ export class Host {
 
 export async function startHost(opts: HostOptions): Promise<Host> {
   return new Host(opts).start();
+}
+
+const terminalPis: ChildProcess[] = [];
+after(() => terminalPis.forEach((p) => p.kill("SIGKILL")));
+
+/** The person's own Pi in a terminal: fake-pi stands in for it, driven over RPC. */
+export type TerminalPi = {
+  proc: ChildProcess;
+  exited: Promise<void>;
+  send: (cmd: object) => void;
+  /** Sends a message and waits for the end of its run. */
+  prompt: (message: string) => Promise<void>;
+  quit: () => Promise<void>;
+};
+
+/** Runs `argv` (a hand-off's, or fake-pi with its arguments) with the lock extension, and waits until it has opened its session. */
+export async function startTerminalPi(at: { dir: string; cwd: string }, argv: string[], opts: { extension?: boolean } = {}): Promise<TerminalPi> {
+  const { env: own, argv: [program, ...args] } = unwrapEnv(argv);
+  const env: NodeJS.ProcessEnv = { ...process.env, FAKE_PI_SPEED: "4", ...own };
+  delete env.HERDR_CHAT_HOST;
+  if (opts.extension !== false) args.push("-e", LOCK_EXTENSION);
+  const proc = spawn(program!, ["--mode", "rpc", ...args, "--session-dir", join(at.dir, "sessions")], { stdio: ["pipe", "pipe", "inherit"], env, cwd: at.cwd });
+  terminalPis.push(proc);
+  let out = "";
+  proc.stdout!.on("data", (d) => (out += d));
+  const exited = new Promise<void>((r) => proc.on("exit", () => r()));
+  const send = (cmd: object) => void proc.stdin!.write(JSON.stringify(cmd) + "\n");
+  const until = async (what: RegExp, count: number) => {
+    const t0 = Date.now();
+    while ((out.match(what) ?? []).length < count) {
+      if (Date.now() - t0 > 5000) throw new Error(`Pi in the terminal never wrote ${what} ${count}x:\n${out}`);
+      await sleep(20);
+    }
+  };
+  let prompts = 0;
+  send({ type: "get_state" });
+  await until(/"command":"get_state"/g, 1);
+  return {
+    proc, exited, send,
+    prompt: (message) => {
+      send({ type: "prompt", message });
+      return until(/"type":"agent_settled"/g, ++prompts);
+    },
+    quit: () => {
+      proc.stdin!.end();
+      return exited;
+    },
+  };
 }
 
 export const idle = (c: ChatClient) => c.state.phase === "idle";

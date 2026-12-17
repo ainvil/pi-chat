@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // fake-pi: a scriptable stand-in for `pi --mode rpc`. No dependencies.
 // LF-framed JSONL on stdin/stdout, like Pi. See README.md for the scenario format.
-import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync, renameSync } from "node:fs";
+import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync } from "node:fs";
 import { randomUUID, randomBytes } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
+import { pathToFileURL } from "node:url";
 
 const VERSION = "1.5.0";
 const argv = process.argv.slice(2);
@@ -50,6 +51,11 @@ log({ type: "_start", pid: process.pid, ppid: process.ppid, argv, env: { HERDR_C
 // ---------- stdin framing (LF only, never U+2028) ----------
 let stdinBuf = Buffer.alloc(0);
 let onCommand = () => {};
+let onQuit = () => {};
+function quit() {
+  onQuit();
+  process.exit(0);
+}
 function startReading() {
   process.stdin.on("data", (chunk) => {
     stdinBuf = Buffer.concat([stdinBuf, chunk]);
@@ -74,7 +80,7 @@ function startReading() {
       }
     }
   });
-  process.stdin.on("end", () => process.exit(0));
+  process.stdin.on("end", quit);
 }
 
 // Like Pi, stay alive until stdin closes, even while nothing is scheduled.
@@ -82,6 +88,15 @@ const keepAlive = setInterval(() => {}, 1 << 30);
 void keepAlive;
 const sleepRaw = (ms) => new Promise((r) => setTimeout(r, ms));
 const scaled = (ms) => Math.max(0, Math.round(ms / SPEED));
+
+// With `-e <file>`, fake-pi loads an extension, as Pi does. The extension hears when a session or a run starts and when
+// a session ends, and it has no UI.
+const extension = {};
+if (flag("-e")) {
+  const { default: factory } = await import(pathToFileURL(resolve(flag("-e"))).href);
+  factory({ on: (name, handler) => void (extension[name] = handler) });
+  for (const signal of ["SIGTERM", "SIGHUP"]) process.on(signal, quit);
+}
 
 if (replayPath) {
   runReplay(replayPath);
@@ -164,22 +179,20 @@ function runScenario() {
     return { msgs, name };
   }
 
-  // Like herdr-chat-lock's hand-off report: a TUI started by a chat's hand-off
-  // writes every session it opens to HERDR_CHAT_HANDOFF.
-  function reportHandoff() {
-    const out = process.env.HERDR_CHAT_HANDOFF;
-    if (!out || process.env.HERDR_CHAT_HOST === "1" || !S.sessionFile) return;
-    mkdirSync(dirname(out), { recursive: true });
-    writeFileSync(`${out}.${process.pid}.tmp`, JSON.stringify({ sessionFile: S.sessionFile, pid: process.pid, at: Date.now() }));
-    renameSync(`${out}.${process.pid}.tmp`, out);
+  function extensionEvent(type, event = {}) {
+    extension[type]?.({ type, ...event }, { hasUI: false, sessionManager: { getSessionFile: () => S.sessionFile ?? undefined } });
+  }
+
+  onQuit = () => extensionEvent("session_shutdown", { reason: "quit" });
+
+  // The extension hears that the old session ends, then that the new one, opened by `open`, has started.
+  function replaceSession(reason, open) {
+    extensionEvent("session_shutdown", { reason });
+    open();
+    extensionEvent("session_start", { reason });
   }
 
   function openSession(path, fallbackHistory) {
-    openSessionFile(path, fallbackHistory);
-    reportHandoff();
-  }
-
-  function openSessionFile(path, fallbackHistory) {
     S.messages = [];
     S.lastEntryId = null;
     S.headerWritten = false;
@@ -232,6 +245,7 @@ function runScenario() {
 
   const sessionArg = flag("--session");
   openSession(sessionArg, sessionArg || scenario.historyAlways ? scenario.history : undefined);
+  extensionEvent("session_start", { reason: "startup" });
 
   // ---------- run context / interruptible waits ----------
   function makeCtx(kind) {
@@ -501,6 +515,7 @@ function runScenario() {
     const ctx = makeCtx(autonomous ? "autonomous" : "prompt");
     S.run = ctx;
     out({ type: "agent_start" });
+    extensionEvent("agent_start");
     out({ type: "turn_start" });
     if (text !== undefined) emitMessage(userMessage(text, images), ctx);
     let script = steps ?? pickPrompt(text ?? "");
@@ -694,7 +709,7 @@ function runScenario() {
       if (scenario.cancelNewSession) return respond(rec.id, "new_session", { cancelled: true });
       stopRun(() => {
         S.sessionName = null;
-        openSession(undefined);
+        replaceSession("new", () => openSession(undefined));
         S.lastUsage = null;
         respond(rec.id, "new_session", { cancelled: false });
       });
@@ -704,7 +719,7 @@ function runScenario() {
       if (!p || (!existsSync(p) && !scenario.sessions?.[p])) return respond(rec.id, "switch_session", undefined, `Session not found: ${p}`);
       stopRun(() => {
         S.sessionName = scenario.sessions?.[p]?.name ?? null;
-        openSession(p, scenario.sessions?.[p]?.history);
+        replaceSession("resume", () => openSession(p, scenario.sessions?.[p]?.history));
         respond(rec.id, "switch_session", { cancelled: false });
       });
     },
@@ -721,13 +736,15 @@ function runScenario() {
       stopRun(() => {
         const parent = S.sessionFile;
         S.sessionName = null;
-        openSessionFile(undefined);
-        if (S.sessionFile) {
-          mkdirSync(dirname(S.sessionFile), { recursive: true });
-          writeFileSync(S.sessionFile, JSON.stringify({ type: "session", version: 3, id: S.sessionId, timestamp: new Date().toISOString(), cwd, parentSession: parent }) + "\n");
-          S.headerWritten = true;
-        }
-        for (const e of entries.slice(0, i)) persist(e.message);
+        replaceSession("fork", () => {
+          openSession(undefined);
+          if (S.sessionFile) {
+            mkdirSync(dirname(S.sessionFile), { recursive: true });
+            writeFileSync(S.sessionFile, JSON.stringify({ type: "session", version: 3, id: S.sessionId, timestamp: new Date().toISOString(), cwd, parentSession: parent }) + "\n");
+            S.headerWritten = true;
+          }
+          for (const e of entries.slice(0, i)) persist(e.message);
+        });
         S.lastUsage = null;
         respond(rec.id, "fork", { text: textOfContent(entries[i].message.content), cancelled: false });
       });
