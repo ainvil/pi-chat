@@ -160,6 +160,7 @@ export class Chat {
   private urgentQueued = false;
 
   private dialogs: Dialog[] = [];
+  private dialogOptions = new Map<string, string[]>(); // dialog id -> a select's options as the extension gave them, with their ANSI
   private dialogRun = new Map<string, number>(); // dialog id -> the run it opened in
   private dialogTimers = new Map<string, NodeJS.Timeout>();
   private statusMap = new Map<string, Span[]>();
@@ -889,9 +890,12 @@ export class Chat {
     const title = stripAnsi(ask.title) || "Pi asks";
     const d: Dialog = { id, method: ask.kind, title };
     if (typeof ask.message === "string") d.message = stripAnsi(ask.message);
-    if (Array.isArray(ask.options)) d.options = ask.options.map((o) => stripAnsi(o));
-    if (typeof ask.placeholder === "string") d.placeholder = ask.placeholder;
-    if (typeof ask.prefill === "string") d.prefill = ask.prefill;
+    if (Array.isArray(ask.options)) {
+      d.options = ask.options.map((o) => stripAnsi(o));
+      this.dialogOptions.set(id, ask.options);
+    }
+    if (typeof ask.placeholder === "string") d.placeholder = stripAnsi(ask.placeholder);
+    if (typeof ask.prefill === "string") d.prefill = stripAnsi(ask.prefill);
     if (ask.timeoutAt !== undefined) {
       d.timeoutAt = ask.timeoutAt;
       // The agent resolves it itself at the timeout; drop it then.
@@ -916,6 +920,7 @@ export class Chat {
     if (t) clearTimeout(t);
     this.dialogTimers.delete(id);
     this.dialogRun.delete(id);
+    this.dialogOptions.delete(id);
     if (i < 0) return false;
     this.dialogs.splice(i, 1);
     this.syncDialogs();
@@ -1235,8 +1240,14 @@ export class Chat {
       resp = { confirmed: args.confirmed };
     } else {
       if (typeof args.value !== "string") throw new Error(`${d.method} needs a string \`value\``);
-      if (d.method === "select" && d.options && !d.options.includes(args.value)) throw new Error("Not one of the options");
-      resp = { value: args.value };
+      let value = args.value;
+      if (d.method === "select" && d.options) {
+        // The chat sends the text it shows, but the extension looks for the option as it gave it.
+        const i = d.options.indexOf(value);
+        if (i < 0) throw new Error("Not one of the options");
+        value = this.dialogOptions.get(id)![i]!;
+      }
+      resp = { value };
     }
     agent.answer(id, resp);
     this.removeDialog(id);

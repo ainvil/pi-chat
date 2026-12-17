@@ -60,6 +60,8 @@ the test that has to catch it; "not covered" rows are known gaps.
 | A dialog racing the settle: dialog lost or status not `blocked` | `dialogs.test.ts` "an extension command's dialog outside a run": a dialog with no run; status `blocked`, answer still delivered |
 | A dialog's timeout: Pi resolves it but the card stays | `dialogs.test.ts` "a select and a confirm with a timeout": the confirm times out and disappears |
 | A confirm's No reaches Pi as a Yes, or as a cancelled dialog | `dialogs.test.ts` "a confirm: Yes and No reach Pi": Pi goes on with the step for each answer |
+| An extension gave its options colours, and can't find the answer among them | `dialogs.test.ts` "a select with coloured options": the chat shows plain text, Pi gets each option as the extension gave it |
+| An input's placeholder or an editor's prefill shows its colour codes as text | `dialogs.test.ts` "an input's placeholder and an editor's prefill" |
 
 ## Abort and queue
 

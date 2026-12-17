@@ -185,7 +185,7 @@ type Span = { text: string; fg?: string; bg?: string; bold?: true; dim?: true; i
 type Dialog = {
   id: string;                    // Pi's extension_ui_request id
   method: "select" | "confirm" | "input" | "editor";
-  title: string; message?: string; options?: string[]; placeholder?: string; prefill?: string;
+  title: string; message?: string; options?: string[]; placeholder?: string; prefill?: string;  // ANSI stripped
   timeoutAt?: number;            // epoch ms, when Pi auto-resolves it
 };
 
@@ -305,7 +305,7 @@ type ToolDetail =
 |---|---|---|---|
 | `send` | `text`, `images?: string[]` (abs paths), `mode?: "auto"\|"steer"\|"followUp"` | `{disposition: "started"\|"queued"\|"handled"\|"pending"}` | `auto`: steer while working, else prompt. `followUp` while working: held by the host until the run settles (v3.2). A leading `/name` that is a host built-in runs that built-in. Pi's prompt reply can come late or never (an extension command waiting on a dialog or `custom()`), so the host answers with Pi's `disposition` if it arrives within 1.5 s, else `pending`. Later failures arrive as a toast + notice |
 | `abort` | | `{restored: string[]}` | `clear_queue` then `abort`. `restored` is the queued text, for the composer: the steers, then the follow-ups |
-| `dialog_answer` | `dialog`, one of `value` / `confirmed` / `cancelled: true` | `{}` | |
+| `dialog_answer` | `dialog`, one of `value` / `confirmed` / `cancelled: true` | `{}` | a select's `value` is one of the dialog's `options`; the extension gets that option as it gave it, with its ANSI |
 | `ack_editor_text` | | `{}` | clears `state.editorText` |
 | `models` | | `{models: {provider,id,name,reasoning,enabled}[]}` | `enabled` = in the user's `enabledModels` |
 | `set_model` | `provider`, `modelId` (or `model: "provider/id"`) | `{}` | not `id`: that is the request's own id |

@@ -31,10 +31,11 @@ export type ModelInfo = { provider: string; id: string; name: string; reasoning:
 // ---------------------------------------------------------------- asks
 
 /**
- * An extension's dialog. The core strips ANSI from `title`, `message` and
- * `options`. A select answers `value` (the stripped option), a confirm
- * `confirmed`, input and editor `value`. `timeoutAt`: the agent resolves the
- * ask itself then, and the core drops it.
+ * An extension's dialog.
+ * The core strips the ANSI from its texts before the chat gets them.
+ * A select answers `value`: the option as it is in `options`, with its ANSI.
+ * A confirm answers `confirmed`, an input and an editor `value`.
+ * At `timeoutAt`, the agent resolves the ask itself, and the core drops it.
  */
 export type Ask = {
   id: string; kind: "select" | "confirm" | "input" | "editor"; title: string;

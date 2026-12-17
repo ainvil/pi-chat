@@ -66,6 +66,52 @@ test("a confirm: Yes and No reach Pi", async () => {
   }
 });
 
+test("a select with coloured options: the chat gets plain text, Pi the option as the extension gave it", async () => {
+  // As `theme.fg` and `theme.bold` write them, then a link (OSC 8).
+  const options = ["\u001b[32mAllow\u001b[39m", "Deny", "\u001b[1m\u001b[31mAlways\u001b[39m\u001b[22m\u001b[2m (this session)\u001b[22m", "\u001b]8;;https://pi.dev\u0007Docs\u001b]8;;\u0007"];
+  const shown = ["Allow", "Deny", "Always (this session)", "Docs"];
+  const h = await startHost({ name: "coloured-select", scenario: { default: [{ dialog: { method: "select", title: "Go on?", options } }, { assistant: { text: "Done." } }] } });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    for (const value of shown) {
+      await c.req("send", { text: "clean up" });
+      await c.waitFor((x) => x.state.dialog?.method === "select", 5000, "the card");
+      assert.deepEqual(c.state.dialog.options, shown);
+      await c.req("dialog_answer", { dialog: c.state.dialog.id, value });
+      await c.waitFor((x) => idle(x) && x.state.dialog === null, 5000, "answered");
+    }
+    assert.deepEqual(h.piCommands().filter((x) => x.type === "extension_ui_response").map((a) => a.value), options);
+    h.artifact("coloured-select");
+  } finally {
+    await h.stop();
+  }
+});
+
+test("an input's placeholder and an editor's prefill reach the chat without their colours", async () => {
+  const h = await startHost({
+    name: "coloured-fields",
+    scenario: { default: [
+      { dialog: { method: "input", title: "Name?", placeholder: "\u001b[2mtype here\u001b[22m" } },
+      { dialog: { method: "editor", title: "Plan?", prefill: "\u001b[31mLine 1\u001b[39m\n\tLine 2" } },
+      { assistant: { text: "Done." } },
+    ] },
+  });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    await c.req("send", { text: "plan it" });
+    await c.waitFor((x) => x.state.dialog?.method === "input", 5000, "the input");
+    assert.equal(c.state.dialog.placeholder, "type here");
+    await c.req("dialog_answer", { dialog: c.state.dialog.id, value: "Ada" });
+    await c.waitFor((x) => x.state.dialog?.method === "editor", 5000, "the editor");
+    assert.equal(c.state.dialog.prefill, "Line 1\n\tLine 2");
+    h.artifact("coloured-fields");
+  } finally {
+    await h.stop();
+  }
+});
+
 test("an extension command's dialog outside a run: handled, blocked status, answered after the reply race", async () => {
   const h = await startHost({ name: "cmd-dialog", scenario: "dialogs.json", speed: 1 });
   try {
