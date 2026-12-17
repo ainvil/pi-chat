@@ -22,7 +22,8 @@ For the ways in which the host can fail, and which of them a test catches, see [
 
 There are two ways to run these tests, on a Mac and in Docker.
 Both run the same flows, with the fake pi.
-CI runs them in Docker for every pull request, and on a Mac in the merge queue.
+CI runs them in Docker for every pull request.
+GitHub runs them on a Mac before each [release](#releases), and when you start them yourself.
 If a flow fails there, the run keeps its screenshots and logs as an artifact.
 
 The flows form five suites by what they test: `composer`, `timeline`, `menus`, `host` and `panes`.
@@ -37,6 +38,31 @@ CI has one job per suite, such as `e2e-composer (Linux)`, and fails if a flow is
 
 To look at the chat while you change it, run `tests/e2e/dev.sh`.
 It keeps such a private app running, and `tests/e2e/dev-ctl.sh` drives it.
+
+## Releases
+
+A release is a tag on a commit of `main`, such as `v0.1.0`, with notes that GitHub makes from the merged pull requests.
+There is nothing to build, and `package.json` keeps the version `0.0.0`.
+
+To release `main`, start the workflow `release` with a version:
+
+```sh
+gh workflow run release.yml --repo ainvil/pi-chat -f version=0.1.0
+```
+
+The workflow runs the app tests on macOS, with one job per suite.
+If they all pass, it releases the commit that it tested.
+
+To run only the tests, on any branch, start it without a version:
+
+```sh
+gh workflow run release.yml --repo ainvil/pi-chat --ref my-branch
+```
+
+The merge queue doesn't run these tests, because GitHub often has too few macOS runners.
+If a job has no runner after 15 minutes, GitHub cancels the job.
+Then choose "Re-run failed jobs" on the page of the run.
+The jobs that have passed don't run again.
 
 ## Research
 

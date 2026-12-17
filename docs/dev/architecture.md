@@ -99,7 +99,9 @@ A script has to do this, with the app home in `$HERDR_APP_HOME`, else `~/.config
 1. Copy `herdr-app/mods/chat/` to `mods/pi-chat/` in the app home, and `herdr-app/mods/new-chat/` to `mods/new-pi-chat/`.
    Herdr names a mod after its folder.
 2. Write `mods/pi-chat/config.json` with the absolute paths of `host` (`bin/herdr-chat-host`), `node` and `pi`.
-   To let open chats offer a restart after an update, it also needs `version` and `build` (both from `herdr-chat-host build`) and `installedAt` (ms; protocol.md v3.5).
+   To let open chats offer a restart after an update, it also needs `build` (from `herdr-chat-host build`) and `installedAt` (ms; protocol.md v3.5).
+   The chat names the update by `version`.
+   Take it from the tag of the [release](README.md#releases), because `package.json` doesn't have it.
 3. Bind a key to `mod.open:new-pi-chat` in Herdr's `keys.json`.
 4. Run `pi install <folder>/extension/herdr-chat-lock.ts`, with the folder that holds `host/`.
    Pi then loads the extension from there, because the extension uses the host's code.

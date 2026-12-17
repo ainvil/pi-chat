@@ -33,11 +33,6 @@ test("menu: Pi's built-ins, with descriptions that name Pi, and its terminal uti
   }
 });
 
-test("menu: /thinking is offered only when there are levels to choose from", () => {
-  const menu = (thinkingLevels: string[]) => commands.builtins({ thinkingLevels, utility: [], tuiCommands: [] }).map((c) => c.name);
-  assert.deepEqual(menu(["low"]).filter((n) => !menu([]).includes(n)), ["thinking"]);
-});
-
 test("menu: an extension's command or a prompt with a built-in's name isn't listed", () => {
   const own = ["copy", "new"].map((name): commands.Command => ({ name, description: "", source: "builtin", handler: "client" }));
   const got = commands.mergeCommands(own, [

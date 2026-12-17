@@ -162,6 +162,19 @@ if want commands; then
   cmd focus; sleep 0.3
   send_text "/thinking high"
   expect '[ "$(d "d[\"thinking\"]")" = high ]' "/thinking high" 8
+  send_text "/model openai-codex/gpt-5.6-luna"
+  expect '[ "$(d "d[\"model\"]")" = openai-codex/gpt-5.6-luna ]' "a model without the level minimal, and with max" 8
+  cmd click:chip:thinking
+  expect '[ "$(d "d[\"picker\"][\"items\"] == [\"off\", \"low\", \"medium\", \"high\", \"xhigh\", \"max\"]")" = true ]' "the thinking picker lists that model's levels" 5
+  shot commands-2c-thinking-levels 0.3
+  cmd key:escape; need '[ "$(d "d[\"picker\"]")" = null ]' "Esc closes it" 5
+  send_text "/model local/tiny"
+  expect '[ "$(d "d[\"model\"]")" = local/tiny ]' "a model without reasoning" 8
+  if needs_frames "the footer of a model without reasoning (drawn)"; then
+    expect '[ "$(d "\"thinking\" not in d[\"footerChips\"]")" = true ]' "the footer has no thinking chip ($(d 'd["footerChips"]'))" 5
+  fi
+  send_text "/thinking"
+  expect '[ "$(d "d[\"flash\"]")" = "Pi has no thinking levels for this model" ] && [ "$(d "d[\"picker\"]")" = null ]' "/thinking says that there are no levels" 5
   type_text "/re"
   expect '[ "$(d "\"resume\" in d[\"menu\"][\"items\"] and \"reload\" in d[\"menu\"][\"items\"]")" = true ]' "/re: resume and reload" 5
   press esc '[ "$(d "d[\"menu\"]")" = null ]'
@@ -185,6 +198,11 @@ if want commands; then
   shot commands-2b-six-accounts 0.3
   press enter '[ "$(d "d[\"picker\"]")" = null ]'
   expect '[ "$(d "d[\"model\"]")" = claude-code-2/claude-opus-5-5 ]' "Enter there picks the second login's Opus, not the first's" 8
+  # An extension waits for an answer while Pi starts. Pi answers nothing until then, so the chat knows no model.
+  CHAT=$(open_chat starting startup-dialog)
+  expect connected "connected while Pi is still starting" 25
+  cmd "shortcut:cycleEffort"
+  expect '[ "$(d "d[\"flash\"]")" = "Pi hasn'\''t started yet" ]' "the shortcut for the next thinking level says that Pi hasn't started yet" 5
 fi
 
 # --- flow: messages from outside (hc send), with the sender shown -------------------------------

@@ -26,7 +26,6 @@ import { loadImages } from "./clipboard.ts";
 import type { Attachments } from "./attachments.ts";
 import type { ImageFile } from "./imagesize.ts";
 import { Renderer, warmRender } from "./render.ts";
-import { PI_THINKING_LEVELS } from "./providers/pi/adapter.ts";
 import type { PiAdapter } from "./providers/pi/adapter.ts";
 import { AgentError } from "./providers/types.ts";
 import type { AdapterHost, NormalizedEvent, EventOf, Ask, AskAnswer, ModelInfo, AgentModel, ForkPoint } from "./providers/types.ts";
@@ -61,7 +60,7 @@ export type ChatState = {
   agentVersion: string | null;
   model: ModelInfo | null;
   thinking: string | null;
-  /** The levels that the thinking picker offers; [] = no picker. */
+  /** The model's thinking levels, lowest first; [] = it has none, or the agent hasn't answered yet. */
   thinkingLevels: string[];
   usage: { contextTokens: number | null; contextWindow: number | null; percent: number | null; cost: number | null } | null;
   queue: Queue;
@@ -165,8 +164,6 @@ export class Chat {
   private dialogs: Dialog[] = [];
   private dialogRun = new Map<string, number>(); // dialog id -> the run it opened in
   private dialogTimers = new Map<string, NodeJS.Timeout>();
-  private statusMap = new Map<string, Span[]>();
-  private widgetMap = new Map<string, { placement: "aboveEditor" | "belowEditor"; lines: Span[][] }>();
 
   private runActive = false;
   private runAborted = false;
@@ -208,7 +205,7 @@ export class Chat {
     this.catalog = new SessionCatalog(opts.adapter.sessions, opts.cwd, () => this.state.sessionFile);
     this.state = {
       phase: "starting", error: null, cwd: opts.cwd, sessionFile: opts.session, sessionName: null, agentVersion: null,
-      model: null, thinking: null, thinkingLevels: PI_THINKING_LEVELS, usage: null, queue: { steering: [], followUp: [] }, dialog: null, dialogsPending: 0,
+      model: null, thinking: null, thinkingLevels: [], usage: null, queue: { steering: [], followUp: [] }, dialog: null, dialogsPending: 0,
       statuses: [], widgets: [], title: null, editorText: null, commands: [],
       // Until start() knows the session: a client may connect before it runs (main.ts listens first).
       handoff: null, conflict: null, git: null, historyPending: true,
@@ -222,7 +219,7 @@ export class Chat {
 
   /** The slash menu: the built-ins, then the agent's commands. */
   private menu(): Command[] {
-    const builtin = builtins({ thinkingLevels: this.state.thinkingLevels, utility: this.adapter.utilityCommand(), tuiCommands: this.adapter.tuiCommands() });
+    const builtin = builtins({ utility: this.adapter.utilityCommand(), tuiCommands: this.adapter.tuiCommands() });
     return mergeCommands(builtin, this.agentCommands);
   }
 
@@ -554,9 +551,18 @@ export class Chat {
     this.notice("error", msg);
   }
 
+  /**
+   * The agent ended, so its extensions' statuses, widgets and title go.
+   * The next agent doesn't know of them, so it would never clear them.
+   */
+  private clearExtensionUi(): void {
+    this.set({ statuses: [], widgets: [], title: null });
+  }
+
   private onExit(ev: EventOf<"exited">): void {
     for (const t of this.startupTimers) clearTimeout(t);
     this.clearDialogs(false);
+    this.clearExtensionUi();
     const wasStarting = this.state.phase === "starting";
     this.runActive = false;
     this.expectRun = 0;
@@ -588,6 +594,7 @@ export class Chat {
     this.runActive = false;
     this.expectRun = 0;
     this.clearDialogs(false);
+    this.clearExtensionUi();
     this.timeline.closeOpen("aborted");
     if (gen === this.generation) this.releaseLock(); // else another agent has started meanwhile, and needs it
     this.dropQueue();
@@ -650,16 +657,20 @@ export class Chat {
       case "ask":
         this.onAsk(ev.ask);
         return;
-      case "status":
-        if (ev.text !== null) this.statusMap.set(ev.key, toSpans(ev.text.replace(/\n/g, " ")));
-        else this.statusMap.delete(ev.key);
-        this.set({ statuses: [...this.statusMap].map(([k, spans]) => ({ key: k, spans })) });
+      case "status": {
+        const statuses = new Map(this.state.statuses.map((s) => [s.key, s]));
+        if (ev.text !== null) statuses.set(ev.key, { key: ev.key, spans: toSpans(ev.text.replace(/\n/g, " ")) });
+        else statuses.delete(ev.key);
+        this.set({ statuses: [...statuses.values()] });
         return;
-      case "widget":
-        if (ev.lines) this.widgetMap.set(ev.key, { placement: ev.placement, lines: toSpanLines(ev.lines.slice(0, 200)) });
-        else this.widgetMap.delete(ev.key);
-        this.set({ widgets: [...this.widgetMap].map(([k, w]) => ({ key: k, ...w })) });
+      }
+      case "widget": {
+        const widgets = new Map(this.state.widgets.map((w) => [w.key, w]));
+        if (ev.lines) widgets.set(ev.key, { key: ev.key, placement: ev.placement, lines: toSpanLines(ev.lines.slice(0, 200)) });
+        else widgets.delete(ev.key);
+        this.set({ widgets: [...widgets.values()] });
         return;
+      }
       case "title":
         this.set({ title: ev.text ? stripAnsi(ev.text) : null });
         return;
@@ -681,6 +692,9 @@ export class Chat {
       }
       case "model":
         this.set({ model: ev.model });
+        return;
+      case "thinking_levels":
+        this.set({ thinkingLevels: ev.levels });
         return;
       case "thinking":
         this.set({ thinking: ev.level });
@@ -1467,7 +1481,8 @@ export class Chat {
       if (await this.tuiHolder()) return;
       if (this.state.phase !== "handoff" || this.state.handoff?.since !== h.since) return;
       this.opts.log(`hand-off over (${h.terminal ? `terminal ${h.terminal} ended` : "no TUI process left"}): resuming`);
-      await this.resume({ auto: true }).catch((e) => this.opts.log(`resume after the hand-off failed: ${errText(e)}`));
+      // Not awaited: it waits until the agent has started, and the next hand-off can begin before that.
+      void this.resume({ auto: true }).catch((e) => this.opts.log(`resume after the hand-off failed: ${errText(e)}`));
     } finally {
       this.handoffBusy = false;
     }

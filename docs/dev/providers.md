@@ -26,7 +26,7 @@ This is an overview:
 | Tools | `tool_call_start`, `tool_call_delta`, `tool_call`, `tool_started`, `tool_progress`, `tool_ended` |
 | Dialogs of extensions | `ask` |
 | Text around the chat | `status`, `widget`, `title`, `editor_text`, `notice` |
-| Session | `session`, `model`, `thinking`, `version`, `compaction`, `retry` |
+| Session | `session`, `model`, `thinking_levels`, `thinking`, `version`, `compaction`, `retry` |
 | Process | `exited` |
 
 | Commands (core → adapter) | Names |
@@ -44,6 +44,7 @@ The table `PI_TOOLS` in `host/providers/pi/tools.ts` maps the names of Pi's tool
 - **Approvals:** Pi has none. An extension can ask with a dialog, which the chat shows.
 - **Follow-ups:** Pi has its own queue for them, but the host holds them itself and sends one per run (protocol.md v3.2).
 - **Steers:** Pi has no ids for messages. The adapter relies on their order to match Pi's echoes with the messages that it sent.
+- **Thinking levels:** each model has its own. Pi doesn't list them in its state, so the adapter asks for both together. Asked for a level that the model lacks, Pi uses another one and reports no error, so the adapter refuses such a level itself.
 - **Sessions:** Pi doesn't lock its session files. The host writes a lock next to the file, and the extension `extension/herdr-chat-lock.ts` makes Pi's TUI write and respect the same lock.
 - **`/tui`:** the same extension writes down which session the TUI is on, so the chat continues on that one when the TUI ends.
 - **Cost and context:** Pi reports both.
