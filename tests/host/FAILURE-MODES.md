@@ -246,3 +246,16 @@ A chat whose host started before an install runs older code (protocol.md v3.5).
 | A line bigger than one read (a 1.5 MiB brief inlined in the first message, 3 MB of tool output) loses the first message or miscounts | that session: `@/tmp/big.md summarise it`, 3 messages (tool output isn't one) |
 | A rename, a deleted session or a new one doesn't show | after `refresh`: the new name, the file gone, the new one first; without `refresh`, what was read before (protocol) |
 | `pi @brief.md` rows show the brief | `@/tmp/review/brief.task.md go` |
+
+## A newer Pi (`real-pi.test.ts`)
+
+The other tests run a fake Pi or a recording, so they still pass if a newer Pi behaves differently.
+These tests run the real Pi in the version that CI installs, with a scripted model (`tests/real-pi/`).
+
+| Failure | Covered by |
+|---|---|
+| A newer Pi drops or renames an RPC message, a command or a field, and chats break although the other tests pass | a test each for a new chat, tools, streaming and Esc, the queue, a resumed session, the session list, forks, models, compaction, skills, images, dialogs, what an extension sets, a run that an extension starts, and retries |
+| Pi doesn't say any more that a run is over, so every run ends 3 s late, through the `get_state` probe | "a new chat": the host's log has no "settled by get_state probe" |
+| The session lock doesn't work with a newer Pi, and two Pis write one session | "a second chat can't open a session", "the lock extension" |
+| A newer Pi keeps its sessions in another folder, and the list of every folder's sessions misses some | not covered (this folder's list also reads the folder of the chat's own session) |
+| A newer Pi writes a `!command` from its terminal UI or the summary of a branch into the session in another form | not covered |

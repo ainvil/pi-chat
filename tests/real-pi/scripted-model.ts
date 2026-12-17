@@ -1,0 +1,118 @@
+// A pi extension with a model for tests/host/real-pi.test.ts.
+// The model needs neither a login nor the network: the message says what it does.
+// A message is a script if each of its lines is `<step> {json}`:
+//
+//   bash {"command":"ls"}              calls this tool; several lines call several tools in one answer
+//   stall {"text":"Once upon"}         writes this text, then nothing more until it is stopped
+//   stall {"thinking":"Let me see"}    the same, while it thinks
+//   stall {"tool":"write","args":"{"}  the same, in the middle of a tool call
+//   fail {"error":"…","times":1}       fails with this error, this many times
+//
+// With the results of tools, the model answers "Done."
+// It answers any other message with the user messages that it was sent, as JSON.
+// So a test can check what pi told the model, such as after a fork.
+// At a thinking level, the model first thinks "Thinking at <level>."
+import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
+import type { AssistantMessage, AssistantMessageEvent, Context, Message, Model, SimpleStreamOptions, ToolCall } from "@earendil-works/pi-ai";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+
+type Step = { name: string; args: Record<string, any> };
+
+function textOf(m: Message): string {
+  if (typeof m.content === "string") return m.content;
+  return m.content.map((b) => (b.type === "text" ? b.text : b.type === "image" ? `[${b.mimeType}]` : "")).join("\n");
+}
+
+function scriptOf(text: string): Step[] {
+  const lines = text.split("\n").map((line) => /^(\w+) (\{.*\})$/.exec(line));
+  return lines.every((m) => m !== null) ? lines.map((m) => ({ name: m[1]!, args: JSON.parse(m[2]!) })) : [];
+}
+
+/** How often the model failed on a user message, by the message's time. */
+const failures = new Map<number, number>();
+
+async function answer(message: AssistantMessage, context: Context, options: SimpleStreamOptions | undefined, push: (e: AssistantMessageEvent) => void): Promise<void> {
+  const signal = options?.signal;
+  // Pi handles each event before the next one comes, as it does with a model that writes over the network.
+  const send = async (e: AssistantMessageEvent) => {
+    signal?.throwIfAborted();
+    push(e);
+    await new Promise((r) => setImmediate(r));
+  };
+  const stopped = async () => {
+    signal?.throwIfAborted();
+    await new Promise((_, reject) => signal?.addEventListener("abort", () => reject(signal.reason), { once: true }));
+  };
+
+  const write = async (type: "text" | "thinking", text: string, stall = false) => {
+    const contentIndex = message.content.length;
+    const show = (s: string) => (message.content[contentIndex] = type === "text" ? { type, text: s } : { type, thinking: s });
+    show("");
+    await send({ type: `${type}_start`, contentIndex, partial: message });
+    for (let i = 0; i < text.length; i += 40) {
+      show(text.slice(0, i + 40));
+      await send({ type: `${type}_delta`, contentIndex, delta: text.slice(i, i + 40), partial: message });
+    }
+    if (stall) await stopped();
+    await send({ type: `${type}_end`, contentIndex, content: text, partial: message });
+  };
+
+  const call = async (name: string, json: string, stall = false) => {
+    const contentIndex = message.content.length;
+    const toolCall: ToolCall = { type: "toolCall", id: `call_${Date.now()}_${contentIndex}`, name, arguments: {} };
+    message.content.push(toolCall);
+    await send({ type: "toolcall_start", contentIndex, partial: message });
+    await send({ type: "toolcall_delta", contentIndex, delta: json, partial: message });
+    if (stall) await stopped();
+    toolCall.arguments = JSON.parse(json);
+    await send({ type: "toolcall_end", contentIndex, toolCall, partial: message });
+  };
+
+  await send({ type: "start", partial: message });
+  if (options?.reasoning) await write("thinking", `Thinking at ${options.reasoning}.`);
+  if (context.messages.at(-1)?.role === "toolResult") return write("text", "Done.");
+
+  const users = context.messages.filter((m) => m.role === "user");
+  const last = users.at(-1)!;
+  const script = scriptOf(textOf(last));
+  for (const { name, args } of script) {
+    if (name === "fail") {
+      const failed = failures.get(last.timestamp) ?? 0;
+      failures.set(last.timestamp, failed + 1);
+      if (failed < args.times) throw new Error(args.error);
+    } else if (name === "stall") {
+      await (args.tool ? call(args.tool, args.args, true) : args.thinking ? write("thinking", args.thinking, true) : write("text", args.text, true));
+    } else {
+      message.stopReason = "toolUse";
+      await call(name, JSON.stringify(args));
+    }
+  }
+  if (message.stopReason !== "toolUse") await write("text", JSON.stringify(users.map(textOf)));
+}
+
+function streamSimple(model: Model<any>, context: Context, options?: SimpleStreamOptions) {
+  const stream = createAssistantMessageEventStream();
+  const message: AssistantMessage = {
+    role: "assistant", content: [], api: model.api, provider: model.provider, model: model.id, stopReason: "stop", timestamp: Date.now(),
+    usage: { input: 12_000, output: 34, cacheRead: 5, cacheWrite: 6, totalTokens: 12_045, cost: { input: 0.001, output: 0.001, cacheRead: 0, cacheWrite: 0, total: 0.002 } },
+  };
+  answer(message, context, options, (e) => stream.push(e))
+    .then(() => stream.push({ type: "done", reason: message.stopReason as "stop" | "toolUse", message }))
+    .catch((e: Error) => {
+      const reason = options?.signal?.aborted ? "aborted" : "error";
+      stream.push({ type: "error", reason, error: Object.assign(message, { stopReason: reason, errorMessage: e.message }) });
+    })
+    .finally(() => stream.end());
+  return stream;
+}
+
+export default function scriptedModel(pi: ExtensionAPI) {
+  const limits = { cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 100_000, maxTokens: 4096 };
+  pi.registerProvider("fake", {
+    name: "Fake", baseUrl: "http://127.0.0.1:9", apiKey: "none", api: "fake-api", streamSimple,
+    models: [
+      { id: "scripted", name: "Scripted", reasoning: true, input: ["text", "image"], ...limits },
+      { id: "plain", name: "Plain", reasoning: false, input: ["text"], ...limits },
+    ],
+  });
+}
