@@ -154,8 +154,11 @@ keys_or() {
 }
 # TUI: the hand-off's terminal, once the dump shows it. The TUI can start (and log its argv)
 # before the mod's next dump is written, so a read right after the argv check can see null.
+# It also waits until the app lists the terminal, which takes up to about half a second: before
+# that, the chat's Return to chat takes the TUI for one that has ended.
 handoff_tui() {
   until_ '[ "$(d "(d[\"handoff\"] or {}).get(\"terminal\") is not None")" = true ]' 10 || fail "the dump never showed the hand-off's terminal"
+  until_ '[ "$(d "d[\"handoff\"].get(\"seen\")")" = true ]' 10 || fail "the app never listed the hand-off's terminal"
   TUI=$(d 'd["handoff"]["terminal"]')
 }
 # Whether the chat renders frames now (lib.sh draw: on macOS the hidden window
