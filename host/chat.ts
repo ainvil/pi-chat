@@ -1460,7 +1460,8 @@ export class Chat {
       if (await this.tuiHolder()) return;
       if (this.state.phase !== "handoff" || this.state.handoff?.since !== h.since) return;
       this.opts.log(`hand-off over (${h.terminal ? `terminal ${h.terminal} ended` : "no TUI process left"}): resuming`);
-      await this.resume({ auto: true }).catch((e) => this.opts.log(`resume after the hand-off failed: ${errText(e)}`));
+      // Not awaited: it waits until the agent has started, and the next hand-off can begin before that.
+      void this.resume({ auto: true }).catch((e) => this.opts.log(`resume after the hand-off failed: ${errText(e)}`));
     } finally {
       this.handoffBusy = false;
     }

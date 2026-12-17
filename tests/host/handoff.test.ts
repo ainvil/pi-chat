@@ -13,14 +13,14 @@ import { unwrapEnv } from "../../host/process.ts";
 
 const FAKE_HC = join(ROOT, "tests", "fake-hc", "hc.mjs");
 
-async function handoffHost(name: string, graceMs = 60_000): Promise<{ h: Host; hc: string }> {
+async function handoffHost(name: string, graceMs = 60_000, scenario?: object): Promise<{ h: Host; hc: string }> {
   const { realpathSync, mkdtempSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const dir = realpathSync(mkdtempSync(join(tmpdir(), `pich-${name}-`)));
   const hc = join(dir, "hc");
   mkdirSync(hc, { recursive: true });
   const h = await startHost({
-    name, dir, speed: 4,
+    name, dir, speed: 4, ...(scenario ? { scenario } : {}),
     env: { HERDR_CHAT_HC: FAKE_HC, FAKE_HC_DIR: hc, HERDR_CHAT_HANDOFF_POLL_MS: "100", HERDR_CHAT_HANDOFF_GRACE_MS: String(graceMs) },
   });
   return { h, hc };
@@ -105,6 +105,30 @@ test("hand-off: the TUI forks and exits; the host resumes by itself on the sessi
     assert.ok(!existsSync(report), "the report is consumed");
     assert.ok(c.items.some((i) => i.kind === "notice" && /session the terminal UI ended on/.test(i.text)));
     h.artifact("handoff-tui-exits");
+  } finally {
+    await h.stop();
+  }
+});
+
+test("hand-off: the host watches the next one too, if it begins before pi has started after the last one", async () => {
+  const slowStart = { startup: [{ wait: 1200 }], startupBlocksStdin: true };
+  const { h, hc } = await handoffHost("ho-next", undefined, slowStart);
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    const tuiQuits = async (terminal: string) => {
+      await c.req("handoff");
+      setTerminal(hc, terminal, "live");
+      await c.req("handoff_started", { terminal });
+      setTerminal(hc, terminal, "finished");
+      await c.waitFor((x) => x.state.phase === "starting", 10_000, `${terminal} ended: the host resumes by itself`);
+    };
+    await tuiQuits("t-1");
+    await tuiQuits("t-2"); // /tui again, while pi starts
+    await c.req("resume"); // "Return to chat" closed the TUI, and the host saw that before this request came
+    await tuiQuits("t-3");
+    await c.waitFor(idle, 10_000);
+    h.artifact("handoff-next");
   } finally {
     await h.stop();
   }
