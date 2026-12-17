@@ -6,7 +6,7 @@
 // exception is a Trace: what render drew, for checks that need frames.
 
 import * as fs from "fs/promises";
-import { readTextFile } from "herdr";
+import { exec, readTextFile } from "herdr";
 import { stateDir } from "./connection.js";
 
 export class Debug {
@@ -17,6 +17,7 @@ export class Debug {
     this.chat = chat;
     this.snapshot = snapshot;
     this.writes = 0;
+    this.part = `${chat}.${Math.random().toString(36).slice(2)}.part`; // (a chat can be open twice)
     cx.spawn(async () => {
       this.on = (await readTextFile(`${stateDir()}/debug/enabled`)) !== null;
       this.fps = (await readTextFile(`${stateDir()}/debug/fps`)) !== null; // the FPS HUD (gpui-fps) over the chat
@@ -46,8 +47,11 @@ export class Debug {
     }
     cx.spawn(async () => {
       try {
-        await fs.mkdir(`${stateDir()}/debug`, { recursive: true });
-        await fs.writeFile(`${stateDir()}/debug/${this.chat}.json`, body);
+        const dir = `${stateDir()}/debug`;
+        await fs.mkdir(dir, { recursive: true });
+        // fs.writeFile empties the file first: moved into place, so that no check reads half a dump.
+        await fs.writeFile(`${dir}/${this.part}`, body);
+        await exec("/bin/mv", ["-f", `${dir}/${this.part}`, `${dir}/${this.chat}.json`]);
       } catch {
       } finally {
         this.writing = false;
