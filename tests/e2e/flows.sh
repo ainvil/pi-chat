@@ -162,6 +162,19 @@ if want commands; then
   cmd focus; sleep 0.3
   send_text "/thinking high"
   expect '[ "$(d "d[\"thinking\"]")" = high ]' "/thinking high" 8
+  send_text "/model openai-codex/gpt-5.6-luna"
+  expect '[ "$(d "d[\"model\"]")" = openai-codex/gpt-5.6-luna ]' "a model without the level minimal, and with max" 8
+  cmd click:chip:thinking
+  expect '[ "$(d "d[\"picker\"][\"items\"] == [\"off\", \"low\", \"medium\", \"high\", \"xhigh\", \"max\"]")" = true ]' "the thinking picker lists that model's levels" 5
+  shot commands-2c-thinking-levels 0.3
+  cmd key:escape; need '[ "$(d "d[\"picker\"]")" = null ]' "Esc closes it" 5
+  send_text "/model local/tiny"
+  expect '[ "$(d "d[\"model\"]")" = local/tiny ]' "a model without reasoning" 8
+  if needs_frames "the footer of a model without reasoning (drawn)"; then
+    expect '[ "$(d "\"thinking\" not in d[\"footerChips\"]")" = true ]' "the footer has no thinking chip ($(d 'd["footerChips"]'))" 5
+  fi
+  send_text "/thinking"
+  expect '[ "$(d "d[\"flash\"]")" = "Pi has no thinking levels for this model" ] && [ "$(d "d[\"picker\"]")" = null ]' "/thinking says that there are no levels" 5
   type_text "/re"
   expect '[ "$(d "\"resume\" in d[\"menu\"][\"items\"] and \"reload\" in d[\"menu\"][\"items\"]")" = true ]' "/re: resume and reload" 5
   press esc '[ "$(d "d[\"menu\"]")" = null ]'
@@ -185,6 +198,11 @@ if want commands; then
   shot commands-2b-six-accounts 0.3
   press enter '[ "$(d "d[\"picker\"]")" = null ]'
   expect '[ "$(d "d[\"model\"]")" = claude-code-2/claude-opus-5-5 ]' "Enter there picks the second login's Opus, not the first's" 8
+  # An extension waits for an answer while Pi starts. Pi answers nothing until then, so the chat knows no model.
+  CHAT=$(open_chat starting startup-dialog)
+  expect connected "connected while Pi is still starting" 25
+  cmd "shortcut:cycleEffort"
+  expect '[ "$(d "d[\"flash\"]")" = "Pi hasn'\''t started yet" ]' "the shortcut for the next thinking level says that Pi hasn't started yet" 5
 fi
 
 # --- flow: messages from outside (hc send), with the sender shown -------------------------------
@@ -364,11 +382,14 @@ EOF
   python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); u=[i for i in d["items"] if i["kind"]=="user"][-1]; print(u.get("images"), u.get("imagePaths")); sys.exit(0 if u.get("images")==2 else 1)' "$ART/misc-host.json" >>"$LOG" \
     && ok "the user item carries the images" || fail "no images on the user item"
   if [ -n "$SENT_DRAWN" ] && [ "$(ls "$FR" | wc -l)" -gt 10 ]; then
-    RC=0; "$PY" "$E2E/appears.py" "$FR" "$ART/misc-appears.json" 40,110,220 190,110,100 60,200,90 220,200,60 >>"$LOG" || RC=$?
+    RC=0; VERDICT=$("$PY" "$E2E/appears.py" "$FR" "$ART/misc-appears.json" 40,110,220 190,110,100 60,200,90 220,200,60) || RC=$?
+    # Exit code 137: the system killed the script, as it does when the memory runs out.
+    [ -n "$VERDICT" ] || fail "the new row: appears.py ended without a verdict (exit code $RC; misc-send-frames/)"
+    echo "$VERDICT" >>"$LOG"
     case $RC in
       0) ok "the new row is whole (its text drawn) in the frame its place on screen first changes: no hole, no fade-in ($(ls "$FR" | wc -l | tr -d ' ') frames: misc-appears.json)" ;;
-      2) skip "the new row's first frames (too few frames: $(tail -1 "$LOG"))" ;;
-      *) fail "the new row: $(tail -1 "$LOG") (misc-appears.json, misc-send-frames/)" ;;
+      2) skip "the new row's first frames (too few frames: $VERDICT)" ;;
+      *) fail "the new row: $VERDICT (misc-appears.json, misc-send-frames/)" ;;
     esac
   else
     skip "the new row's first frames (no frames: every shot was the same frame)"

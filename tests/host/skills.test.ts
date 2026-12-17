@@ -22,7 +22,8 @@ test("pi: /skill:name shows a pill at once, Pi's expanded echo keeps it, and a r
   const body = "# Diagnose\n\nReproduce first.\nThen bisect.";
   // Pi's real expansion (agent-session.js `_expandSkillCommand`).
   const expanded = `<skill name="diagnose" location="/skills/diagnose/SKILL.md">\nReferences are relative to /skills/diagnose.\n\n${body}\n</skill>\n\n$1`;
-  const scenario = { expandPrompts: { "^/skill:diagnose ([\\s\\S]*)$": expanded }, default: [{ assistant: { text: "done" } }] };
+  // The echo comes a second late. Without this, a busy test process may read it together with the shown item.
+  const scenario = { startDelayMs: 1000, expandPrompts: { "^/skill:diagnose ([\\s\\S]*)$": expanded }, default: [{ assistant: { text: "done" } }] };
   const live = await startHost({ name: "skill-pi", speed: 1, scenario });
   let liveUser: any;
   try {

@@ -100,6 +100,16 @@ the test that has to catch it; "not covered" rows are known gaps.
 
 All of the Linux rows run on any OS (`HERDR_CHAT_PLATFORM=linux`, stand-ins on PATH). What only a Linux machine shows: the real `wl-paste`/`xclip` reading a real session's clipboard, and the chat's Linux keys and paste keys in a Linux Herdr app (no e2e there; `tests/e2e/` drives macOS).
 
+## Thinking levels (`ops.test.ts`, `dialogs.test.ts`; E2E `commands`)
+
+| Failure | Test |
+|---|---|
+| The chat offers a level that Pi's model lacks, or leaves out one that it has | "thinking levels": each model's own, from the start and after a change of the model or the session; E2E `commands`: the picker lists them |
+| Before Pi has answered, the chat offers levels, or says that the model has none | `dialogs.test.ts` "startup dialog: Pi can't read stdin": no levels until Pi answers; E2E `commands`: the shortcut says that Pi hasn't started yet |
+| A level sent right behind a change of the model: Pi still answers about the old model, so the host refuses a level that the new one has, or takes one that it lacks | "a thinking level sent right behind a change of the model" |
+| A typed level that the model lacks: Pi uses another one, and the chat doesn't say so | "a thinking level that the model lacks": the error names the levels that the model has, and Pi keeps its level |
+| On a model without levels, `/thinking low` reaches the model as a prompt, or `/thinking` opens an empty picker | "a thinking level that the model lacks": refused, and Pi gets no prompt; E2E `commands`: `/thinking` says that there are no levels, and the footer has no thinking chip |
+
 ## Crashes and lifecycle
 
 | Failure | Test |
@@ -109,6 +119,7 @@ All of the Linux rows run on any OS (`HERDR_CHAT_PLATFORM=linux`, stand-ins on P
 | A crash leaves no way back | `lifecycle.test.ts` "Pi crashes mid-run": the next send restarts Pi on the same session |
 | Pi doesn't start (a wrong argument, a broken extension), and the chat doesn't say why | `lifecycle.test.ts` "Pi doesn't start, or is killed": the error has Pi's exit code and what it printed; `/reload` starts Pi once the cause is fixed |
 | A `/reload` while Pi runs leaves the old Pi running beside the new one, or starts an empty session | `lifecycle.test.ts` "/reload while Pi runs": the first Pi is gone, the second has the same session and the conversation |
+| After Pi exits or restarts, the chat still shows the statuses, widgets and title of its extensions, such as a list of running subagents | `lifecycle.test.ts` "an extension's status, widget and title go": when Pi exits by itself, and when `/reload` restarts it |
 | Pi never answers at startup (an extension dialog in `session_start`) | `dialogs.test.ts` "startup dialog" |
 | Pi is slow or silent at startup with no dialog | not covered (the 10 s hint and the 45 s error) |
 | The chat's pane closes, and its host and Pi run on, or the host's hidden pane leaves a black tab | `panewatch.test.ts`: the host has the app close the tab (or only its own pane, if the tab has another one), then ends |
@@ -116,6 +127,7 @@ All of the Linux rows run on any OS (`HERDR_CHAT_PLATFORM=linux`, stand-ins on P
 | Leftover processes after shutdown | `ops.test.ts` "shutdown": registry `pid: null`, the Pi pid is gone |
 | The lock not released, or released when another host holds it | `handoff.test.ts` "forks and exits" (released for the TUI); `conflict.test.ts` (the holder keeps it; taken once it's released); `ops.test.ts` "/new"; `lifecycle.test.ts` "Pi crashes mid-run" |
 | The hand-off never ends (the mod's watch is lost) | `handoff.test.ts`: the host resumes when the TUI's terminal finishes, is killed, with no mod connected, and after a mod reload |
+| The host doesn't notice that a TUI has quit, because it still waits for pi to start after the last hand-off | `handoff.test.ts` "the host watches the next one too": `/tui` while pi starts, and a `resume` while pi starts |
 | The chat resumes the old session after a fork or /resume in the TUI | `handoff.test.ts` "forks and exits" |
 | Resuming while the TUI still writes the session | `handoff.test.ts` "terminal is killed": waits for the TUI's pid |
 | Two chats write one session | `conflict.test.ts`: phase `conflict`, `take_over` |
@@ -167,7 +179,7 @@ releases a mod's `net` socket once its build reloads or its view closes.
 |---|---|
 | A card shows the full path of a file in the chat's folder | `tools.test.ts` "a path in the chat's folder" |
 | An extension's tool or an MCP call gets a title without its arguments, or one of several lines | `tools.test.ts` "a command of several lines" |
-| An extension's status or widget stays after the extension cleared it | `stream.test.ts` "an extension's status and widget" |
+| An extension's status or widget stays after the extension cleared it, or the others move or disappear when the extension changes one | `stream.test.ts` "an extension's status and widget" |
 
 ## Terminal
 
@@ -249,3 +261,19 @@ A chat whose host started before an install runs older code (protocol.md v3.5).
 | A line bigger than one read (a 1.5 MiB brief inlined in the first message, 3 MB of tool output) loses the first message or miscounts | that session: `@/tmp/big.md summarise it`, 3 messages (tool output isn't one) |
 | A rename, a deleted session or a new one doesn't show | after `refresh`: the new name, the file gone, the new one first; without `refresh`, what was read before (protocol) |
 | `pi @brief.md` rows show the brief | `@/tmp/review/brief.task.md go` |
+
+## A newer Pi (`real-pi.test.ts`)
+
+The other tests run a fake Pi or a recording, so they still pass if a newer Pi behaves differently.
+These tests run the real Pi with a scripted model (`tests/real-pi/`).
+CI installs a fixed version of Pi for them.
+
+| Failure | Covered by |
+|---|---|
+| A newer Pi drops or renames an RPC message, a command or a field, and chats break although the other tests pass | a test each for a new chat, tools, streaming and Esc, the queue, a resumed session, the session list, forks, models, compaction, skills, images, dialogs, what an extension sets, a run that an extension starts, and retries |
+| Pi doesn't say any more that a run is over, so every run ends 3 s late, through the `get_state` probe | "a new chat": the host's log has no "settled by get_state probe" |
+| The session lock doesn't work with a newer Pi, and two Pis write one session | "a second chat can't open a session", "the lock extension" |
+| A newer Pi keeps its sessions in another folder, and the list of every folder's sessions misses some | not covered (this folder's list also reads the folder of the chat's own session) |
+| A newer Pi drops `turn_end`, and the usage changes only when the run ends | not covered |
+| A newer Pi drops the number of a retry, and the notice always says "attempt 1" | not covered |
+| A newer Pi writes a `!command` from its terminal UI or the summary of a branch into the session in another form | not covered |

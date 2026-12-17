@@ -104,6 +104,30 @@ test("Pi doesn't start, or is killed: the chat says why, and /reload starts it",
   }
 });
 
+for (const [how, command, phase] of [["Pi exits by itself", "/die", "exited"], ["/reload restarts Pi", "/reload", "idle"]] as const) test(`an extension's status, widget and title go when ${how}`, async () => {
+  const h = await startHost({ name: `ext-ui-${command.slice(1)}`, scenario: { extensionCommands: {
+    show: [
+      { ui: { method: "setStatus", statusKey: "build", statusText: "building" } },
+      { ui: { method: "setWidget", widgetKey: "todo", widgetLines: ["1. compile"] } },
+      { ui: { method: "setTitle", title: "Build" } },
+    ],
+    die: [{ crash: 3 }],
+  } } });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    await c.req("send", { text: "/show" });
+    await c.waitFor((x) => idle(x) && x.state.statuses.length === 1 && x.state.widgets.length === 1 && x.state.title === "Build", 5000, "the status, the widget and the title");
+    await c.req("send", { text: command });
+    await c.waitFor((x) => x.state.phase === phase, 10_000, phase);
+    const { statuses, widgets, title } = c.state;
+    assert.deepEqual({ statuses, widgets, title }, { statuses: [], widgets: [], title: null });
+    h.artifact(`extension-ui-${command.slice(1)}`);
+  } finally {
+    await h.stop();
+  }
+});
+
 test("an autonomous run: adopted, labelled by its cause, retry and compaction inside it", async () => {
   const h = await startHost({ name: "autonomous", scenario: "autonomous.json", speed: 1 });
   try {

@@ -27,8 +27,6 @@ const typed = (text: string) => {
 
 type Rec = Record<string, any>;
 
-export const PI_THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh"];
-
 function str(v: unknown): string | undefined {
   return typeof v === "string" ? v : undefined;
 }
@@ -168,6 +166,8 @@ export class PiAdapter {
    * first looks up skill files can't be overtaken (Pi matches echoes by order).
    */
   private sendOrder: Promise<unknown> = Promise.resolve();
+  /** Changes of the model and the thinking level run one at a time: until Pi has switched the model, it answers about the old one. */
+  private changes: Promise<unknown> = Promise.resolve();
 
   constructor(opts: AdapterOptions) {
     this.opts = opts;
@@ -191,9 +191,9 @@ export class PiAdapter {
 
   /**
    * Spawn Pi on `session` (null = a new one). Emits `version`, `session`,
-   * `model` and `thinking` events as they become known. Resolves when Pi
-   * answers; rejects when it doesn't start (an `exited` event follows if the
-   * process died).
+   * `model`, `thinking_levels` and `thinking` events as they become known.
+   * Resolves when Pi answers; rejects when it doesn't start (an `exited` event
+   * follows if the process died).
    */
   async start(session: string | null, host: AdapterHost): Promise<StartInfo> {
     this.host = host;
@@ -216,8 +216,7 @@ export class PiAdapter {
       });
     };
     this.probeVersion(host);
-    const st = (await pi.request("get_state", {}, 0)) as Rec;
-    this.applyState(st);
+    const { st } = await this.readState(0);
     return { streaming: st.isStreaming === true, hasHistory: (st.messageCount ?? 0) > 0 };
   }
 
@@ -234,17 +233,27 @@ export class PiAdapter {
     });
   }
 
-  private applyState(st: Rec): void {
+  /** Asks Pi for its state and its model's thinking levels, and emits both. The requests go out together, so that both answers are about the same model. */
+  private async readState(timeoutMs: number): Promise<{ st: Rec; levels: string[] }> {
+    const pi = this.require();
+    const [st, available] = (await Promise.all([
+      pi.request("get_state", {}, timeoutMs),
+      pi.request("get_available_thinking_levels", {}, timeoutMs),
+    ])) as [Rec, { levels: string[] }];
     const model = mapModel(st.model);
     if (model) this.emit({ type: "model", model });
+    // A model without reasoning has only "off": nothing to choose from.
+    const levels = available.levels.join() === "off" ? [] : available.levels;
+    this.emit({ type: "thinking_levels", levels });
     if (typeof st.thinkingLevel === "string") this.emit({ type: "thinking", level: st.thinkingLevel });
     this.emit({ type: "session", file: typeof st.sessionFile === "string" ? st.sessionFile : null, name: typeof st.sessionName === "string" ? st.sessionName : null });
+    return { st, levels };
   }
 
   private async refreshState(): Promise<void> {
     if (!this.proc) return;
     try {
-      this.applyState((await this.proc.request("get_state", {}, 10_000)) as Rec);
+      await this.readState(10_000);
     } catch {}
   }
 
@@ -701,17 +710,31 @@ export class PiAdapter {
     return [this.opts.command, "--no-session"];
   }
 
-  async setModel(provider: string, id: string): Promise<void> {
-    const m = (await this.require().request("set_model", { provider, modelId: id }, 30_000)) as Rec;
-    const model = mapModel(m);
-    if (model) this.emit({ type: "model", model });
-    await this.refreshState();
+  private inOrder(change: () => Promise<void>): Promise<void> {
+    const run = this.changes.then(change);
+    this.changes = run.catch(() => {});
+    return run;
   }
 
-  async setThinking(level: string): Promise<void> {
-    await this.require().request("set_thinking_level", { level }, 15_000);
-    this.emit({ type: "thinking", level });
-    await this.refreshState();
+  setModel(provider: string, id: string): Promise<void> {
+    return this.inOrder(async () => {
+      const m = (await this.require().request("set_model", { provider, modelId: id }, 30_000)) as Rec;
+      const model = mapModel(m);
+      if (model) this.emit({ type: "model", model });
+      await this.refreshState();
+    });
+  }
+
+  /** Rejects a level that the model lacks: Pi would use another one without saying so. */
+  setThinking(level: string): Promise<void> {
+    return this.inOrder(async () => {
+      const { levels } = await this.readState(15_000);
+      if (!levels.length) throw new Error("Pi has no thinking levels for this model");
+      if (!levels.includes(level)) throw new Error(`Pi has no thinking level "${level}" for this model, only ${levels.join(", ")}`);
+      await this.require().request("set_thinking_level", { level }, 15_000);
+      this.emit({ type: "thinking", level });
+      await this.refreshState();
+    });
   }
 
   /** Resolves when compaction is done; rejects when it fails. */
@@ -720,7 +743,7 @@ export class PiAdapter {
   }
 
   private async afterSessionChange(): Promise<void> {
-    this.applyState((await this.require().request("get_state", {}, 15_000)) as Rec);
+    await this.readState(15_000);
   }
 
   async newSession(): Promise<void> {

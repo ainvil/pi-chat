@@ -64,6 +64,7 @@ npm test
 ```
 
 The tests run the real host with a fake pi, so they need neither pi nor the Herdr app.
+If pi is installed, a few more tests run the host with the real one.
 For the tests that need the app, and for the design documents, see [docs/dev/README.md](docs/dev/README.md).
 
 ### Fixes from herdr-chat

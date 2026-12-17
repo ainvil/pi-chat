@@ -143,6 +143,7 @@ test("startup dialog: Pi can't read stdin until session_start ends, the host exp
     await c.waitFor((x) => x.state.dialog !== null, 3000, "dialog shown");
     assert.equal(c.state.phase, "starting");
     assert.equal(c.state.dialog.title, "Trust this project's extensions?");
+    assert.deepEqual(c.state.thinkingLevels, [], "no thinking levels until Pi answers");
     await c.waitFor((x) => typeof x.state.error === "string" && x.state.error.includes("waiting for input during startup"), 13_000, "explained");
     assert.match(c.state.error, /"Trust this project's extensions\?"/);
     assert.ok(c.items.some((i) => i.kind === "notice" && i.level === "warning" && i.text.includes("Pi RPC can't deliver")));

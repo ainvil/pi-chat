@@ -83,7 +83,7 @@ it next to the real rows.
 
 ## 4. Measure how far the content moved between frames
 
-A shot is one frame; a jump lives between two. The e2e suite has the tools:
+A shot is one frame; a jump lives between two. The e2e tests have the tools:
 
 - `tests/e2e/shift.py steps FRAMES WANT OUT.json`: for numbered shots
   (`000.png`, `001.png`, …) of the e2e window, the vertical shift of the

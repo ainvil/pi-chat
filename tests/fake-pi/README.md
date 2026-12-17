@@ -32,7 +32,8 @@ conversation, and `get_messages` returns it.
 
 `prompt` (with `images` and `streamingBehavior`), `steer`, `follow_up`,
 `abort`, `clear_queue`, `get_state`, `get_messages`, `get_commands`,
-`get_available_models`, `set_model`, `set_thinking_level`,
+`get_available_models`, `set_model`, `get_available_thinking_levels`,
+`set_thinking_level`,
 `get_session_stats`, `compact`, `new_session`, `switch_session`,
 `set_session_name`, `get_last_assistant_text`, `extension_ui_response`.
 Anything else gets `{"success":false,"error":"Unknown command: …"}`.
@@ -49,6 +50,12 @@ Behaviour that mirrors Pi 1.5:
 - If a run is going, `new_session`, `switch_session` and `fork` abort it and wait until it settles. Its last messages then stay in its own session, as with Pi.
 - `compact` emits `compaction_start {reason:"manual"}` and `compaction_end`, then replies with the result.
 - `set_session_name` emits `session_info_changed`.
+- A model's thinking levels follow from its `reasoning` and `thinkingLevelMap`, as in Pi.
+  If the model lacks the level that it is asked for, `set_thinking_level` uses the next higher one, else the next lower one.
+  After a `set_model`, the current level changes in the same way if the new model lacks it.
+  Both emit `thinking_level_changed` if the level changes.
+- `set_model` takes 20 ms, because Pi first checks the model's login. Until then, the fake answers other commands about the old model, as Pi does.
+- The session file keeps the model and the thinking level, and `switch_session` brings them back. A `--model` on the command line wins over the session's model.
 - `get_session_stats` derives `contextUsage` from the last assistant usage and the model's `contextWindow`.
 
 ## Scenario format
@@ -134,6 +141,6 @@ sent, `out` is what Pi wrote.
 
 - `out` records before the first gating command play at start, with their original gaps divided by `FAKE_PI_SPEED`.
 - Gating commands (`prompt`, `steer`, `follow_up`, `abort`, `extension_ui_response`, `compact`, `new_session`, `switch_session`, `set_model`, `set_thinking_level`, `set_session_name`): playback stops at each recorded one until the client sends a command of the same type. Then the records after it play. The response to it carries the client's `id`.
-- Query commands (`get_state`, `get_messages`, `get_commands`, `get_session_stats`, …) are answered at once from the recording: the latest recorded answer at the current playback position, with the client's `id`. Their recorded responses are skipped during playback.
+- Query commands (`get_state`, `get_messages`, `get_commands`, `get_session_stats`, …) are answered at once from the recording: the latest recorded answer at the current playback position, with the client's `id`. Their recorded responses are skipped during playback. If a recording has no answer to `get_available_thinking_levels`, the fake works it out from the recorded model.
 - Dialog ids are the recorded ones, so answering the replayed `extension_ui_request` by its id works.
 - The recorded session folder, `/tmp/pi-fixture/sessions`, becomes the `--session-dir` that `fake-pi` got. Two test runs at the same time then don't share a session's lock.

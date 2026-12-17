@@ -22,18 +22,29 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm run typecheck
+      - name: install pi, for tests/host/real-pi.test.ts
+        run: npm install --global --ignore-scripts @earendil-works/pi-coding-agent@1.10.0 # (raise it to test a newer pi)
       - run: npm test
       - name: node --check the mods
         run: for f in herdr-app/mods/*/*.js; do node --check "$f"; done
+      - name: check that every suite has a job
+        run: |
+          for workflow in ci release; do
+            echo "$workflow.yml:"
+            diff <(grep -o '^[a-z-]*' tests/e2e/suites | sort) \
+                 <(grep -oP '^ +suite: \[\K[^]]+' .github/workflows/$workflow.yml | tr -d ' ' | tr , '\n' | sort)
+          done
 
-  app-tests-linux:
-    # The tests of the chat view (tests/e2e) in the test box (tests/box), each job with its part of the flows.
+  e2e:
+    # The tests of the chat view (tests/e2e) in the test box (tests/box), one job per suite.
+    # On macOS they run before a release (release.yml). GitHub often has too few macOS runners, so no merge waits for one.
+    name: e2e-${{ matrix.suite }} (Linux)
     runs-on: ubuntu-latest
     timeout-minutes: 30 # the flows have a limit of their own, so that a run cut short still keeps its artifact
     strategy:
-      fail-fast: false # a failed part must not hide the others
+      fail-fast: false # a failed suite must not hide the others
       matrix:
-        part: [1, 2, 3, 4, 5]
+        suite: [composer, timeline, menus, host, panes] # (tests/e2e/suites)
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -41,60 +52,34 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --ignore-scripts # (the box has no network)
-      - run: tests/box/box up ci . # (builds the image first)
-      - run: tests/box/each.sh ci --part ${{ matrix.part }}/${{ strategy.job-total }}
-        timeout-minutes: 20
-      - if: failure()
-        uses: actions/upload-artifact@v7
+      # Building the test box's image downloads 200 MB from Ubuntu's package server, which can take over 10 minutes.
+      # So the image stays in GitHub's cache until one of its files changes.
+      - name: make the cache's key from the image's files
+        id: image
+        # (hashFiles() doesn't notice if a file only gets a new name)
+        run: echo "key=box-image-$(git rev-parse HEAD:tests/box/Dockerfile HEAD:tests/box/image | git hash-object --stdin)" >>"$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
         with:
-          name: app-tests-linux-${{ matrix.part }}-attempt-${{ github.run_attempt }}
-          path: ~/.cache/herdr-chat-box
-
-  app-tests-macos:
-    # The same tests on macOS, in the merge queue only: GitHub runs at most five macOS jobs at a time.
-    if: github.event_name == 'merge_group'
-    runs-on: macos-15
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2, 3, 4, 5]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci --ignore-scripts
-      - name: install Herdr, in the versions of the test box
+          path: ~/box-image.tar
+          key: ${{ steps.image.outputs.key }}
+      - name: start the test box
         run: |
-          version() { sed -n "s/^ARG $1=//p" tests/box/Dockerfile; }
-          mkdir -p ~/.local/bin ~/herdr-core
-          curl -fsSL -o "$RUNNER_TEMP/app.tar.gz" "https://releases.herdr.dev/app/$(version HERDR_APP)/herdr-app-macos-aarch64.tar.gz"
-          curl -fsSL -o "$RUNNER_TEMP/core.tar.gz" "https://releases.herdr.dev/core/$(version HERDR_CORE)/herdr-core-macos-aarch64.tar.gz"
-          tar xzf "$RUNNER_TEMP/app.tar.gz" -C /Applications
-          tar xzf "$RUNNER_TEMP/core.tar.gz" -C ~/herdr-core
-          ln -s /Applications/Herdr.app/Contents/MacOS/Herdr ~/.local/bin/herdr-app
-          ln -s ~/herdr-core/herdr-core ~/.local/bin/herdr-core
-          ln -s ~/herdr-core/herdr-core ~/.local/bin/hc
-          ln -s "$(command -v node)" ~/.local/bin/node # (the tests would take Homebrew's, which is older)
-      - run: tests/box/each.sh --no-box --part ${{ matrix.part }}/${{ strategy.job-total }}
+          docker load -i ~/box-image.tar || echo "The cache doesn't have the image."
+          tests/box/box up ci . # (builds the image if docker doesn't have it)
+          [ -f ~/box-image.tar ] || docker save -o ~/box-image.tar herdr-chat-box
+      - run: tests/box/each.sh ci --suite ${{ matrix.suite }}
         timeout-minutes: 20
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: app-tests-macos-${{ matrix.part }}-attempt-${{ github.run_attempt }}
+          name: e2e-${{ matrix.suite }}-Linux-attempt-${{ github.run_attempt }}
           path: ~/.cache/herdr-chat-box
 
   all-passed:
-    # The one check that the rule for main requires. The parts above can't be required one by one:
-    # GitHub reports a skipped job with a matrix as one check, not as one check a part.
+    # The one check that the rule for main requires, so that the rule doesn't have to list the jobs.
     if: always()
-    needs: [test, app-tests-linux, app-tests-macos]
+    needs: [test, e2e]
     runs-on: ubuntu-latest
     steps:
-      - if: >-
-          needs.test.result != 'success' ||
-          needs.app-tests-linux.result != 'success' ||
-          needs.app-tests-macos.result != (github.event_name == 'merge_group' && 'success' || 'skipped')
+      - if: needs.test.result != 'success' || needs.e2e.result != 'success'
         run: exit 1
