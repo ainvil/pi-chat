@@ -89,17 +89,13 @@ if want long-dialog; then
   if ! needs_frames "the options' wrap"; then :
   else
     OUT_PX=$(python3 - "$ART/long-dialog-3-sentences.png" "$E2E" <<'EOF'
-import sys; sys.path.insert(0, sys.argv[2]); import png
-data, w, h, rb = png.rgba(sys.argv[1])
+import os, sys; sys.path.insert(0, sys.argv[2]); import png
+W, H = int(os.environ["E2E_WIN_W"]), int(os.environ["E2E_WIN_H"])
+grey = png.grey(sys.argv[1], W, H)  # one byte a point, also from a Retina display's shot
 # The chat pane is the window right of the 268 px sidebar; the column is centered in it.
-pane_l, pane_r = 278, w - 10
+pane_l, pane_r = 278, W - 10
 col_r = (pane_l + pane_r) // 2 + 400
-n = 0
-for y in range(90, h - 60):
-    for x in range(col_r + 10, pane_r - 12):
-        o = y * rb + x * 4
-        if (data[o] + data[o + 1] + data[o + 2]) / 3 > 120: n += 1
-print(n)
+print(sum(grey[y * W + x] > 120 for y in range(90, H - 60) for x in range(col_r + 10, pane_r - 12)))
 EOF
 )
     [ "${OUT_PX:-1}" -le 20 ] && ok "the options wrap: nothing is drawn right of the card ($OUT_PX px)" || fail "an option runs past the card's right edge ($OUT_PX light px right of it)"
