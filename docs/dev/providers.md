@@ -1,23 +1,22 @@
-# The interface between the host and its agent
+# The adapter for Pi
 
-The host's core doesn't know which agent it runs.
-It talks to the agent through `ProviderAdapter` in [`host/providers/types.ts`](../../host/providers/types.ts).
-Pi is the only agent here, and its adapter is in `host/providers/pi/`.
+The host has a core and an adapter.
+Only the adapter, `PiAdapter` in `host/providers/pi/adapter.ts`, talks to Pi.
+The core and the adapter share the types in [`host/providers/types.ts`](../../host/providers/types.ts).
 
-We keep this interface although it has only one adapter.
-The original, herdr-chat, has the same split between its core and its adapters.
-As long as we keep the split, git can match herdr-chat's fixes to our files.
-So code that only Pi needs belongs in `host/providers/pi/`, and the core and the chat view read `state.capabilities` instead of assuming what the agent can do.
+Herdr-chat has the same split, with one adapter for each agent that it can run, such as Claude Code or Codex.
+We run only Pi, but we keep the split and the folder's name, so that git can match herdr-chat's fixes to our files.
+So code that depends on Pi's protocol or on the format of its files belongs in `host/providers/pi/`.
 
-## What an adapter does
+## What the adapter does
 
-- It starts the agent's process and talks to it.
-- It turns the agent's records into `NormalizedEvent`s.
+- It starts Pi's process and talks to it.
+- It turns Pi's records into `NormalizedEvent`s.
 - It carries out the core's commands.
 
 The core does the rest: the timeline, code highlighting and diagrams, images on disk, the queue, the registry, the session lock, the status for Herdr (OSC 7501), `hc send` and the built-in slash commands.
 
-The comments in `types.ts` describe the events and the commands.
+The comments in `types.ts` describe the events, and most commands have a comment in `adapter.ts`.
 This is an overview:
 
 | Events (adapter → core) | Names |
@@ -27,20 +26,20 @@ This is an overview:
 | Tools | `tool_call_start`, `tool_call_delta`, `tool_call`, `tool_started`, `tool_progress`, `tool_ended` |
 | Dialogs of extensions | `ask` |
 | Text around the chat | `status`, `widget`, `title`, `editor_text`, `notice` |
-| Session | `session`, `model`, `thinking`, `capabilities`, `version`, `compaction`, `retry` |
+| Session | `session`, `model`, `thinking`, `version`, `compaction`, `retry` |
 | Process | `exited` |
 
 | Commands (core → adapter) | Names |
 |---|---|
 | Process | `start`, `watchRun`, `dispose`, `kill` |
 | Messages | `prompt`, `clearQueue`, `canRemoveQueued`, `removeQueued`, `abort`, `answer` |
-| Questions to the agent | `history`, `sessions`, `listModels`, `commands`, `usage`, `forkPoints` |
+| Questions to Pi | `history`, `sessions`, `listModels`, `commands`, `usage`, `forkPoints` |
 | Settings and sessions | `setModel`, `setThinking`, `compact`, `newSession`, `switchSession`, `setName`, `fork` |
-| The agent's own terminal UI | `tuiCommand`, `utilityCommand`, `tuiCommands`, `tuiInput` |
+| Pi's own terminal UI | `tuiCommand`, `utilityCommand`, `tuiCommands` |
 
-The adapter also maps its tools' names to the kinds of tool cards that the chat view draws (`tools`, read by `host/tools.ts`).
+The table `PI_TOOLS` in `host/providers/pi/tools.ts` maps the names of Pi's tools to the kinds of tool cards that the chat view draws.
 
-## What is special about Pi
+## What to know about Pi
 
 - **Approvals:** Pi has none. An extension can ask with a dialog, which the chat shows.
 - **Follow-ups:** Pi has its own queue for them, but the host holds them itself and sends one per run (protocol.md v3.2).

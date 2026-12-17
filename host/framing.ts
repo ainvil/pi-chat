@@ -1,10 +1,9 @@
-// LF-only JSONL framing with a size cap, shared by the agent transports and the TCP server.
+// LF-only JSONL framing with a size cap, for Pi's output (providers/pi/rpc.ts) and the TCP server.
 
 export const MAX_RECORD_BYTES = 8 * 1024 * 1024;
 /**
- * An agent's reply to a request can be far larger than a record (a long session's history,
- * a thread's pages): the agent transports frame up to this, and fail only the request a
- * larger reply answered.
+ * Pi's reply to a request can be far larger than a record (`get_messages` on a long
+ * session): rpc.ts frames up to this, and fails only the request a larger reply answered.
  */
 export const MAX_REPLY_BYTES = 64 * 1024 * 1024;
 const HEAD_BYTES = 4096;

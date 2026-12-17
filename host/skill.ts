@@ -1,10 +1,10 @@
 // A user message that invokes skills → the skills (drawn as pills) and what
 // the person typed after them. As typed, a message runs its skills from the
 // front: `/a /b rest`. The core splits it once, by the chat's skill commands,
-// and hands that split to the adapter, which says the skills its agent's way.
-// When the host reads a message back, the adapter names its skills if the agent
-// echoes them its own way (`user_message.skills`: Pi's expanded blocks).
-// Otherwise the message is as typed, and this split runs again.
+// and hands that split to the adapter, which says the skills Pi's way.
+// When the host reads a message back, the adapter names its skills if Pi
+// expanded them into its blocks (`user_message.skills`). Otherwise the message
+// is as typed, and this split runs again.
 import type { SkillLead, SkillRef } from "./providers/types.ts";
 
 export type { SkillLead, SkillRef };

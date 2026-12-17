@@ -7,7 +7,7 @@ The [README](README.md) says what the code can do today and what is missing.
 
 - `host/`: the chat host, one Node process per chat (TypeScript).
   It runs pi and keeps the timeline.
-  The adapter for pi is in `host/providers/pi/`, behind the interface in `host/providers/types.ts`.
+  The adapter, which is the part that talks to pi, is in `host/providers/pi/`.
 - `herdr-app/mods/`: the mods for the Herdr app (JavaScript, GPUI).
   The folder `chat` is the chat view, and `new-chat` is the command that opens a chat.
   In the app, these mods are called `pi-chat` and `new-pi-chat`.
@@ -20,7 +20,7 @@ The [README](README.md) says what the code can do today and what is missing.
 ## How to work here
 
 - The host runs through Node's type stripping: no enums, no parameter properties, and `.ts` in imports.
-- Pi is the only agent, but code that only pi needs still goes into `host/providers/pi/`.
+- Code that depends on pi's protocol or on the format of its files goes into `host/providers/pi/`.
   For the reason, see [docs/dev/providers.md](docs/dev/providers.md).
 - Most names in the code are herdr-chat's, and so are the names of the files, so that git can match herdr-chat's fixes to our files.
   Only what an installed herdr-chat would share with us has a name of our own.

@@ -6,7 +6,7 @@
 // unbind. They're bound in the chat's own key contexts only (the chat root,
 // "PiChat", and the inputs inside it), so a terminal pane never loses a key
 // to them, and they don't clash with Herdr's keys or the person's keys.json.
-// A shortcut for something that the agent can't do says so (main.js).
+// The thinking shortcuts say so when there are no levels to choose from (main.js).
 
 import { appHome, readTextFile } from "herdr";
 import { MOD } from "./util.js";

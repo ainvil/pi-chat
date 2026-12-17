@@ -51,7 +51,7 @@ import { Updater, quiet } from "./update.js";
 import { CodeView, OutputView, owners } from "./codeview.js";
 import { Viewer, readSvgSize } from "./viewer.js";
 import { TermBar } from "./termbar.js";
-import { DEFAULT_PROVIDER, MOD, PROVIDERS, PROVIDER_NAMES, alpha, baseName, homeRel, icon, message, monoFont, plural, relTime, spansText, skillsOf, uiScale, spinner, tildePath, typedText } from "./util.js";
+import { MOD, alpha, baseName, homeRel, icon, message, monoFont, plural, relTime, spansText, skillsOf, uiScale, spinner, tildePath, typedText } from "./util.js";
 
 const COL_MAX = 800;
 const TIMELINE_MIN = 120; // px of chat a tall dialog card leaves on screen (its list scrolls instead)
@@ -75,12 +75,11 @@ export default class HerdrChat extends View {
       return;
     }
     if (p.termbar) {
-      // The bar over an agent's terminal a chat opened in a dialog (termbar.js).
+      // The bar over Pi's terminal a chat opened in a dialog (termbar.js).
       this.termbar = new TermBar(p.termbar, cx);
       return;
     }
     this.chat = p.chat ?? "c-unknown";
-    this.provider = p.provider ?? null; // an id of PROVIDERS; null: the registry's, else DEFAULT_PROVIDER
     this.cwd = p.cwd || null;
     this.store = new Store();
     this.timeline = new Timeline("herdr-chat-timeline", uiScale);
@@ -129,7 +128,7 @@ export default class HerdrChat extends View {
       cx.notify();
     });
     this.composer = new Composer(cx, {
-      placeholder: `Message ${PROVIDER_NAMES[this.provider ?? DEFAULT_PROVIDER] ?? "the agent"}…`,
+      placeholder: "Message Pi…",
       onChange: (cx) => { this.updateMenu(cx); this.debug.mark(); cx.notify(); },
       onPasteOther: (cx) => this.pasteImage(cx),
       // The catch does nothing because req logs a failure.
@@ -141,7 +140,6 @@ export default class HerdrChat extends View {
       chat: this.chat,
       cwd: this.cwd ?? home(),
       session: p.session ?? null,
-      provider: this.provider,
       hostEnv: p.hostEnv ?? null,
       place: () => this.findPlace(),
       onRecord: (rec, cx) => this.onRecord(rec, cx),
@@ -264,14 +262,14 @@ export default class HerdrChat extends View {
   }
 
   // The Herdr tab follows the chat's name while nobody renamed it: only when
-  // it's still the agent's id (new-chat's) or the name we gave it last.
+  // it's still the "pi" that new-chat gave it or the name we gave it last.
   renameTab() {
     const me = this.myPane();
     const name = this.displayName();
     if (!me || name === "New chat") return;
     const tab = spaces().flatMap((sp) => sp.tabs).find((t) => t.id === me.tab);
     if (!tab || tab.name === name) return;
-    const ours = PROVIDERS.includes(tab.name) || tab.name === this.tabName || !tab.named; // new-chat names it after the agent
+    const ours = tab.name === "pi" || tab.name === this.tabName || !tab.named;
     if (!ours) return;
     const short = name.length > 32 ? name.slice(0, 31).trimEnd() + "…" : name;
     if (tab.name === short) return;
@@ -832,7 +830,7 @@ export default class HerdrChat extends View {
       if (rec.upsert?.some((it) => it.kind === "assistant" && (it.blocks || "blocksFrom" in it || "streaming" in it))) this.syncCode(cx);
       if (this.outputViews.size || rec.upsert?.some((it) => this.expanded.has(it.id))) this.syncOutputs(cx);
     } else if (rec.t === "toast") {
-      notify({ title: this.providerName(), body: rec.text, level: rec.level === "warning" ? "warning" : rec.level === "error" ? "error" : "info" });
+      notify({ title: "Pi", body: rec.text, level: rec.level === "warning" ? "warning" : rec.level === "error" ? "error" : "info" });
       this.log(`toast ${rec.level}: ${rec.text}`);
     } else if (rec.t === "bye") {
       this.log(`bye: ${rec.reason}`);
@@ -918,7 +916,7 @@ export default class HerdrChat extends View {
       this.composer.clear();
       this.updater.want();
       const quietNow = quiet(this.store.state, this.conn.hostTerminal()?.address);
-      return this.flash(quietNow ? `Restarting on ${this.updater.label()}` : `Restarts on ${this.updater.label()} when ${this.providerName()} is done`, cx);
+      return this.flash(quietNow ? `Restarting on ${this.updater.label()}` : `Restarts on ${this.updater.label()} when Pi is done`, cx);
     }
     if (m && !images.length) {
       const cmd = this.commandList().find((c) => c.name === m[1]);
@@ -984,12 +982,11 @@ export default class HerdrChat extends View {
     }
     // The rest of the client built-ins come from the host (protocol.md "What
     // decides the built-in commands"): one with `argv` is a terminal utility
-    // (/login, /settings…) run as it is; any other is a hand-off to the agent's
-    // own TUI on this session (/tui, and /tree, /export… where the agent lists them).
+    // (/login, /settings…) run as it is; any other is a hand-off to Pi's own TUI
+    // on this session (/tui, /tree, /export…).
     const cmd = this.store.state.commands.find((c) => c.name === name && c.handler === "client");
     if (cmd?.argv?.length) return this.startHandoff("utility", name, cx, cmd.argv, cmd.input);
-    if (cmd || name === "tui") return this.startHandoff("session", name, cx, null, cmd?.input);
-    this.fire("send", { text: `/${name}${rest ? " " + rest : ""}`, mode: "auto" }, cx);
+    return this.startHandoff("session", name, cx, null, cmd?.input);
   }
 
   // The chip shows at once, pending, while the host saves the clipboard's image (a large one takes
@@ -1159,26 +1156,23 @@ export default class HerdrChat extends View {
     if (moved) cx.notify();
   }
 
-  // The chat-scoped shortcuts (shortcuts.js, KEYS.md). One the agent can't do says so.
+  // The chat-scoped shortcuts (shortcuts.js, KEYS.md).
   shortcut(a, cx) {
     this.lastShortcut = { action: a, at: Date.now() };
     this.log(`shortcut ${a}`);
-    const caps = this.caps();
     const toggle = (kind, open) => (this.picker?.kind === kind ? this.closePicker(cx) : open());
     switch (a) {
       case "steer": return this.send(cx);
       case "followUp": return this.send(cx, "followUp");
       case "model": return toggle("model", () => this.openModelPicker(cx));
       case "effort":
-        if (!this.hasThinking()) return this.flash(`${this.providerName()} has no thinking levels for this model`, cx);
+        if (!this.hasThinking()) return this.flash("Pi has no thinking levels for this model", cx);
         return toggle("thinking", () => this.openThinkingPicker(cx));
       case "cycleEffort": return this.cycleEffort(cx);
       case "stop":
         if (!this.store.working()) return this.flash("Nothing to stop", cx);
         return this.abort(cx);
-      case "tui":
-        if (caps?.tui === false) return this.flash(`${this.providerName()} has no terminal UI to continue in`, cx);
-        return this.startHandoff("session", "tui", cx);
+      case "tui": return this.startHandoff("session", "tui", cx);
       case "resume": return toggle("sessions", () => this.openSessionsPicker(cx));
       case "latest": this.timeline.toBottom(); break;
       case "focusComposer":
@@ -1198,9 +1192,8 @@ export default class HerdrChat extends View {
 
   // Shift+Tab: the next thinking level (effort) the agent lists, wrapping around.
   cycleEffort(cx) {
-    if (!this.hasThinking()) return this.flash(`${this.providerName()} has no thinking levels for this model`, cx);
+    if (!this.hasThinking()) return this.flash("Pi has no thinking levels for this model", cx);
     const levels = this.thinkingLevels();
-    if (!levels.length) return this.flash(`${this.providerName()} has no thinking levels for this model`, cx);
     const next = levels[(levels.indexOf(this.store.state.thinking) + 1) % levels.length]; // unknown or unset: the first
     this.flash(`Thinking: ${next}`, cx);
     this.fire("set_thinking", { level: next }, cx);
@@ -1229,15 +1222,14 @@ export default class HerdrChat extends View {
     this.log(`unknown queue control ${op}`);
   }
 
-  // A new chat tab beside this one: same agent, this folder, or `cwd` on `session` (/resume, another folder's).
+  // A new chat tab beside this one: this folder, or `cwd` on `session` (/resume, another folder's).
   newChat(cx, { cwd = this.cwd, session = null } = {}) {
     const place = this.findPlace();
-    const provider = this.providerId();
     const chat = `c-${randomBytes(4).toString("hex")}`;
-    const hostEnv = props()?.hostEnv; // (E2E: the fake agent's scenario)
+    const hostEnv = props()?.hostEnv; // (E2E: the fake pi's scenario)
     this.lastNewChat = chat;
-    run("tab.new", { name: provider, ...(place?.space ? { space: place.space } : {}), mod: MOD,
-      props: { chat, provider, ...(cwd ? { cwd } : {}), ...(session ? { session } : {}), ...(hostEnv ? { hostEnv } : {}) } });
+    run("tab.new", { name: "pi", ...(place?.space ? { space: place.space } : {}), mod: MOD,
+      props: { chat, ...(cwd ? { cwd } : {}), ...(session ? { session } : {}), ...(hostEnv ? { hostEnv } : {}) } });
     this.debug.mark();
   }
 
@@ -1280,27 +1272,15 @@ export default class HerdrChat extends View {
     }, { hint: keyHint("effort") }), cx);
   }
 
-  // What the agent can do (state.capabilities); null until the host says.
-  caps() {
-    return this.store.state.capabilities ?? null;
-  }
-
-  // Whether the cost shows (the footer's and each run's): the agent reports one and settings.json doesn't hide it
+  // Whether the cost shows (the footer's and each run's): settings.json doesn't hide it
   // (`"cost": false`; readConfig, as the updater last read it: at start and on each welcome).
   costShown() {
-    return this.caps()?.cost !== false && this.updater.cfg?.showCost !== false;
+    return this.updater.cfg?.showCost !== false;
   }
 
+  // The thinking levels to choose from; none until the host says.
   thinkingLevels() {
-    return this.caps()?.thinkingLevels ?? [];
-  }
-
-  providerId() {
-    return this.store.state.provider ?? this.conn.provider ?? this.provider ?? DEFAULT_PROVIDER;
-  }
-
-  providerName() {
-    return this.store.state.providerName ?? PROVIDER_NAMES[this.providerId()] ?? "the agent";
+    return this.store.state.thinkingLevels;
   }
 
   // /resume: this folder's sessions, or every folder's (Tab, as in Pi's own picker),
@@ -1602,7 +1582,6 @@ export default class HerdrChat extends View {
 
   // Extension statuses: the non-empty ones, minus those hidden from the footer.
   visibleStatuses() {
-    if (this.caps()?.extensionUi === false) return []; // this agent has no extension UI
     const hidden = new Set(this.prefs.hiddenStatuses);
     return this.store.state.statuses.map((x) => ({ key: x.key, spans: x.spans, text: spansText(x.spans).trim() }))
       .filter((x) => x.text && !hidden.has(x.key));
@@ -1792,15 +1771,15 @@ export default class HerdrChat extends View {
   // is, and the dialog closes when the terminal ends. `input`: typed into the
   // terminal once the agent is idle ("/login"), so the person lands on that screen.
   startHandoff(mode, name, cx, utilityArgv, input) {
-    if (this.handoff) return this.flash(`${this.providerName()}'s terminal is already open`, cx);
+    if (this.handoff) return this.flash("Pi's terminal is already open", cx);
     this.handoff = { mode, name, terminal: null, at: Date.now(), overlay: null };
     this.debug.mark();
     cx.spawn(async (cx) => {
       try {
         const cfg = await readConfig();
         // The TUI's command: the adapter's (`pi --session <file>`). The
-        // person's settings `<agent>.tui` replaces the program, keeping its arguments.
-        const prog = cfg.agent(this.providerId()).tui;
+        // person's settings `pi.tui` replaces the program, keeping its arguments.
+        const prog = cfg.pi.tui;
         let argv;
         if (mode === "session") {
           const d = await this.req("handoff", {}, cx, { timeout: 20000 });
@@ -1834,9 +1813,7 @@ export default class HerdrChat extends View {
   openTermDialog() {
     const h = this.handoff ?? (this.store.state.handoff?.terminal ? { mode: "session", name: "tui", terminal: this.store.state.handoff.terminal } : null);
     if (!h?.terminal) return;
-    const agent = this.providerName();
-    const termbar = { terminal: h.terminal, mode: h.mode, provider: this.providerId(), agent,
-      title: h.name === "tui" ? `${agent} · terminal UI` : `${agent} · /${h.name}` };
+    const termbar = { terminal: h.terminal, mode: h.mode, title: h.name === "tui" ? "Pi · terminal UI" : `Pi · /${h.name}` };
     h.overlay = openOverlay({ kind: "dialog", modal: true, width: 0.86, height: 0.86, layout: { type: "column", children: [
       { type: "block", size: { px: 40 }, content: { mod: MOD, props: { termbar } } },
       { type: "block", content: { terminal: h.terminal } },
@@ -1949,8 +1926,6 @@ export default class HerdrChat extends View {
       chat: this.chat, cwd: this.cwd, props: props(), renders: this.renders ?? 0,
       connection: { status: this.conn.status, error: this.conn.error, connects: this.conn.connects, autoStart: this.conn.autoStart, link: this.conn.link?.kind ?? null },
       seq: this.store.seq, snapshots: this.store.snapshots,
-      provider: s.provider ?? this.conn.provider ?? this.provider ?? null, providerName: this.providerName(),
-      capabilities: s.capabilities ?? null,
       phase: s.phase, error: s.error, model: s.model ? `${s.model.provider}/${s.model.id}` : null, thinking: s.thinking,
       sessionFile: s.sessionFile, sessionName: s.sessionName, usage: s.usage, queue: s.queue,
       dialog: s.dialog ? { id: s.dialog.id, method: s.dialog.method, title: s.dialog.title, value: this.dialog.field ? this.dialog.value() : null } : null,
@@ -2020,25 +1995,25 @@ export default class HerdrChat extends View {
     if (c.status === "stopped" && this.byeAt) return row(t.muted, icon("info", 13), "This chat was closed: its session moved to another chat (Take over there).", restart("Reopen here"));
     if (c.status === "stopped") return row(t.blocked, icon("alert", 13), "The chat's host stopped. The session is kept.", restart("Restart"));
     if (c.status === "failed") return row(t.ansi1, icon("alert", 13), c.error ?? "Couldn't start the host", restart("Retry"));
-    if (c.status === "starting") return row(t.muted, spinner(12), `Starting ${this.providerName()}…`);
+    if (c.status === "starting") return row(t.muted, spinner(12), "Starting Pi…");
     if (c.status === "connecting" && !this.store.loaded) return row(t.muted, spinner(12), c.error ? `Connecting… (${c.error})` : "Connecting…");
     if (c.status === "reconnecting" || c.status === "connecting") return row(t.blocked, spinner(12), "Reconnecting…");
-    if (s.phase === "exited" || s.phase === "error") return row(t.ansi1, icon("alert", 13), s.error ?? `${this.providerName()} exited`, restart(`Restart ${this.providerName()}`));
+    if (s.phase === "exited" || s.phase === "error") return row(t.ansi1, icon("alert", 13), s.error ?? "Pi exited", restart("Restart Pi"));
     if (s.phase === "handoff") {
-      if (this.confirmClose) return row(t.blocked, icon("terminal", 13), `Close ${this.providerName()}'s terminal UI? What it's doing there stops.`,
+      if (this.confirmClose) return row(t.blocked, icon("terminal", 13), "Close Pi's terminal UI? What it's doing there stops.",
         [["handoff-close", "Close it", "handoff:close"], ["handoff-cancel", "Cancel", "handoff:cancel"]]);
-      return row(t.muted, icon("terminal", 13), `${this.providerName()} is open in its terminal UI. Quit it there, or come back here.`,
+      return row(t.muted, icon("terminal", 13), "Pi is open in its terminal UI. Quit it there, or come back here.",
         [["handoff-show", "Show it", "handoff:show"], ["handoff-return", "Return to chat", "handoff:return"]]);
     }
     if (s.phase === "conflict") {
       const k = s.conflict ?? {};
-      const where = k.chat ? "another chat" : `another ${this.providerName()}${k.pid ? ` (pid ${k.pid})` : ""}`;
+      const where = k.chat ? "another chat" : `another Pi${k.pid ? ` (pid ${k.pid})` : ""}`;
       if (!k.chat) return row(t.blocked, icon("alert", 13), `This session is open in ${where}. Quit it there, then check again.`,
         [["conflict-again", "Check again", "restart"]]);
       return row(t.blocked, icon("alert", 13), `This session is open in ${where}. Two writers would corrupt it.`,
         [["conflict-go", "Go to that chat", "conflict:go"], ["conflict-take", "Take over", "conflict:take"]]);
     }
-    const u = this.updater.bar(c.welcome, this.providerName());
+    const u = this.updater.bar(c.welcome);
     if (u) return row(t.muted, icon("rotate", 13), u.text, u.button ? [["update-restart", "Restart", "update:restart"]] : []);
     return null;
   }
@@ -2145,9 +2120,8 @@ export default class HerdrChat extends View {
     const c = this.ctx(t);
     const empty = this.isEmpty();
     const banner = this.banner(t);
-    const widgets = s.capabilities?.extensionUi === false ? [] : s.widgets;
-    const above = widgets.filter((w) => w.placement !== "belowEditor");
-    const below = widgets.filter((w) => w.placement === "belowEditor");
+    const above = s.widgets.filter((w) => w.placement !== "belowEditor");
+    const below = s.widgets.filter((w) => w.placement === "belowEditor");
     // The open menu or picker: an overlay above the composer (a Popup anchored to it,
     // painted over the timeline), never in the flow.
     const menu = this.picker ? this.picker.view(t, (a, cx) => this.action(a, cx), { onOutside: (cx) => this.outside(cx) })
@@ -2159,7 +2133,7 @@ export default class HerdrChat extends View {
     const sendKey = keyName("steer", "Enter");
     const followKey = keyName("followUp", null);
     const hintText = this.flashText?.text ?? (s.dialog ? "Answer above · Esc cancels" : working
-      ? [sendKey && `${sendKey} ${s.capabilities?.steer === false ? "queues" : "steers"}`, followKey && `${followKey} after this run`, "Esc stops"].filter(Boolean).join(" · ")
+      ? [sendKey && `${sendKey} steers`, followKey && `${followKey} after this run`, "Esc stops"].filter(Boolean).join(" · ")
       : this.composer.focused && !this.composer.value ? [sendKey && `${sendKey} sends`, "Shift+Enter new line", "/ commands", "@ files"].filter(Boolean).join(" · ") : null);
     const composer = Popup.new("composer-anchor", this.composer.view(t, { ...c, working, footer, action: (a, cx) => this.action(a, cx) }))
       .anchor("bottom_left").w_full()
@@ -2261,7 +2235,7 @@ function oneLine(text) {
   return t.length > 140 ? t.slice(0, 139).trimEnd() + "…" : t;
 }
 
-// An argv with its program replaced (settings `<agent>.tui`), keeping an
+// An argv with its program replaced (settings `pi.tui`), keeping an
 // `env K=V…` prefix (Pi's hand-off: `env HERDR_CHAT_HANDOFF=… pi --session <f>`).
 function withProgram(argv, prog) {
   let i = 0;

@@ -1,7 +1,6 @@
-// The slash menu: built-ins named after the agent, offered only when it
-// supports them, terminal utilities with the adapter's argv, the agent's
-// TUI-only commands, and what the chat types into a terminal it opens so the
-// person lands on that screen.
+// The slash menu: the built-ins, terminal utilities with the adapter's argv,
+// Pi's TUI-only commands, and what the chat types into a terminal it opens so
+// the person lands on that screen.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { startHost, idle, FAKE_PI } from "./harness.ts";
@@ -34,21 +33,16 @@ test("menu: Pi's built-ins, with descriptions that name Pi, and its terminal uti
   }
 });
 
-test("menu: a built-in that the agent doesn't support isn't offered", () => {
-  const menu = (on: boolean) => commands.builtins({
-    name: "Agent", utility: () => null, tuiCommands: [{ name: "tree", description: "" }],
-    capabilities: { steer: on, followUp: on, thinkingLevels: on ? ["low"] : [], extensionUi: on, compact: on, compactInstructions: on, rename: on, fork: on, images: on, cost: on, tui: on },
-  }).map((c) => c.name);
-  const always = ["model", "new", "clear", "resume", "reload", "copy", "transcript"];
-  assert.deepEqual(menu(false), always);
-  assert.deepEqual(menu(true).filter((n) => !always.includes(n)), ["thinking", "compact", "name", "tui", "fork", "tree"], "each needs its capability");
+test("menu: /thinking is offered only when there are levels to choose from", () => {
+  const menu = (thinkingLevels: string[]) => commands.builtins({ thinkingLevels, utility: [], tuiCommands: [] }).map((c) => c.name);
+  assert.deepEqual(menu(["low"]).filter((n) => !menu([]).includes(n)), ["thinking"]);
 });
 
 test("menu: an extension's command or a prompt with a built-in's name isn't listed", () => {
-  const own: commands.Command[] = [{ name: "copy", description: "Copy the last answer", source: "builtin", handler: "client" }];
+  const own = ["copy", "new"].map((name): commands.Command => ({ name, description: "", source: "builtin", handler: "client" }));
   const got = commands.mergeCommands(own, [
-    { name: "copy", source: "extension" }, { name: "new", source: "prompt" }, // one that the menu offers, one that it doesn't
+    { name: "copy", source: "extension" }, { name: "new", source: "prompt" },
     { name: "review", description: "Review a change", source: "prompt" },
   ]);
-  assert.deepEqual(got.map((c) => [c.name, c.source]), [["copy", "builtin"], ["review", "prompt"]]);
+  assert.deepEqual(got.map((c) => [c.name, c.source]), [["copy", "builtin"], ["new", "builtin"], ["review", "prompt"]]);
 });

@@ -1,7 +1,7 @@
 // Where a chat lives, for certain. `props()` names no pane and `panes()`
 // lists mod panes without their props, so `focused()` was the only clue,
 // and a chat that started while another tab had focus took that tab (two
-// hosts in one tab, a Pi tab with Claude's icon). The core's layout
+// hosts in one tab). The core's layout
 // document ("herdr-app", the one the app saves) has every mod pane with its
 // props: the pane whose props name this chat is this chat's.
 

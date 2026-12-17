@@ -1,5 +1,5 @@
 // /resume's list: every session of a scope, newest first, searched by name,
-// first message and folder (not the other messages). An adapter says where
+// first message and folder (not the other messages). The adapter says where
 // sessions come from (SessionSource); the catalog reads them, remembers each
 // file's description until it changes, and answers a query from that. A pass
 // over files yields between files, so a long first pass (every Pi session

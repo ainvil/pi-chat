@@ -83,7 +83,7 @@ test("composer images: copied under the state dir, kept while a message or the c
     ({ path: sent } = await c.req("attach_image", { path: own }));
     await c.req("send", { text: "what is this", images: [sent] });
     await c.waitFor(answered("ok: what is this"), 10_000, "answered");
-    assert.ok(existsSync(sent), "a sent image stays: a queued edit and an agent without image input read it later");
+    assert.ok(existsSync(sent), "a sent image stays: a queued edit and a model without image input read it later");
     ({ path: composed } = await c.req("attach_image", { path: own }));
     h.artifact("attachments");
 

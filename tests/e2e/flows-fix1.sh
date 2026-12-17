@@ -157,7 +157,7 @@ if want keys; then
   else press_sc 45:ctrl,alt newChat '[ "$(d "d[\"lastNewChat\"] is not None")" = true ]'; fi
   NEW=$(d 'd["lastNewChat"]')
   expect '[ -n "$NEW" ] && [ -f "$STATE/debug/$NEW.json" ]' "the new-chat key opens a new chat ($NEW) in a new tab" 10
-  expect '[ "$(dbg "$NEW" "d[\"cwd\"]")" = "$PROJ" ] && [ "$(dbg "$NEW" "d[\"provider\"]")" = pi ]' "same folder, same agent" 15
+  expect '[ "$(dbg "$NEW" "d[\"cwd\"]")" = "$PROJ" ]' "same folder" 15
   step "the person's keys.json overrides a default and unbinds one (null)"
   echo '{"model": "'$PK'-shift-y", "stop": null}' >"$STATE/keys.json"
   reload_mod
@@ -274,11 +274,11 @@ if want tabs; then
   do_ pane.focus --terminal "$SHELL_T"; keys 56:shift
   T1=$(active_tab)
   C1="c-$(openssl rand -hex 4)"; C2="c-$(openssl rand -hex 4)"; C3="c-$(openssl rand -hex 4)"
-  "$APP" do tab.new "{\"name\":\"pi\",\"space\":\"$SPACE\",\"mod\":\"pi-chat\",\"props\":{\"chat\":\"$C1\",\"provider\":\"pi\",\"cwd\":\"$PROJ\"}}" >>"$LOG"
+  "$APP" do tab.new "{\"name\":\"pi\",\"space\":\"$SPACE\",\"mod\":\"pi-chat\",\"props\":{\"chat\":\"$C1\",\"cwd\":\"$PROJ\"}}" >>"$LOG"
   do_ tab.select --id "$T1"
-  "$APP" do tab.new "{\"name\":\"pi\",\"space\":\"$SPACE\",\"mod\":\"pi-chat\",\"props\":{\"chat\":\"$C2\",\"provider\":\"pi\",\"cwd\":\"$PROJ\"}}" >>"$LOG"
+  "$APP" do tab.new "{\"name\":\"pi\",\"space\":\"$SPACE\",\"mod\":\"pi-chat\",\"props\":{\"chat\":\"$C2\",\"cwd\":\"$PROJ\"}}" >>"$LOG"
   sleep 0.2; do_ tab.select --id "$T1"; sleep 0.2
-  "$APP" do tab.new "{\"name\":\"pi\",\"space\":\"$SPACE\",\"mod\":\"pi-chat\",\"props\":{\"chat\":\"$C3\",\"provider\":\"pi\",\"cwd\":\"$PROJ\"}}" >>"$LOG"
+  "$APP" do tab.new "{\"name\":\"pi\",\"space\":\"$SPACE\",\"mod\":\"pi-chat\",\"props\":{\"chat\":\"$C3\",\"cwd\":\"$PROJ\"}}" >>"$LOG"
   do_ tab.select --id "$T1"
   for c in $C1 $C2 $C3; do
     expect '[ "$(dbg "$c" "d[\"connection\"][\"status\"]")" = connected ] && [ "$(dbg "$c" "d[\"placeFrom\"]")" = doc ]' "$c: connected, its place from the layout document" 30
@@ -286,7 +286,7 @@ if want tabs; then
   for c in $C1 $C2 $C3; do
     until_ '[ -n "$(dbg "$c" "d[\"host\"][\"address\"]")" ]' 10 || true # (a dump read mid-write fails: wait for a whole one)
     TAB=$(dbg "$c" 'd["place"]["tab"]' || true); H=$(host_of "$c" || true)
-    expect '[ "$(label_of "$H" herdr.tab)" = "$TAB" ]' "$c ($(dbg "$c" 'd["provider"]')): its host $H is labeled for its own tab" 15
+    expect '[ "$(label_of "$H" herdr.tab)" = "$TAB" ]' "$c: its host $H is labeled for its own tab" 15
     expect '[ "$(tab_panes "$TAB" | grep -cv mod:)" = 1 ] && tab_panes "$TAB" | grep -q " $H$"' "$c's tab holds one terminal pane: its own host" 15
   done
   [ "$(printf '%s\n' "$(dbg "$C1" 'd["place"]["tab"]')" "$(dbg "$C2" 'd["place"]["tab"]')" "$(dbg "$C3" 'd["place"]["tab"]')" | sort -u | wc -l | tr -d ' ')" = 3 ] \

@@ -1,5 +1,5 @@
-// Reading agents' JSONL session stores: which files, their lines without
-// decoding what isn't needed, and folders as the agents record them.
+// Reading Pi's JSONL session files: which files, their lines without
+// decoding what isn't needed, and folders as Pi records them.
 import { closeSync, openSync, readdirSync, readSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 
@@ -57,7 +57,7 @@ export function eachLine(path: string, want: (head: string) => boolean, take: (l
   }
 }
 
-/** The folders in `root` (an agent's per-project session folders); none if it can't be read. */
+/** The folders in `root` (Pi's per-project session folders); none if it can't be read. */
 export function subdirs(root: string): string[] {
   try {
     return readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory() || e.isSymbolicLink()).map((e) => join(root, e.name));
@@ -77,7 +77,7 @@ export function jsonlFiles(dirs: string[]): string[] {
   return out;
 }
 
-/** A folder as the agents record it, resolved (macOS /tmp → /private/tmp); a gone one as given. */
+/** A folder as Pi records it, resolved (macOS /tmp → /private/tmp); a gone one as given. */
 export function realDir(p: string): string {
   try {
     return realpathSync(p);

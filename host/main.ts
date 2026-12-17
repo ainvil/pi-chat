@@ -12,15 +12,15 @@ import { writeRegistry, readRegistry } from "./registry.ts";
 import { claimChat } from "./claim.ts";
 import type { RegistryEntry } from "./registry.ts";
 import { ChatClient, parseWait } from "./client.ts";
-import { createAdapter, DEFAULT_PROVIDER, providerNames } from "./providers/index.ts";
+import { PiAdapter } from "./providers/pi/adapter.ts";
 import { parseArgs } from "./args.ts";
 import type { Args } from "./args.ts";
 import { PaneWatch } from "./panewatch.ts";
 import { hostBuild } from "./build.ts";
 
-const USAGE = `herdr-chat-host serve   --chat <id> --cwd <dir> --state-dir <dir> [--provider pi] [--session <file>] [--app-home <dir>] [--<provider> <cmd>] [-- <agent args>]
+const USAGE = `herdr-chat-host serve   --chat <id> --cwd <dir> --state-dir <dir> [--session <file>] [--app-home <dir>] [--pi <cmd>] [-- <pi args>]
   (--app-home: the Herdr app's home; once its chat's pane is gone, the host asks that app to close its hidden pane and exits. Without it, the host runs on)
-  (--provider defaults to the chat's registered provider, else pi; --pi <cmd> or HERDR_CHAT_PI picks the pi binary)
+  (--pi <cmd> or HERDR_CHAT_PI picks the pi binary)
 herdr-chat-host inspect --chat <id> --state-dir <dir> [--wait 'phase=idle,items>=3'] [--timeout <s>]
   (inspect/send/op wait up to --timeout seconds, default 10 s for connecting and 30 s for --wait, for a starting host)
 herdr-chat-host send    --chat <id> --state-dir <dir> [--mode auto|steer|followUp] [--image <path>]... <text>
@@ -57,8 +57,6 @@ async function serve(a: Args): Promise<void> {
     } catch {}
   };
   const previous = readRegistry(stateDir, chatId);
-  const provider = a.flags.get("provider")?.[0] ?? previous?.provider ?? DEFAULT_PROVIDER;
-  if (!providerNames().includes(provider)) die(`unknown --provider ${provider} (known: ${providerNames().join(", ")})`);
   // One host per chat (claim.ts): before the registry, the chat's files or the agent.
   const claimed = claimChat(stateDir, chatId, terminalId);
   if (!claimed.ok) {
@@ -69,18 +67,16 @@ async function serve(a: Args): Promise<void> {
     process.exit(EXIT_CHAT_TAKEN);
   }
   if (claimed.tookOver) log(`took over the claim of a host that died (pid ${claimed.tookOver.pid})`);
-  const agentCommand = a.flags.get(provider)?.[0];
+  const command = a.flags.get("pi")?.[0] || process.env.HERDR_CHAT_PI || "pi";
   const token = randomBytes(32).toString("hex");
-  const adapter = createAdapter(provider, { cwd, args: a.after, log, ...(agentCommand ? { command: agentCommand } : {}) });
-  log(`serve chat=${chatId} cwd=${cwd} session=${session ?? "-"} provider=${provider} cmd=${agentCommand ?? "(default)"} pid=${process.pid}`);
+  const adapter = new PiAdapter({ cwd, command, args: a.after });
+  log(`serve chat=${chatId} cwd=${cwd} session=${session ?? "-"} cmd=${command} pid=${process.pid}`);
 
   // Images saved by an earlier run of this chat belong to items that no longer exist.
   rmSync(join(stateDir, "images", chatId), { recursive: true, force: true });
   let entry: RegistryEntry = {
     v: 1, chat: chatId, pid: process.pid, port: null, wsPort: null, token, cwd,
-    provider,
-    // A session of another provider can't be resumed by this one.
-    sessionFile: session ?? (previous?.provider === provider ? previous?.sessionFile ?? null : null),
+    sessionFile: session ?? previous?.sessionFile ?? null,
     terminal: terminalId, agentVersion: null,
   };
   // Only the chat's claim holder writes the registry: none after the claim is released.
@@ -103,7 +99,7 @@ async function serve(a: Args): Promise<void> {
   let shuttingDown = false;
   let registryCheck: NodeJS.Timeout | undefined;
   const attachments = new Attachments(join(stateDir, "attachments", chatId));
-  const term = new Terminal(process.stdout, process.stdin, provider);
+  const term = new Terminal(process.stdout, process.stdin);
   const chat = new Chat({
     chat: chatId, cwd, session, adapter, terminal: terminalId, log,
     imageDir: join(stateDir, "images", chatId),

@@ -201,8 +201,8 @@ export class Picker {
     this.input.focus();
   }
 
-  // On their own row under the title, wrapping: an agent's list of scopes has no
-  // bound (a model picker has a tab per provider), and the title row keeps the ✕.
+  // On their own row under the title, wrapping: the list of scopes has no
+  // bound (the model picker has a tab per provider), and the title row keeps the ✕.
   scopeTabs(t) {
     const sc = this.scopes;
     return h_flex().px(4).gap(2).flex_wrap().children(sc.labels.map((l, i) => {

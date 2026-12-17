@@ -1,6 +1,5 @@
-// One chat: supervises the agent through its provider adapter, turns normalized
-// events into ChatState + Items, runs ops. Provider-neutral: it sees the agent
-// only through host/providers/types.ts.
+// One chat: supervises Pi through its adapter (providers/pi/adapter.ts), turns
+// normalized events into ChatState + Items, runs ops.
 import { mkdirSync, writeFileSync, rmSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { execFile } from "node:child_process";
@@ -26,12 +25,10 @@ import { loadImages } from "./clipboard.ts";
 import type { Attachments } from "./attachments.ts";
 import type { ImageFile } from "./imagesize.ts";
 import { Renderer, warmRender } from "./render.ts";
+import { PI_THINKING_LEVELS } from "./providers/pi/adapter.ts";
+import type { PiAdapter } from "./providers/pi/adapter.ts";
 import { AgentError } from "./providers/types.ts";
-import type {
-  ProviderAdapter, AdapterHost, NormalizedEvent, EventOf, Capabilities, Ask, AskAnswer, ModelInfo, AgentModel, ForkPoint,
-} from "./providers/types.ts";
-
-export type { ModelInfo, Capabilities };
+import type { AdapterHost, NormalizedEvent, EventOf, Ask, AskAnswer, ModelInfo, AgentModel, ForkPoint } from "./providers/types.ts";
 
 export const MAX_SNAPSHOT_ITEMS = 200;
 const MAX_SNAPSHOT_BYTES = 6 * 1024 * 1024;
@@ -43,7 +40,7 @@ const COMMAND_HINT_MS = 10_000;
 const CHAT_HOST = /herdr-chat-host$|host\/main\.ts$/;
 
 export type Phase = "starting" | "idle" | "working" | "compacting" | "handoff" | "conflict" | "exited" | "error";
-/** The session is in the agent's TUI: `argv` runs it, `terminal` is the TUI's terminal once the client reports it. */
+/** The session is in Pi's TUI: `argv` runs it, `terminal` is the TUI's terminal once the client reports it. */
 export type Handoff = { argv: string[]; terminal: string | null; since: number };
 /** Another live process holds the session's lock. Its `chat` and `terminal` come from the lock: a process outside any chat has no `chat`. */
 export type Conflict = { chat: string | null; terminal: string | null; pid: number };
@@ -60,6 +57,8 @@ export type ChatState = {
   agentVersion: string | null;
   model: ModelInfo | null;
   thinking: string | null;
+  /** The levels that the thinking picker offers; [] = no picker. */
+  thinkingLevels: string[];
   usage: { contextTokens: number | null; contextWindow: number | null; percent: number | null; cost: number | null } | null;
   queue: Queue;
   dialog: Dialog | null;
@@ -69,9 +68,6 @@ export type ChatState = {
   title: string | null;
   editorText: string | null;
   commands: Command[];
-  provider: string;
-  providerName: string;
-  capabilities: Capabilities;
   handoff: Handoff | null;
   conflict: Conflict | null;
   /** The branch of the folder (git.ts); null outside a repo. */
@@ -113,7 +109,7 @@ export type ChatOptions = {
   chat: string;
   cwd: string;
   session: string | null;
-  adapter: ProviderAdapter;
+  adapter: PiAdapter;
   terminal: string | null;
   /** Where images from tool results and user messages are saved (<stateDir>/images/<chat>). */
   imageDir?: string | null;
@@ -140,7 +136,7 @@ export type ChatOptions = {
 type Sent = { source: UserSource; from?: string; item?: string; text: string; images: string[] };
 /** A follow-up the host holds until the run settles. */
 type Held = { id: string; text: string; images: string[]; from?: string };
-const NO_QUEUE: EventOf<"queue_changed"> = { type: "queue_changed", steering: [], followUp: [] };
+const NO_QUEUE: EventOf<"queue_changed"> = { type: "queue_changed", steering: [], followUp: [], steeringIds: [], followUpIds: [] };
 /** Unconfirmed messages kept: one whose echo never comes (aborted before its turn started) is dropped after this many newer ones. */
 const MAX_UNCONFIRMED = 100;
 
@@ -152,7 +148,7 @@ function errText(e: unknown): string {
 
 export class Chat {
   opts: ChatOptions;
-  adapter: ProviderAdapter;
+  adapter: PiAdapter;
   state: ChatState;
   timeline: Timeline;
   render: Renderer;
@@ -175,7 +171,7 @@ export class Chat {
   private autonomousNotice: string | null = null;
   private autonomousCause: string | null = null;
   private activity = 0;
-  /** By the host's message id (the adapters put it on the echo as `clientId`). */
+  /** By the host's message id (the adapter puts it on the echo as `clientId`). */
   private unconfirmed = new Map<string, Sent>();
   /** The agent's last queue (`queue_changed`). */
   private agentQueue: EventOf<"queue_changed"> = NO_QUEUE;
@@ -209,9 +205,8 @@ export class Chat {
     this.catalog = new SessionCatalog(opts.adapter.sessions, opts.cwd, () => this.state.sessionFile);
     this.state = {
       phase: "starting", error: null, cwd: opts.cwd, sessionFile: opts.session, sessionName: null, agentVersion: null,
-      model: null, thinking: null, usage: null, queue: { steering: [], followUp: [] }, dialog: null, dialogsPending: 0,
+      model: null, thinking: null, thinkingLevels: PI_THINKING_LEVELS, usage: null, queue: { steering: [], followUp: [] }, dialog: null, dialogsPending: 0,
       statuses: [], widgets: [], title: null, editorText: null, commands: [],
-      provider: this.adapter.id, providerName: this.adapter.name, capabilities: structuredClone(this.adapter.capabilities),
       // Until start() knows the session: a client may connect before it runs (main.ts listens first).
       handoff: null, conflict: null, git: null, historyPending: true,
     };
@@ -222,25 +217,15 @@ export class Chat {
   /** The agent's own commands, from the last `commands()`. */
   private agentCommands: unknown = [];
 
-  /** The slash menu: the built-ins this provider supports, then the agent's commands. */
+  /** The slash menu: the built-ins, then the agent's commands. */
   private menu(): Command[] {
-    const a = this.adapter;
-    const builtin = builtins({
-      name: a.name, capabilities: this.state.capabilities, tuiCommands: a.tuiCommands?.() ?? [],
-      utility: (n) => a.utilityCommand?.(n) ?? null,
-      tuiInput: (n) => a.tuiInput?.(n) ?? null,
-    });
+    const builtin = builtins({ thinkingLevels: this.state.thinkingLevels, utility: this.adapter.utilityCommand(), tuiCommands: this.adapter.tuiCommands() });
     return mergeCommands(builtin, this.agentCommands);
-  }
-
-  /** The agent's display name, for messages ("Pi"). */
-  private get agent(): string {
-    return this.adapter.name;
   }
 
   private newTimeline(): Timeline {
     const dir = this.opts.imageDir;
-    if (!dir) return new Timeline(this.opts.cwd, null, this.adapter.tools);
+    if (!dir) return new Timeline(this.opts.cwd);
     const EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/jpg": "jpg", "image/gif": "gif", "image/webp": "webp" };
     return new Timeline(this.opts.cwd, ({ itemId, n, bytes, mimeType }) => {
       const ext = EXT[mimeType.toLowerCase()];
@@ -254,7 +239,7 @@ export class Chat {
         this.opts.log(`could not save an image: ${errText(e)}`);
         return null;
       }
-    }, this.adapter.tools);
+    });
   }
 
   // ---------------------------------------------------------------- publishing
@@ -415,7 +400,7 @@ export class Chat {
   private conflictText(c: Conflict): string {
     if (c.chat === this.opts.chat) return `This session is open in a second host of this chat (pid ${c.pid}).`;
     if (c.chat) return `This session is open in another chat${c.terminal ? ` (terminal ${c.terminal})` : ""}.`;
-    return `This session is open in ${this.agent} outside a chat (pid ${c.pid}).`;
+    return `This session is open in Pi outside a chat (pid ${c.pid}).`;
   }
 
   private conflictWayOut(c: Conflict): string {
@@ -437,7 +422,7 @@ export class Chat {
     await this.whenReady(30_000);
     const phase = this.state.phase as Phase; // start() changed it
     if (phase === "conflict" && this.state.conflict) throw new Error(this.conflictText(this.state.conflict));
-    if (phase === "error") throw new Error(this.state.error ?? `${this.agent} failed to start`);
+    if (phase === "error") throw new Error(this.state.error ?? "Pi failed to start");
   }
 
   private async closeOtherChat(c: Conflict): Promise<void> {
@@ -459,7 +444,7 @@ export class Chat {
   }
 
   private stalledPrefixes(): string[] {
-    return ["An extension is waiting", `${this.agent} did not answer`];
+    return ["An extension is waiting", "Pi did not answer"];
   }
 
   private async boot(gen: number, sessionFile: string | null): Promise<void> {
@@ -469,27 +454,27 @@ export class Chat {
         if (gen !== this.generation || this.state.phase !== "starting") return;
         const d = this.dialogs[0];
         if (d) {
-          const msg = `An extension is waiting for input during startup, which ${this.agent} RPC can't deliver: "${d.title}". Disable that extension or answer it in the TUI${d.timeoutAt ? ` (${this.agent} will resolve it itself when its timeout runs out)` : ""}.`;
+          const msg = `An extension is waiting for input during startup, which Pi RPC can't deliver: "${d.title}". Disable that extension or answer it in the TUI${d.timeoutAt ? " (Pi will resolve it itself when its timeout runs out)" : ""}.`;
           this.set({ error: msg });
           this.notice("warning", msg);
         } else {
-          this.notice("warning", `${this.agent} is taking a long time to start.`);
+          this.notice("warning", "Pi is taking a long time to start.");
         }
       }, STARTUP_DIALOG_HINT_MS),
       setTimeout(() => {
         if (gen !== this.generation || this.state.phase !== "starting") return;
         if (this.dialogs.length) return; // the hint already explains it; keep waiting
-        const msg = `${this.agent} did not answer within 45 s of starting.`;
+        const msg = "Pi did not answer within 45 s of starting.";
         this.set({ error: msg });
         this.notice("error", msg);
       }, STARTUP_TIMEOUT_MS),
     ];
-    let info: Awaited<ReturnType<ProviderAdapter["start"]>>;
+    let info: Awaited<ReturnType<PiAdapter["start"]>>;
     try {
       info = await this.adapter.start(sessionFile, this.hostFor(gen));
     } catch (e) {
       if (gen !== this.generation) return;
-      if (this.adapter.alive) this.fatal(`${this.agent} failed to start: ${errText(e)}`);
+      if (this.adapter.alive) this.fatal(`Pi failed to start: ${errText(e)}`);
       return;
     }
     if (gen !== this.generation) return;
@@ -517,7 +502,7 @@ export class Chat {
     } else if (this.state.historyPending) this.set({ historyPending: false });
     if (info.streaming && !this.runActive) {
       this.runActive = true;
-      this.adapter.watchRun?.();
+      this.adapter.watchRun();
     }
     if (this.state.phase === "starting") this.set({ phase: this.runActive || info.streaming ? "working" : "idle" });
     this.readyResolve?.();
@@ -569,7 +554,7 @@ export class Chat {
     this.runActive = false;
     this.expectRun = 0;
     this.timeline.autonomous = false;
-    this.timeline.closeOpen("exited", this.agent);
+    this.timeline.closeOpen("exited");
     this.releaseLock();
     this.readyResolve?.();
     if (this.stopping) {
@@ -577,15 +562,15 @@ export class Chat {
       return;
     }
     const why = ev.spawnError
-      ? `Could not start ${this.agent} (${ev.command ?? this.adapter.id}): ${ev.spawnError}`
-      : `${this.agent} ${wasStarting ? "failed to start" : "exited"} (${ev.signal ? `signal ${ev.signal}` : `code ${ev.code}`})`;
+      ? `Could not start Pi (${ev.command}): ${ev.spawnError}`
+      : `Pi ${wasStarting ? "failed to start" : "exited"} (${ev.signal ? `signal ${ev.signal}` : `code ${ev.code}`})`;
     const tail = stripAnsi(ev.stderrTail).trim().split("\n").filter(Boolean).slice(-3).join("\n");
     const msg = tail ? `${why}: ${tail}` : why;
     this.opts.log(msg);
     this.set({ phase: wasStarting || ev.spawnError ? "error" : "exited", error: msg, historyPending: false });
     this.dropQueue();
     this.onTerminalState("error", why);
-    this.notice("error", `${msg}\nSend a message or use /reload to restart ${this.agent} on this session.`);
+    this.notice("error", `${msg}\nSend a message or use /reload to restart Pi on this session.`);
   }
 
   async stopAgent(): Promise<void> {
@@ -596,7 +581,7 @@ export class Chat {
     this.runActive = false;
     this.expectRun = 0;
     this.clearDialogs(false);
-    this.timeline.closeOpen("aborted", this.agent);
+    this.timeline.closeOpen("aborted");
     this.releaseLock();
     this.dropQueue();
   }
@@ -688,10 +673,6 @@ export class Chat {
       case "thinking":
         this.set({ thinking: ev.level });
         return;
-      case "capabilities":
-        this.set({ capabilities: { ...this.state.capabilities, ...ev.capabilities } });
-        this.set({ commands: this.menu() });
-        return;
       case "version":
         this.set({ agentVersion: ev.version });
         this.opts.onVersion?.(ev.version);
@@ -718,8 +699,8 @@ export class Chat {
       this.set({ queue: { steering: [], followUp: [] } });
       return;
     }
-    const steeringIds = steering.map((_, i) => ev.steeringIds?.[i] ?? null);
-    const followUpIds = [...ev.followUp.map((_, i) => ev.followUpIds?.[i] ?? null), ...this.held.map((h) => h.id)];
+    const steeringIds = ev.steeringIds;
+    const followUpIds = [...ev.followUpIds, ...this.held.map((h) => h.id)];
     const fromOf = (id: string | null): string | null => (id && (this.unconfirmed.get(id)?.from ?? this.held.find((h) => h.id === id)?.from)) || null;
     const q: Queue = {
       steering, followUp, steeringIds, followUpIds,
@@ -731,11 +712,11 @@ export class Chat {
     this.set({ queue: q });
   }
 
-  /** The host can take this queued message back now: one it holds, or the agent's where the agent allows it. */
+  /** The host can take this queued message back now: one it holds, or one in the agent's queue that the adapter can remove. */
   private removable(id: string | null): boolean {
     if (!id) return false;
     if (this.held.some((h) => h.id === id)) return true;
-    return this.unconfirmed.has(id) && this.adapter.alive && (this.adapter.canRemoveQueued?.(id) ?? false);
+    return this.unconfirmed.has(id) && this.adapter.alive && this.adapter.canRemoveQueued(id);
   }
 
   /** The agent's queue is gone (it exited, or another writer has the session); held follow-ups go back to the composer. */
@@ -791,9 +772,7 @@ export class Chat {
       return;
     }
     const text = ev.outcome === "done"
-      ? ev.tokensBefore === undefined
-        ? "Compacted the conversation."
-        : `Compacted the conversation: ${Math.round(ev.tokensBefore / 1000)}k → ${Math.round((ev.tokensAfter ?? 0) / 1000)}k tokens.`
+      ? `Compacted the conversation: ${Math.round((ev.tokensBefore ?? 0) / 1000)}k → ${Math.round((ev.tokensAfter ?? 0) / 1000)}k tokens.`
       : ev.outcome === "aborted"
         ? "Compaction cancelled."
         : `Compaction failed: ${ev.error ?? "unknown error"}`;
@@ -815,7 +794,7 @@ export class Chat {
       this.schedule();
       return;
     }
-    // An agent may report the failed attempt as an errored message before retrying; a successful retry supersedes it.
+    // Pi may report the failed attempt as an errored message before retrying; a successful retry supersedes it.
     if (ev.success) this.lastRunError = null;
     const text = ev.success ? `Retry succeeded (attempt ${ev.attempt ?? "?"}).` : `Retry failed: ${ev.error ?? "error"}`;
     if (this.retryNotice) this.timeline.updateNotice(this.retryNotice, { text, level: ev.success ? "info" : "error" });
@@ -838,7 +817,7 @@ export class Chat {
     } else {
       this.timeline.autonomous = true;
       this.autonomousCause = null;
-      this.autonomousNotice = this.timeline.addNotice("info", "host", `${this.agent} started a run on its own.`).id;
+      this.autonomousNotice = this.timeline.addNotice("info", "host", "Pi started a run on its own.").id;
     }
     this.set({ phase: "working" });
     this.terminalState("working");
@@ -869,11 +848,10 @@ export class Chat {
     const shown = p?.item ? this.timeline.get(p.item) : undefined;
     const { text, skills } = this.withSkills(ev.text, ev.skills);
     if (shown?.kind === "user") this.timeline.confirmUser(shown, text, ev.imageBlocks ?? [], ev.ts, skills);
-    // Not one the chat sent: the agent's own route when the adapter names its sender (an extension),
-    // else from outside (typed in the agent's TUI, a send the chat no longer tracks).
+    // Not one the chat sent: an extension's when the adapter names one as its sender, else a send the chat no longer tracks or one too large to read.
     else this.timeline.addUser(text, ev.images, p ? p.source : ev.from ? "extension" : "external", p?.from ?? ev.from, ev.ts ?? Date.now(), ev.imageBlocks ?? [], skills);
     if (p?.from) this.setCause(`Started by a message from ${p.from}.`);
-    else if (!p && this.adapter.unsentMessageCause) this.setCause(this.adapter.unsentMessageCause);
+    else if (!p) this.setCause("Started by an extension message.");
     this.schedule();
   }
 
@@ -891,7 +869,7 @@ export class Chat {
     this.timeline.autonomous = false;
     this.autonomousNotice = null;
     const stopped = aborted || this.runAborted;
-    this.timeline.closeOpen(stopped ? "aborted" : "settled", this.agent);
+    this.timeline.closeOpen(stopped ? "aborted" : "settled");
     if (this.state.phase === "working" || this.state.phase === "starting") this.set({ phase: "idle" });
     this.clearCommandHint();
     this.refreshStats();
@@ -908,7 +886,7 @@ export class Chat {
 
   private onAsk(ask: Ask): void {
     const id = ask.id;
-    const title = stripAnsi(ask.title) || `${this.agent} asks`;
+    const title = stripAnsi(ask.title) || "Pi asks";
     const d: Dialog = { id, method: ask.kind, title };
     if (typeof ask.message === "string") d.message = stripAnsi(ask.message);
     if (Array.isArray(ask.options)) d.options = ask.options.map((o) => stripAnsi(o));
@@ -951,7 +929,7 @@ export class Chat {
     }
   }
 
-  /** The terminal title: session name, else the extension title, else the first prompt, else the agent's name. */
+  /** The terminal title: session name, else the extension title, else the first prompt, else "Pi". */
   chatTitle(): string {
     const pick = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
     const name = pick(this.state.sessionName) || pick(this.state.title);
@@ -959,7 +937,7 @@ export class Chat {
     const first = this.timeline.items.find((i) => i.kind === "user");
     const text = first && first.kind === "user" ? pick(first.text) || pick(typedText("", first.skills)) : "";
     if (text) return text.length > 60 ? text.slice(0, 59) + "…" : text;
-    return this.agent;
+    return "Pi";
   }
 
   // ---------------------------------------------------------------- terminal status hook
@@ -1024,14 +1002,14 @@ export class Chat {
 
   // ---------------------------------------------------------------- ops
 
-  private requireAgent(): ProviderAdapter {
+  private requireAgent(): PiAdapter {
     if (!this.adapter.alive) {
       if (this.state.phase === "handoff") {
         const t = this.state.handoff?.terminal;
-        throw new Error(`${this.agent} is open in the terminal UI${t ? ` (terminal ${t})` : ""}. Quit it there, or use resume (Return to chat) to come back.`);
+        throw new Error(`Pi is open in the terminal UI${t ? ` (terminal ${t})` : ""}. Quit it there, or use resume (Return to chat) to come back.`);
       }
       if (this.state.phase === "conflict" && this.state.conflict) throw new Error(`${this.conflictText(this.state.conflict)} ${this.conflictWayOut(this.state.conflict)}`);
-      throw new Error(`${this.agent} is not running. Use /reload to restart it.`);
+      throw new Error("Pi is not running. Use /reload to restart it.");
     }
     return this.adapter;
   }
@@ -1050,9 +1028,7 @@ export class Chat {
     const imagePaths = Array.isArray(args.images) ? args.images.map(String) : [];
     if (!text.trim() && !imagePaths.length) throw new Error("Nothing to send");
     // A follow-up while working: the host holds it (a command too: it runs after the run) and sends it when the run settles.
-    // An agent that takes no steers (capabilities.steer false) gets every message sent mid-run that way.
-    const holds = args.mode === "followUp" || !this.state.capabilities.steer;
-    if (holds && this.busy && this.adapter.alive) {
+    if (args.mode === "followUp" && this.busy && this.adapter.alive) {
       this.held.push({ id: randomUUID(), text, images: imagePaths, ...(args.from ? { from: args.from } : {}) });
       this.publishQueue();
       return { disposition: "queued" };
@@ -1072,7 +1048,7 @@ export class Chat {
     const agent = this.requireAgent();
     let message = text;
     let images: ImageBlock[] = imagePaths.length ? (await loadImages(imagePaths)).map((i) => ({ data: i.data, mimeType: i.mimeType })) : [];
-    if (images.length && !this.state.capabilities.images) {
+    if (images.length && this.state.model && !this.state.model.input.includes("image")) {
       message += (message ? "\n\n" : "") + imagePaths.map((p) => `[Image available at: ${p}]`).join("\n");
       images = [];
     }
@@ -1102,7 +1078,7 @@ export class Chat {
       const rev = this.activity;
       this.commandHint = setTimeout(() => {
         if (rev === this.activity && !this.dialogs.length) {
-          this.notice("warning", `${message.split(/\s/)[0]} hasn't answered. It may need ${this.agent}'s terminal UI: use /tui to open the session there, or press Esc to stop.`);
+          this.notice("warning", `${message.split(/\s/)[0]} hasn't answered. It may need Pi's terminal UI: use /tui to open the session there, or press Esc to stop.`);
         }
       }, COMMAND_HINT_MS);
     }
@@ -1142,7 +1118,7 @@ export class Chat {
       opts.onRejected?.(answeredPending || exited(e));
       if (!exited(e)) {
         this.toast("error", errText(e));
-        this.notice("error", `${this.agent} rejected the message: ${errText(e)}`);
+        this.notice("error", `Pi rejected the message: ${errText(e)}`);
       }
     });
     // The agent exiting before it replies is reported by the exit notice, not as a failed send.
@@ -1212,10 +1188,10 @@ export class Chat {
     const lane = q.steeringIds?.includes(id) ? "steer" : q.followUpIds?.includes(id) ? "followUp" : null;
     const sent = this.unconfirmed.get(id);
     if (!lane || !sent) throw new Error("That message is no longer queued");
-    if (!this.adapter.alive || !this.adapter.removeQueued || !(this.adapter.canRemoveQueued?.(id) ?? false)) {
-      throw new Error(`${this.agent} can't take back a message it already has: it gets it at its next step.`);
+    if (!this.adapter.alive || !this.adapter.canRemoveQueued(id)) {
+      throw new Error("Pi can't take back a message it already has: it gets it at its next step.");
     }
-    if (!(await this.adapter.removeQueued(id))) throw new Error(`Too late: ${this.agent} already took that message.`);
+    if (!(await this.adapter.removeQueued(id))) throw new Error("Too late: Pi already took that message.");
     this.unconfirmed.delete(id);
     this.publishQueue();
     return { lane, text: sent.text, images: sent.images, ...(sent.from ? { from: sent.from } : {}) };
@@ -1236,9 +1212,8 @@ export class Chat {
   /** queue_move: the row's ⇄. A follow-up becomes a steer now; a steer the agent gives back waits for the run's end. */
   async queueMove(id: string, to: string): Promise<Record<string, never>> {
     if (to !== "steer" && to !== "followUp") throw new Error("queue_move needs `to`: \"steer\" or \"followUp\"");
-    const inLane = to === "steer" ? this.agentQueue.steeringIds?.includes(id) : this.held.some((h) => h.id === id) || this.agentQueue.followUpIds?.includes(id);
+    const inLane = to === "steer" ? this.agentQueue.steeringIds.includes(id) : this.held.some((h) => h.id === id) || this.agentQueue.followUpIds.includes(id);
     if (inLane) return {};
-    if (to === "steer" && !this.state.capabilities.steer) throw new Error(`${this.agent} takes no steers: it gets this after the run.`);
     const m = await this.takeQueued(id);
     const args = { text: m.text, images: m.images, ...(m.from ? { from: m.from } : {}) };
     // It has left its lane: rejected, it goes back to the composer, as a held follow-up does (drainHeld).
@@ -1288,8 +1263,7 @@ export class Chat {
 
   async compact(instructions?: string): Promise<void> {
     const agent = this.requireAgent();
-    if (this.runActive) throw new Error(`Wait until ${this.agent} is done, or press Esc, before compacting.`);
-    if (instructions && !this.state.capabilities.compactInstructions) throw new Error(`${this.agent} compacts without instructions: send /compact alone.`);
+    if (this.runActive) throw new Error("Wait until Pi is done, or press Esc, before compacting.");
     agent.compact(instructions).catch((e) => {
       if (this.state.phase === "compacting") this.set({ phase: "idle" });
       this.drainHeld();
@@ -1355,7 +1329,6 @@ export class Chat {
   /** /fork's list: the person's messages in this session, newest first. */
   async forkPoints(): Promise<{ points: ForkPoint[] }> {
     const agent = this.requireAgent();
-    if (!agent.forkPoints || !agent.fork) throw new Error(`${this.agent} can't fork from the chat`);
     return { points: (await agent.forkPoints()).reverse().map((p) => ({ id: p.id, text: this.asTyped(p.text) })) };
   }
 
@@ -1369,7 +1342,6 @@ export class Chat {
   async fork(point: string): Promise<{ text: string }> {
     if (!point) throw new Error("fork needs `point`: an id from fork_points");
     const agent = this.requireAgent();
-    if (!agent.fork) throw new Error(`${this.agent} can't fork from the chat`);
     if (this.runActive) await this.abort();
     const { text } = await agent.fork(point);
     await this.afterSessionChange();
@@ -1515,7 +1487,7 @@ export class Chat {
     const token = argv.at(-1);
     const program = unwrapEnv(argv).argv[0]; // the TUI's own program, past its env (process.ts withEnv)
     if (!token || !program) return Promise.resolve(null);
-    const names = new Set([this.adapter.id, programName(program)]);
+    const names = new Set(["pi", programName(program)]);
     return commandLines().then((procs) => {
       for (const { pid, args } of procs) {
         if (pid === process.pid || !args.includes(token)) continue;
@@ -1530,7 +1502,7 @@ export class Chat {
   handoffStarted(terminal: string): Record<string, never> {
     if (!terminal) throw new Error("handoff_started needs `terminal`");
     const h = this.state.handoff;
-    if (this.state.phase !== "handoff" || !h) throw new Error(`${this.agent} is not open in its terminal UI.`);
+    if (this.state.phase !== "handoff" || !h) throw new Error("Pi is not open in its terminal UI.");
     this.hcFailures = 0;
     if (h.terminal !== terminal) this.set({ handoff: { ...h, terminal } });
     return {};
@@ -1544,7 +1516,7 @@ export class Chat {
     if (this.state.phase === "conflict" && this.state.conflict) throw new Error(`${this.conflictText(this.state.conflict)} ${this.conflictWayOut(this.state.conflict)}`);
     const hf = this.handoffPath();
     if (hf) rmSync(hf, { force: true });
-    const argv = this.adapter.tuiCommand(file, { handoffFile: hf });
+    const argv = this.adapter.tuiCommand(file, hf);
     if (this.adapter.alive && this.busy) {
       const { restored } = await this.abort();
       if (restored.length) this.set({ editorText: restored.join("\n\n") });
@@ -1579,13 +1551,13 @@ export class Chat {
         this.opts.onSessionFile?.(file);
         this.notice("info", "Continuing on the session the terminal UI ended on.");
       }
-      if (holder) this.notice("warning", `${this.agent}'s terminal UI is still running (pid ${holder}). Quit it there: two ${this.agent} processes writing one session corrupt it.`);
+      if (holder) this.notice("warning", `Pi's terminal UI is still running (pid ${holder}). Quit it there: two Pi processes writing one session corrupt it.`);
       this.set({ handoff: null });
     }
     if (this.adapter.alive) await this.stopAgent();
     this.start(file);
     await this.whenReady(30_000);
-    if (this.state.phase === "error") throw new Error(this.state.error ?? `${this.agent} failed to start`);
+    if (this.state.phase === "error") throw new Error(this.state.error ?? "Pi failed to start");
   }
 
   async shutdown(): Promise<void> {
@@ -1684,7 +1656,7 @@ export class Chat {
       case "utility": {
         // A terminal utility built-in (/login, /settings…): the argv to run, cwd = the chat's.
         const c = this.state.commands.find((x) => x.source === "builtin" && x.name === String(a.name ?? "") && x.argv);
-        if (!c) throw new Error(`${this.agent} has no /${String(a.name ?? "")}`);
+        if (!c) throw new Error(`Pi has no /${String(a.name ?? "")}`);
         return { argv: c.argv };
       }
       case "resume":

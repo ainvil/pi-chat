@@ -89,10 +89,10 @@ export class Updater {
     return `Restarted on ${to}`;
   }
 
-  /** The bar: {text, button} or null. `busy`: the agent is working or has sub-agents out. */
-  bar(welcome, agent) {
+  /** The bar: {text, button} or null. */
+  bar(welcome) {
     if (!this.canRestart(welcome)) return null;
-    if (this.wanted) return { text: `${this.label()}: this chat restarts when ${agent} is done. The conversation stays.`, button: false };
+    if (this.wanted) return { text: `${this.label()}: this chat restarts when Pi is done. The conversation stays.`, button: false };
     return { text: `${this.label()} is installed. This chat still runs the version from before. Restart it to update; the conversation stays.`, button: true };
   }
 

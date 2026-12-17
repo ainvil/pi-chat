@@ -6,7 +6,7 @@
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover } from "gpui-base";
-import { MOD, alpha, count, icon, money, providerIcon, spans, spansText } from "./util.js";
+import { MOD, alpha, count, icon, money, spans, spansText } from "./util.js";
 import { withKey } from "./shortcuts.js";
 
 const STATUS_MAX = 28;
@@ -49,23 +49,21 @@ export function footerTier(width) {
 
 export function footerControls(v, t, { width }) {
   const s = v.store.state;
-  const caps = s.capabilities ?? null; // what this agent can do (null until the host says)
   const tier = footerTier(width);
   v.footerTier = tier;
   const drawn = []; // the chips drawn, by name (the dump: footerChips)
   const tiny = tier === "xs";
   const left = [];
   const name = s.model?.name ?? s.model?.id ?? "Model";
-  const provider = v.providerId();
   const small = tiny || tier === "sm";
   const chevron = () => (small ? div() : icon("chevron-down", 11).text_color(t.dim));
-  const modelTip = withKey(`${v.providerName()}${s.model ? ` · ${name} (${s.model.provider}/${s.model.id})` : ""} · /model`, "model");
+  const modelTip = withKey(`Pi${s.model ? ` · ${name} (${s.model.provider}/${s.model.id})` : ""} · /model`, "model");
   left.push(chipEl("chip-model", t, { tip: modelTip, onClick: (_e, cx) => v.control("chip:model", cx) }).when(tiny, (e) => e.px(6))
-    .child(providerIcon(provider, 13))
+    .child(icon("providers/pi", 13))
     .when(!tiny, (e) => e.child(div().max_w(tier === "sm" ? 72 : tier === "md" ? 120 : 180).truncate().child(tier === "sm" ? shortModel(name) : name)))
     .child(chevron()));
   drawn.push("model");
-  const thinkingChip = caps?.thinkingLevels?.length > 0;
+  const thinkingChip = s.thinkingLevels.length > 0;
   const level = s.thinking ?? "default";
   if (thinkingChip) {
     left.push(chipEl("chip-thinking", t, { tip: withKey(withKey(`Thinking level: ${level} · /thinking`, "effort"), "cycleEffort"), onClick: (_e, cx) => v.control("chip:thinking", cx) }).when(tiny, (e) => e.px(6))
@@ -92,7 +90,7 @@ export function footerControls(v, t, { width }) {
   v.footerChips = drawn;
   // Statuses: as many chips as fit, then "+N".
   let room = tier === "xs" || tier === "sm" ? 0 : Math.max(0, width - leftW - FOOTER_RESERVE);
-  const list = caps?.extensionUi === false ? [] : v.visibleStatuses();
+  const list = v.visibleStatuses();
   const shown = [];
   for (const x of list) {
     const w = Math.min(STATUS_MAX, [...x.text].length) * 6.3 + 18; // estimated, as leftW
@@ -100,7 +98,7 @@ export function footerControls(v, t, { width }) {
     room -= w + 4;
     shown.push(x);
   }
-  const extra = list.length - shown.length + (caps?.extensionUi === false ? 0 : v.hiddenStatuses().length);
+  const extra = list.length - shown.length + v.hiddenStatuses().length;
   v.footerStatuses = { shown: shown.map((x) => x.key), extra }; // (the dump)
   const right = [];
   const chips = shown.map((x) => {
@@ -203,8 +201,6 @@ export function queueChips(v, s, t) {
     const rows = texts.map((x, i) => {
       const id = ids?.[i] ?? null;
       const can = Boolean(id && removable?.[i]);
-      // ⇄ to the steering lane only for an agent that takes steers.
-      const movable = can && (kind === "steer" || s.capabilities?.steer !== false);
       const who = from?.[i] ?? null;
       const text = x.trim();
       const btn = (name, tip, what) => div().id(`queued-${name}-${kind}-${i}`).flex_none().p(3).rounded(5).cursor_pointer().text_color(t.dim)
@@ -217,7 +213,7 @@ export function queueChips(v, s, t) {
           .on_click((_e, cx) => v.control(`queue:edit:${id}`, cx)))
         .when(Boolean(who), (e) => e.child(div().flex_none().text_color(t.dim).child(`Report from ${who}`)))
         .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(text))
-        .when(movable, (e) => e.child(btn("move",
+        .when(can, (e) => e.child(btn("move",
           kind === "steer" ? "Move to the follow-ups (after this run)" : "Steer with it now (next turn)", "move")))
         .when(can, (e) => e.child(btn("remove", "Remove from the queue", "remove")));
     });
@@ -246,13 +242,13 @@ export function branchChip(v, t, { width }) {
     .child(div().min_w(0).truncate().child(name));
 }
 
-// A new chat: the agent's name and the folder it runs in.
+// A new chat: Pi's name and the folder it runs in.
 export function emptyState(v, t) {
   const s = v.store.state;
   const cwd = (s.cwd || v.cwd || "").replace(v.homeDir, "~");
   return v_flex().items_center().gap(6).pb(20)
     .child(h_flex().gap(10).items_center().text_color(t.foreground)
-      .child(providerIcon(v.providerId(), 26))
-      .child(div().text_size(28).font_semibold().child(v.providerName())))
+      .child(icon("providers/pi", 26))
+      .child(div().text_size(28).font_semibold().child("Pi")))
     .child(div().text_size(12.5).text_color(t.dim).child(cwd));
 }

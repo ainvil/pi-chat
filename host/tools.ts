@@ -1,8 +1,8 @@
-// The shared tool classifier: (the agent's ToolMap, tool name, args, result) →
-// card title and ToolDetail. An adapter brings its ToolMap (its names); unknown
-// names become a generic card, never an error.
+// The tool classifier: (tool name, args, result) → card title and ToolDetail.
+// Names that aren't in PI_TOOLS become a generic card, never an error.
 import { relative, isAbsolute } from "node:path";
 import type { ToolDetail } from "./timeline.ts";
+import { PI_TOOLS } from "./providers/pi/tools.ts";
 
 export const ARGS_LIMIT = 4 * 1024;
 
@@ -10,16 +10,6 @@ type Rec = Record<string, any>;
 
 export type ToolKind = "bash" | "read" | "edit" | "write" | "search";
 export type Presented = { title: string; detail: ToolDetail };
-
-/** One agent's tools (its adapter's `tools`): tool name → kind, looked up by exact name, then lowercased. */
-export type ToolMap = { names: Record<string, ToolKind> };
-
-/** No tool names: every tool a generic card. */
-export const NO_TOOLS: ToolMap = { names: {} };
-
-function kindOf(map: ToolMap, name: string): ToolKind | undefined {
-  return map.names[name] ?? map.names[name.toLowerCase()];
-}
 
 export function str(v: unknown): string | undefined {
   return typeof v === "string" ? v : undefined;
@@ -65,7 +55,7 @@ export function diffFromEdits(path: string, args: Rec): string | null {
   return out.join("\n") + "\n";
 }
 
-export function presentTool(map: ToolMap, name: string, args: unknown, cwd: string): Presented {
+export function presentTool(name: string, args: unknown, cwd: string): Presented {
   const a: Rec = args && typeof args === "object" ? (args as Rec) : {};
   const rel = (p: string) => {
     if (!p) return p;
@@ -77,7 +67,7 @@ export function presentTool(map: ToolMap, name: string, args: unknown, cwd: stri
   };
   const path = str(a.path) ?? str(a.file_path) ?? "";
   const lower = name.toLowerCase();
-  switch (kindOf(map, name)) {
+  switch (PI_TOOLS[lower]) {
     case "bash": {
       const command = str(a.command) ?? "";
       return { title: `$ ${firstLine(command)}`, detail: { type: "bash", command } };

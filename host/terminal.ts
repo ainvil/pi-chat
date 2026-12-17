@@ -12,9 +12,10 @@ export function osc0(title: string): string {
   return `\u001b]0;${title.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")}\u0007`;
 }
 
-export function osc7501(state: TermState, app: string, msg?: string): string {
+/** OSC 7501: the state Herdr shows for this terminal, with Pi's icon (`app=pi`). */
+export function osc7501(state: TermState, msg?: string): string {
   const m = msg ? `:msg=${Buffer.from(msg.split("\n")[0]!.slice(0, 200), "utf8").toString("base64")}` : "";
-  return `\u001b]7501;state=${state}:app=${app}${m}\u001b\\`;
+  return `\u001b]7501;state=${state}:app=pi${m}\u001b\\`;
 }
 
 /**
@@ -139,14 +140,11 @@ export class Terminal {
   private printed = new Map<string, string>();
   private parser = new InputParser();
   private isTty: boolean;
-  /** The provider, reported as `app=` in OSC 7501 so Herdr shows its icon. */
-  private app: string;
   onSubmit: (text: string, from?: string) => void = () => {};
   onAbort: () => void = () => {};
 
-  constructor(out: Writable, input: Readable | null, app: string) {
+  constructor(out: Writable, input: Readable | null) {
     this.out = out;
-    this.app = app;
     this.input = input;
     this.isTty = !!(input as NodeJS.ReadStream | null)?.isTTY;
     this.parser.onSubmit = (raw) => {
@@ -180,7 +178,7 @@ export class Terminal {
   }
 
   status(state: TermState, msg?: string): void {
-    const s = osc7501(state, this.app, msg);
+    const s = osc7501(state, msg);
     if (s === this.lastStatus) return;
     this.lastStatus = s;
     this.out.write(s);

@@ -1,6 +1,6 @@
-// Pi as a provider: `pi --mode rpc`. Spawns and supervises Pi, turns its RPC
-// events and `get_messages` history into normalized events, and carries out
-// the core's commands. The settle fallback (a `get_state` probe after a quiet
+// Pi, through `pi --mode rpc`. Spawns and supervises Pi, turns its RPC events
+// and `get_messages` history into normalized events, and carries out the
+// core's commands. The settle fallback (a `get_state` probe after a quiet
 // spell) lives here because it is Pi's.
 import { execFile } from "node:child_process";
 import { basename, dirname } from "node:path";
@@ -13,10 +13,9 @@ import { jsonlFiles } from "../../jsonl.ts";
 import { newId } from "../../timeline.ts";
 import { EXTENSION_SENDER } from "../../sender.ts";
 import type {
-  ProviderAdapter, AdapterHost, AdapterOptions, Capabilities, StartInfo, NormalizedEvent, AssistantBlock, AskAnswer, ImageBlock,
+  AdapterHost, AdapterOptions, StartInfo, NormalizedEvent, AssistantBlock, AskAnswer, ImageBlock,
   ModelInfo, AgentCommand, AgentModel, SessionSource, UsageInfo, Prompt, Disposition, SkillLead, StopReason, Usage, EventOf, ForkPoint,
 } from "../types.ts";
-import { PI_TOOLS } from "./tools.ts";
 import { expandSkills, piSkillBlock, PiSkillFiles, userText } from "./skill.ts";
 import { typedText } from "../../skill.ts";
 
@@ -146,14 +145,7 @@ export function historyEvents(messages: Rec[]): NormalizedEvent[] {
   return out;
 }
 
-export class PiAdapter implements ProviderAdapter {
-  readonly id = "pi";
-  readonly name = "Pi";
-  readonly tools = PI_TOOLS;
-  readonly capabilities: Capabilities = {
-    steer: true, followUp: true, thinkingLevels: PI_THINKING_LEVELS,
-    extensionUi: true, compact: true, compactInstructions: true, rename: true, fork: true, images: true, cost: true, tui: true,
-  };
+export class PiAdapter {
   private opts: AdapterOptions;
   private proc: PiProcess | null = null;
   private host: AdapterHost | null = null;
@@ -181,6 +173,7 @@ export class PiAdapter implements ProviderAdapter {
     this.opts = opts;
   }
 
+  /** The Pi process is up. */
   get alive(): boolean {
     return !!this.proc && !this.proc.exited;
   }
@@ -196,6 +189,12 @@ export class PiAdapter implements ProviderAdapter {
 
   // ---------------------------------------------------------------- lifecycle
 
+  /**
+   * Spawn Pi on `session` (null = a new one). Emits `version`, `session`,
+   * `model` and `thinking` events as they become known. Resolves when Pi
+   * answers; rejects when it doesn't start (an `exited` event follows if the
+   * process died).
+   */
   async start(session: string | null, host: AdapterHost): Promise<StartInfo> {
     this.host = host;
     this.unechoed = [];
@@ -237,14 +236,9 @@ export class PiAdapter implements ProviderAdapter {
 
   private applyState(st: Rec): void {
     const model = mapModel(st.model);
-    if (model) this.emitModel(model);
+    if (model) this.emit({ type: "model", model });
     if (typeof st.thinkingLevel === "string") this.emit({ type: "thinking", level: st.thinkingLevel });
     this.emit({ type: "session", file: typeof st.sessionFile === "string" ? st.sessionFile : null, name: typeof st.sessionName === "string" ? st.sessionName : null });
-  }
-
-  private emitModel(model: ModelInfo): void {
-    this.emit({ type: "model", model });
-    this.emit({ type: "capabilities", capabilities: { images: model.input.includes("image") } });
   }
 
   private async refreshState(): Promise<void> {
@@ -254,6 +248,7 @@ export class PiAdapter implements ProviderAdapter {
     } catch {}
   }
 
+  /** Close stdin, wait, then kill the process tree. No `exited` event follows. */
   async dispose(): Promise<void> {
     const pi = this.proc;
     if (!pi) return;
@@ -263,6 +258,7 @@ export class PiAdapter implements ProviderAdapter {
     await pi.stop();
   }
 
+  /** Synchronous last resort (process exit handlers). */
   kill(): void {
     this.proc?.killNow();
   }
@@ -547,6 +543,7 @@ export class PiAdapter implements ProviderAdapter {
     return next.id;
   }
 
+  /** Drops queued messages and returns their text (for the composer). Called before `abort`. */
   async clearQueue(): Promise<string[]> {
     const pi = this.proc;
     if (!pi) return [];
@@ -559,12 +556,16 @@ export class PiAdapter implements ProviderAdapter {
     }
   }
 
-  // Pi's RPC has no per-message removal: clear its queue and re-add the rest.
-  // Their order holds only while the whole queue is ours (we have their images too).
+  /**
+   * The host can take this queued message (its id, from `prompt`) back now.
+   * Pi's RPC has no per-message removal: clear its queue and re-add the rest.
+   * Their order holds only while the whole queue is ours (we have their images too).
+   */
   canRemoveQueued(id: string): boolean {
     return this.queueOurs && this.unechoed.some((u) => u.id === id && u.kind === "steer");
   }
 
+  /** Takes the queued message back. Resolves false when Pi already took it. It emits the new `queue_changed`. */
   removeQueued(id: string): Promise<boolean> {
     const run = this.queueOp.then(() => this.clearAndReadd(id));
     this.queueOp = run.catch(() => {});
@@ -593,6 +594,7 @@ export class PiAdapter implements ProviderAdapter {
     return found;
   }
 
+  /** Stops the run. Fire and forget: `run_settled` follows. */
   abort(): void {
     const pi = this.proc;
     if (!pi) return;
@@ -606,12 +608,17 @@ export class PiAdapter implements ProviderAdapter {
     this.proc?.write({ type: "extension_ui_response", id: askId, ...a });
   }
 
+  /** The normalized events that rebuild the current session's timeline. */
   async history(): Promise<NormalizedEvent[]> {
     const data = (await this.require().request("get_messages", {}, 30_000)) as Rec;
     return historyEvents(Array.isArray(data?.messages) ? data.messages : []);
   }
 
-  // As Pi's own picker (Tab for `all`), plus the current session's folder (a --session given by path).
+  /**
+   * /resume's sessions: as Pi's own picker (Tab for `all`), plus the current session's
+   * folder (a --session given by path). The core keeps only this folder's for `cwd`, by
+   * `SessionInfo.cwd` (a --session-dir holds every folder's).
+   */
   readonly sessions: SessionSource = {
     files: (current, scope) => jsonlFiles([...sessionDirs(this.opts.cwd, this.opts.args, scope), ...(current ? [dirname(current)] : [])]),
     describe: describeSession,
@@ -627,6 +634,7 @@ export class PiAdapter implements ProviderAdapter {
     }));
   }
 
+  /** Read at start and on a session change. */
   async commands(): Promise<AgentCommand[]> {
     const d = (await this.require().request("get_commands", {}, 15_000)) as Rec;
     const list: Rec[] = (Array.isArray(d?.commands) ? d.commands : []).filter((c: Rec) => c && typeof c === "object" && typeof c.name === "string");
@@ -658,12 +666,20 @@ export class PiAdapter implements ProviderAdapter {
     };
   }
 
-  tuiCommand(session: string, ctx?: { handoffFile?: string | null }): string[] {
-    // The lock extension writes the session the TUI ends on to HERDR_CHAT_HANDOFF (a fork, a /resume).
-    return withEnv(ctx?.handoffFile ? { HERDR_CHAT_HANDOFF: ctx.handoffFile } : {}, this.opts.command, ["--session", session]);
+  /**
+   * The argv of Pi's own TUI on this session, run in the chat's cwd. `handoffFile`: where
+   * the lock extension writes the session the TUI ends on (HERDR_CHAT_HANDOFF; a fork, a
+   * /resume), so the chat resumes that one.
+   */
+  tuiCommand(session: string, handoffFile: string | null): string[] {
+    return withEnv(handoffFile ? { HERDR_CHAT_HANDOFF: handoffFile } : {}, this.opts.command, ["--session", session]);
   }
 
-  /** Pi's built-in commands its RPC mode doesn't run and the chat has no way of its own for (Pi's BUILTIN_SLASH_COMMANDS). */
+  /**
+   * Pi's built-in commands its RPC mode doesn't run and the chat has no way of its own for
+   * (Pi's BUILTIN_SLASH_COMMANDS). The chat lists them; picked, one opens the TUI on this
+   * session and types `/<name>` there.
+   */
   tuiCommands(): { name: string; description: string }[] {
     return [
       { name: "tree", description: "Navigate the session tree (switch branches)" },
@@ -679,22 +695,16 @@ export class PiAdapter implements ProviderAdapter {
       { name: "bug", description: "Report a bug to the Pi developers" },
     ];
   }
-  readonly unsentMessageCause = "Started by an extension message.";
 
-  /** /login, /settings and /scoped-models run in Pi's TUI with no session. */
-  utilityCommand(name: string): string[] | null {
-    return ["login", "settings", "scoped-models"].includes(name) ? [this.opts.command, "--no-session"] : null;
-  }
-
-  /** Pi's TUI has a command for each utility: typed, it opens that screen. */
-  tuiInput(name: string): string | null {
-    return ["login", "settings", "scoped-models"].includes(name) ? `/${name}` : null;
+  /** The argv of /login, /settings and /scoped-models: Pi's TUI with no session. The chat types `/<name>` there, which opens that screen. */
+  utilityCommand(): string[] {
+    return [this.opts.command, "--no-session"];
   }
 
   async setModel(provider: string, id: string): Promise<void> {
     const m = (await this.require().request("set_model", { provider, modelId: id }, 30_000)) as Rec;
     const model = mapModel(m);
-    if (model) this.emitModel(model);
+    if (model) this.emit({ type: "model", model });
     await this.refreshState();
   }
 
@@ -704,6 +714,7 @@ export class PiAdapter implements ProviderAdapter {
     await this.refreshState();
   }
 
+  /** Resolves when compaction is done; rejects when it fails. */
   async compact(instructions?: string): Promise<void> {
     await this.require().request("compact", instructions ? { customInstructions: instructions } : {}, 0);
   }
@@ -729,13 +740,18 @@ export class PiAdapter implements ProviderAdapter {
     this.emit({ type: "session", name: name || null });
   }
 
+  /** The person's messages in this session, oldest first. */
   async forkPoints(): Promise<ForkPoint[]> {
     const d = (await this.require().request("get_fork_messages", {}, 15_000)) as Rec;
     const list: Rec[] = Array.isArray(d?.messages) ? d.messages : [];
     return list.filter((m) => typeof m?.entryId === "string").map((m) => ({ id: m.entryId, text: typed(String(m.text ?? "")) }));
   }
 
-  /** Pi's own fork: a new session file up to that entry; Pi switches to it. */
+  /**
+   * Pi's own fork: a new session file holding everything before that message (the one it
+   * was forked from stays as it was). Pi switches to it, and the message's text comes
+   * back for the composer.
+   */
   async fork(point: string): Promise<{ text: string }> {
     const d = (await this.require().request("fork", { entryId: point }, 30_000)) as Rec;
     if (d?.cancelled) throw new Error("An extension cancelled the fork");

@@ -1,4 +1,4 @@
-// new-pi-chat: the command that opens a pi chat in a new tab (mod pi-chat, props {chat, cwd, provider}),
+// new-pi-chat: the command that opens a pi chat in a new tab (mod pi-chat, props {chat, cwd}),
 // for the focused terminal's folder (else the space's).
 //
 // The command is `mod.open:new-pi-chat`: from a key in keys.json, or "New pi chat" in the command
@@ -8,9 +8,6 @@
 import { View, div } from "gpui-kit";
 import { checking, closeOverlay, focused, notify, props, run, spaces } from "herdr";
 import { randomBytes } from "crypto";
-
-// The same id as DEFAULT_PROVIDER in the host (host/providers/index.ts).
-const PROVIDER = "pi";
 
 /** The machine of another computer's terminal address ("box" for "box/t7"), null for one of this computer's
  *  (hc addresses this computer's terminals by bare ID). */
@@ -29,7 +26,7 @@ function openChat() {
   if (machine) return `${what} is on ${machine}: chats run on this computer only.`;
   const cwd = f?.cwd || space?.folder || null;
   const chat = `c-${randomBytes(4).toString("hex")}`;
-  run("tab.new", { name: PROVIDER, mod: "pi-chat", props: { chat, provider: PROVIDER, ...(cwd ? { cwd } : {}) } });
+  run("tab.new", { name: "pi", mod: "pi-chat", props: { chat, ...(cwd ? { cwd } : {}) } });
   return null;
 }
 

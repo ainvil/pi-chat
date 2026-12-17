@@ -20,10 +20,9 @@ The goal is a host on a server, with the mods in the app on a Mac.
 
 - Runs in a herdr-core terminal, so it keeps running when the window closes,
   and Herdr lists it as an agent: status, notifications, `hc send`, `hc read`.
-- Its core (`chat.ts`, `timeline.ts`, `commands.ts`) doesn't know which agent it runs.
+- Its core (`chat.ts`, `timeline.ts`, `commands.ts`) doesn't talk to Pi itself.
   The adapter in `host/providers/pi/` turns Pi's protocol into normalized events, and the core turns those into the timeline.
-  The interface between them is [`host/providers/types.ts`](../../host/providers/types.ts).
-  For why we keep it, see [providers.md](providers.md).
+  For the events and the commands between the two, see [providers.md](providers.md).
 - Supervises Pi in its own process group, and keeps the timeline,
   the queue and the dialogs. A mod that reconnects gets a snapshot, then
   patches (`server.ts`).

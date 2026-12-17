@@ -5,7 +5,7 @@ These documents came with the code from [herdr-chat](https://github.com/ChmaraX/
 - [architecture.md](architecture.md): the host, the mods, the hidden host pane, and what an install has to do.
 - [protocol.md](protocol.md): what the host and its clients (the chat view, `herdr-chat-host inspect`, the tests) send each other.
   Both sides change together.
-- [providers.md](providers.md): the interface between the host's core and pi.
+- [providers.md](providers.md): the adapter, which is the part of the host that talks to pi.
 - [visual-v2.md](visual-v2.md): how the chat looks.
   The chat view's code cites its sections.
 - [debugging.md](debugging.md): how to find out why something is drawn in the wrong place: the debug dump, driving the app, and measuring frames.

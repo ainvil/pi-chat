@@ -163,6 +163,7 @@ type ChatState = {
   model: { provider: string; id: string; name: string; reasoning: boolean; contextWindow: number | null;
            input: string[] } | null;
   thinking: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | null;
+  thinkingLevels: string[];      // the levels to choose from; [] = no picker and no /thinking
   usage: { contextTokens: number | null; contextWindow: number | null; percent: number | null;
            cost: number | null } | null;
   queue: { steering: string[]; followUp: string[] };
@@ -269,7 +270,7 @@ type ToolDetail =
   - Base64 never goes over the wire.
 - **Attachments** (the composer's images, `host/attachments.ts`):
   - A pasted image (`clipboard_image`) and a copy of a dropped one (`attach_image`) are files of the chat's own: `<stateDir>/attachments/<chat>/`. The app's `image()` and viewer take only files under its home, so this is what lets the composer show an image before it's sent. The chip holds that path, and `send` sends it.
-  - They live with the chat, not one host. The chip's ✕ removes one (`detach_image`). Sending keeps it: a queued message taken back (`queue_edit`) and an agent without image input (`[Image available at: …]`) read it later.
+  - They live with the chat, not one host. The chip's ✕ removes one (`detach_image`). Sending keeps it: a queued message taken back (`queue_edit`) and a model without image input (`[Image available at: …]`) read it later.
   - `detach_image` keeps a file a held follow-up or a queued steer lists. The bundled composer never holds such a path (`send` clears it, `queue_edit` takes the message out of its lane first), so this guards other clients, and only as far as the host remembers queued messages (`unconfirmed` forgets its oldest past 100).
   - The folder goes only when the chat closes, which is when its pane is gone. The host's pane watch removes it before the host exits. Every other end of a host keeps it, because the chat's composer may still hold its files: `shutdown` (a restart, a take-over), a signal (a restart that falls back to a kill), a crash.
   - A chat whose pane closed while its host was down (crashed, killed, between a restart's two hosts) has no host left to see it go. Every open chat's view asks its host to sweep (`sweep_attachments`, with the mod's orphan sweep, every 30 s): a folder whose chat has no pane in the layout and no live host (its registry pid) goes once two sweeps in a row agree. So the attachments on disk are bounded by the open chats' composers and sent messages, plus at most a minute for a closed one.
@@ -314,7 +315,7 @@ type ToolDetail =
 | `set_name` | `name` | `{}` | |
 | `sessions` | `scope?` (`cwd` \| `all`), `query?`, `refresh?` | `{sessions: {path,name,firstMessage,modified,messageCount,cwd,here}[], loading}` | every session of this cwd (or of every folder), newest first; `query`: words that must all be in the name or first message, or (`all`) the folder; name/first message matches first. `here`: ran in this chat's folder (else the client opens a chat in `cwd`). The host reads session files in the background and remembers them until they change: `refresh` reads again (the picker opening); `loading: {done, total}` while reading, null once done, so the client asks again |
 | `switch_session` | `path` | `{}` | then a new snapshot |
-| `fork_points` | | `{points: {id, text}[]}` | the person's messages in this session, newest first, as typed (a skill as its `/command`). Refused when the agent can't fork (`capabilities.fork`) |
+| `fork_points` | | `{points: {id, text}[]}` | the person's messages in this session, newest first, as typed (a skill as its `/command`) |
 | `fork` | `point` | `{text}` | a new session holding what came before that message (Pi's own `fork`); the original is unchanged. Then a new snapshot, and `text` (the message, as typed) is the client's to put in its composer |
 | `files` | `query`, `limit?` | `{files: string[]}` | cwd-relative paths, fuzzy-ranked. `git ls-files` (else a bounded walk), cached and refreshed every 30 s |
 | `clipboard_image` | | `{path: string \| null, size?}` | saves the clipboard image as an attachment, `<stateDir>/attachments/<chat>/<ms>-<hex>-paste.png` (macOS: osascript «class PNGf»; Linux: `wl-paste` on Wayland, else `xclip` on X11, a PNG only); null when the clipboard holds none. An error when the host can't read the clipboard at all (Linux: no `wl-paste`/`xclip`, or neither `WAYLAND_DISPLAY` nor `DISPLAY`), its message for the person. `size` (v3.7): its pixel size `{w, h}`, or null |
@@ -386,52 +387,24 @@ v2 wire details:
 - Mermaid SVGs are flattened for native renderers (resvg): no `var()`, `color-mix`, `@import` or `foreignObject`; generic font families; a background rect.
 
 
-## v3: the agent's name and what it can do
-
-The host's core talks to its agent through one interface ([providers.md](providers.md)).
-Pi is the only agent here.
-
-### ChatState additions
-
-```ts
-provider: "pi";
-providerName: string;                 // "Pi"
-capabilities: {
-  steer: boolean;                     // a message mid-run is folded into the current run
-  followUp: boolean;                  // a message mid-run can wait for the run to end
-  thinkingLevels: string[];           // the picker's levels for the current model; [] = no picker
-  extensionUi: boolean;               // statuses/widgets can arrive (Pi extensions)
-  compact: boolean; rename: boolean; fork: boolean;
-  compactInstructions: boolean;       // /compact takes instructions
-  images: boolean;                    // the current model takes images
-  cost: boolean;                      // usage.cost is meaningful
-  tui: boolean;                       // a TUI hand-off exists
-};
-```
+## v3: the slash menu and the chat's props
 
 The slash menu, `state.commands`, holds the host's built-ins, then Pi's own commands (`get_commands`).
-
-### The chat's props and the registry
-
-- Chat props are `{chat, cwd, provider}`, and `provider` defaults to `pi`. The host is started as `serve --provider <p>`.
-- The registry records `provider`.
-- OSC 7501 reports `app=<provider>`.
-- The TUI hand-off argv comes from the adapter: `pi --session <file>`.
+Chat props are `{chat, cwd}`, plus `session` for a chat that opens on a saved session.
 
 ### What decides the built-in commands
 
-- **Wording.** Descriptions use `providerName`, e.g. "Restart Pi on this session".
-- **Offered by capability:**
-  - `thinking` needs `thinkingLevels`;
-  - `compact` needs `compact` (its `[instructions]` argument `compactInstructions`; without it, `/compact <text>` is refused);
-  - `name` needs `rename`;
-  - `fork` needs `fork` (the adapter has `forkPoints` and `fork`);
-  - `tui` needs `tui`.
-- **Terminal utilities** (`login`, `settings`, `scoped-models`) are offered only when the adapter has an argv for them. Pi's is `pi --no-session` for all three. The menu entry carries it as `Command.argv`, and the client runs that argv in a terminal in the chat's cwd (no pane: a dialog over the chat shows it), then sends `resume`.
-- **What to type** (`Command.input`): for a utility or a TUI command, the client types it into the terminal once the agent is idle (`hc wait`, then `hc send --if idle`), so the person lands on that screen. A TUI command's is `/<name>`; a utility's is the adapter's `tuiInput(name)` (`/login`, `/settings`, `/scoped-models`).
-- **TUI commands**: Pi's built-ins that RPC doesn't run, such as `tree`, `export`, `share` and `session`, from the adapter's `tuiCommands()`, minus those the chat has its own way for. Offered when `tui`; each is a `/tui`-style hand-off that types `/<name>`.
+- **`/thinking`** is offered only when `thinkingLevels` has levels. Without levels, the host sends it to Pi as text.
+- **`/tui`** runs the argv that the adapter gives: `pi --session <file>`.
+- **Terminal utilities** (`login`, `settings`, `scoped-models`) run `pi --no-session`.
+  The menu entry carries this argv as `Command.argv`.
+  The client runs it in a terminal in the chat's cwd (no pane: a dialog over the chat shows it), then sends `resume`.
+- **TUI commands** are Pi's built-ins that RPC doesn't run, such as `tree`, `export`, `share` and `session`.
+  They come from the adapter's `tuiCommands()`, which leaves out those the chat has its own way for.
+  Each is a hand-off like `/tui`.
+- **What to type** (`Command.input`): for a utility or a TUI command, the client types `/<name>` into the terminal once Pi is idle (`hc wait`, then `hc send --if idle`), so the person lands on that screen.
 - **Op `utility {name}`** returns `{argv}`, or errors with "Pi has no /<name>".
-- An agent command named like a built-in stays hidden. A built-in that isn't offered is sent to the agent as text.
+- A command of Pi's that is named like a built-in stays hidden.
 
 
 ## v3.1: hand-off watch, session conflicts, report senders (feedback round 1)
@@ -484,7 +457,7 @@ queue: { steering: string[]; followUp: string[];
 ## Notes for the mod
 
 1. Send `handoff_started {terminal}` right after `hc run` returns the TUI's address, and again after a reload if `state.handoff` is set. You can drop the mod's own TUI watch and its `resume` on exit: the host resumes by itself.
-2. The settings' `<agent>.tui` replaces the program after the `env K=V…` prefix (Pi's argv starts `env HERDR_CHAT_HANDOFF=…`).
+2. The settings' `pi.tui` replaces the program after the `env K=V…` prefix (Pi's argv starts `env HERDR_CHAT_HANDOFF=…`).
 3. Show the "Return to chat" banner from `phase === "handoff"` / `state.handoff`. Show the conflict banner from `state.conflict`: "Go to that chat" when `conflict.chat` is set (registry `<chat>.json` → its terminal), else only "Quit it there"; "Take over" → `take_over`.
 4. After `take_over`, the other chat's host sends `bye {reason: "shutdown"}` and exits. Its mod should treat that as the chat being closed.
 5. Report cards: the queued user item keeps `from` (source `queued`), and the queue chip can read `queue.steeringFrom[i]`.
@@ -528,7 +501,7 @@ queue: {
 };
 ```
 
-The host can take a steer back (`ProviderAdapter.canRemoveQueued` / `removeQueued`) while every entry of Pi's queue is the host's, because it then has their texts and images.
+The host can take a steer back (the adapter's `canRemoveQueued` / `removeQueued`) while every entry of Pi's queue is the host's, because it then has their texts and images.
 It sends `clear_queue`, then sends the other steers again, in order.
 Held follow-ups can always be taken back.
 
@@ -538,7 +511,7 @@ Held follow-ups can always be taken back.
 
 | op | args | data | notes |
 |---|---|---|---|
-| `queue_remove` | `message` (an id from `state.queue`) | `{}` | the row's ×. Errors: "That message is no longer queued", "<Agent> can't take back a message it already has…", "Too late: <Agent> already took that message." |
+| `queue_remove` | `message` (an id from `state.queue`) | `{}` | the row's ×. Errors: "That message is no longer queued", "Pi can't take back a message it already has…", "Too late: Pi already took that message." |
 | `queue_edit` | `message` | `{text, images: string[]}` | the row leaves the queue; the client puts `text` and the image paths in the composer. Sending again queues it anew |
 | `queue_move` | `message`, `to: "steer" \| "followUp"` | `{}` | the row's ⇄. A follow-up is sent as a steer now; a steer the agent gives back joins the follow-ups' tail. Already in that lane: nothing happens |
 
@@ -600,7 +573,8 @@ The chat reads the setting when it opens and on each host welcome (`update.js` `
 - **The host decides it, once** (`host/sender.ts` `senderOf`, applied by the timeline as it adds a user item, live and from `history()`). A user item's `from` is set when the message is not the person's:
   - an `hc send` sender: the `<hc from="…">` envelope's, whichever way the message came (the host's terminal, an extension, the agent's history);
   - the sender the adapter names for a message the agent's own route brought in (`user_message.from`; `source: "extension"`): `"an extension"` for a Pi extension's `sendUserMessage` (the only user message nobody sent that Pi's RPC mode has).
-  Without `from`, the person sent it (`composer`, `queued`, `external`: an `hc send` without an envelope, text typed in the agent's TUI, a send the chat stopped tracking). An echo the chat didn't send and the adapter doesn't name is `external`, not another agent's.
+  Without `from`, the message counts as the person's: its `source` is `composer`, `queued` or `external`.
+  The source `external` means an `hc send` without an envelope, a send the chat stopped tracking, or a message too large to show.
 - **History.** Pi's session stores no sender on a user message, so after a reload an extension's message shows as the person's (a bubble); an `hc` report keeps its sender (its envelope is in the text).
 - **The envelope never reaches a client.** The host strips `<hc …>…</hc>` from a user item's `text`, and from queued texts (`queue.steering`, `queue.followUp`, the sender in `…From`).
 - **The mod follows one rule** (`cards.js` `user()`): a user item with `from` is a report card ("from t7 review", "from an extension"), folded to its first lines when long, its text one view per paragraph, with copy but not Edit and resend; else a bubble. The mod parses no message text.

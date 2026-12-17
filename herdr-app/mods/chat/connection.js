@@ -1,6 +1,6 @@
 import { appHome, hc, readTextFile, terminals } from "herdr";
 import { openLink } from "./transport.js";
-import { DEFAULT_PROVIDER, MOD, message } from "./util.js";
+import { MOD, message } from "./util.js";
 
 export const stateDir = () => `${appHome()}/data/pi-chat`;
 export const registryPath = (chat) => `${stateDir()}/chats/${chat}.json`;
@@ -18,24 +18,22 @@ export const settingsPath = () => `${stateDir()}/settings.json`;
 
 /**
  * What install wrote (mods/pi-chat/config.json: the host, node and pi) with the
- * person's settings over it. The agent's: {command, args, env, tui}, `tui` an
+ * person's settings over it. Pi's (`pi`): {command, args, env, tui}, `tui` an
  * argv or null.
  */
 export async function readConfig() {
   const cfg = await readJson(`${appHome()}/mods/${MOD}/config.json`);
   const mine = await readJson(settingsPath());
   const list = (v) => (Array.isArray(v) ? v.map(String) : typeof v === "string" && v ? [v] : null);
-  const agent = (id) => {
-    const a = mine[id] && typeof mine[id] === "object" ? mine[id] : {};
-    return {
-      command: typeof a.command === "string" && a.command ? a.command : typeof cfg[id] === "string" ? cfg[id] : null,
-      args: list(a.args) ?? [],
-      env: { ...(mine.env ?? {}), ...(a.env ?? {}) },
-      tui: list(a.tui),
-    };
+  const a = mine.pi && typeof mine.pi === "object" ? mine.pi : {};
+  const pi = {
+    command: typeof a.command === "string" && a.command ? a.command : typeof cfg.pi === "string" ? cfg.pi : null,
+    args: list(a.args) ?? [],
+    env: { ...(mine.env ?? {}), ...(a.env ?? {}) },
+    tui: list(a.tui),
   };
   // With `"cost": false` the chat hides the cost, in the footer and for each run (README "Configuration").
-  return { host: cfg.host ?? null, node: cfg.node ?? null, version: cfg.version ?? null, build: cfg.build ?? null, installedAt: cfg.installedAt ?? null, showCost: mine.cost !== false, agent };
+  return { host: cfg.host ?? null, node: cfg.node ?? null, version: cfg.version ?? null, build: cfg.build ?? null, installedAt: cfg.installedAt ?? null, showCost: mine.cost !== false, pi };
 }
 
 export async function readRegistry(chat) {
@@ -253,18 +251,14 @@ export class Connection {
     const started = (this.started = { address: null, at: Date.now() });
     this.set("starting", null, cx);
     const cfg = await readConfig();
-    // The chat's agent: its props, else what the registry recorded (a reopened chat keeps it).
-    const provider = this.o.provider ?? entry?.provider ?? DEFAULT_PROVIDER;
-    this.provider = provider;
-    const host = cfg.host;
-    const agent = cfg.agent(provider);
+    const { host, pi } = cfg;
     if (!host) {
       this.started = null;
       this.startFailed = true;
       this.set("failed", `mods/${MOD}/config.json has no "host"`, cx);
       return;
     }
-    const env = { ...agent.env, ...(this.o.hostEnv ?? {}) };
+    const env = { ...pi.env, ...(this.o.hostEnv ?? {}) };
     if (cfg.node) env.HERDR_CHAT_NODE = cfg.node;
     const session = this.o.session ?? entry?.sessionFile ?? null;
     const args = [
@@ -275,11 +269,11 @@ export class Connection {
       // keepHostHidden). --keep: the core keeps it, as adoption would.
       "run", "--bg", "--json", "--keep", "--no-parent", "--cwd", this.o.cwd,
       "--label", `pi-chat.chat=${this.o.chat}`,
-      "--", "/usr/bin/env", ...Object.entries(env).map(([k, v]) => `${k}=${v}`), host, "serve", "--chat", this.o.chat, "--cwd", this.o.cwd, "--state-dir", stateDir(), "--app-home", appHome(), "--provider", provider,
+      "--", "/usr/bin/env", ...Object.entries(env).map(([k, v]) => `${k}=${v}`), host, "serve", "--chat", this.o.chat, "--cwd", this.o.cwd, "--state-dir", stateDir(), "--app-home", appHome(),
       ...(session ? ["--session", session] : []),
-      // The agent's command and arguments (readConfig).
-      ...(agent.command ? [`--${provider}`, agent.command] : []),
-      ...(agent.args.length ? ["--", ...agent.args] : []),
+      // Pi's command and arguments (readConfig).
+      ...(pi.command ? ["--pi", pi.command] : []),
+      ...(pi.args.length ? ["--", ...pi.args] : []),
     ];
     const r = await hc(args);
     this.o.log?.(`hc run host: code ${r.code} ${r.stdout.trim()} ${r.stderr.trim()}`);

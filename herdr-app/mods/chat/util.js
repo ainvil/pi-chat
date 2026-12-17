@@ -14,13 +14,6 @@ export const spinner = (size = 12, color) => {
   const s = svg(`mods/${MOD}/icons/spinner.svg`).size(size).flex_none().spin(900).loop("opacity", { from: 0.97, to: 1, period: 1000 });
   return color ? s.text_color(color) : s;
 };
-// The agents a chat can run (host/providers/index.ts has the same ids): name and icon.
-export const PROVIDER_NAMES = { pi: "Pi" }; // until the host says (state.providerName)
-export const PROVIDERS = Object.keys(PROVIDER_NAMES);
-// A chat opened with no agent named (a layout block `{mod: "pi-chat"}`) and no registry entry.
-export const DEFAULT_PROVIDER = "pi";
-// An agent's mark: Herdr's program icon (copied into icons/providers/), one color, tinted like text.
-export const providerIcon = (provider, size = 14) => icon(PROVIDERS.includes(provider) ? `providers/${provider}` : "terminal", size);
 
 // The app's UI zoom: window pt per layout px. Elements take layout px (w(), h(),
 // top()…), but what the window reports back is in window pt: on_size_change

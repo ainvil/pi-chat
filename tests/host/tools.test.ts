@@ -2,9 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { presentTool } from "../../host/tools.ts";
-import { PI_TOOLS } from "../../host/providers/pi/tools.ts";
 
-const card = (name: string, args: unknown) => presentTool(PI_TOOLS, name, args, "/w");
+const card = (name: string, args: unknown) => presentTool(name, args, "/w");
 
 test("tool cards: a path in the chat's folder is shown relative to it, any other in full", () => {
   assert.equal(card("read", { path: "/w/src/a.ts", offset: 5, limit: 10 }).title, "Read src/a.ts:5-14");

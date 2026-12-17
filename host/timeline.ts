@@ -1,9 +1,8 @@
-// Normalized agent events → timeline Items (protocol.md "Item"). Provider-neutral
-// and pure: no I/O except through the injected image saver. Callers read
-// `dirty` to know which items changed.
+// Normalized events → timeline Items (protocol.md "Item"). Pure: no I/O except
+// through the injected image saver. Callers read `dirty` to know which items changed.
 import { stripAnsi, toSpans } from "./ansi.ts";
 import type { Span } from "./ansi.ts";
-import { presentTool, applyResult, prettyArgs, NO_TOOLS, type ToolMap } from "./tools.ts";
+import { presentTool, applyResult, prettyArgs } from "./tools.ts";
 import type { NormalizedEvent, EventOf, ImageBlock, AssistantBlock, SkillRef } from "./providers/types.ts";
 import { imageSize, type ImageFile, type ImageSize } from "./imagesize.ts";
 import { senderOf } from "./sender.ts";
@@ -117,18 +116,15 @@ export class Timeline {
   /** Usage and time of assistant messages with no text item yet; added to the next one (so a run's items sum to its total). */
   private carry: { usage?: Usage; durationMs?: number } = {};
   cwd: string;
-  /** The agent's tools, for the classifier. */
-  tools: ToolMap;
   /** Set by the session while a run nobody prompted is active. */
   autonomous = false;
   saveImage: ImageSaver | null = null;
   /** The message being streamed. */
   private msg: MsgCtx | null = null;
 
-  constructor(cwd: string, saveImage: ImageSaver | null = null, tools: ToolMap = NO_TOOLS) {
+  constructor(cwd: string, saveImage: ImageSaver | null = null) {
     this.cwd = cwd;
     this.saveImage = saveImage;
-    this.tools = tools;
   }
 
   private attachImages(item: UserItem | ToolItem, blocks: ImageBlock[]): void {
@@ -243,7 +239,7 @@ export class Timeline {
     const known = this.toolsByCall.get(toolCallId);
     const existing = known ? this.byId.get(known) : undefined;
     if (existing && existing.kind === "tool") return existing;
-    const p = presentTool(this.tools, name, args, this.cwd);
+    const p = presentTool(name, args, this.cwd);
     const item = this.add<ToolItem>({
       id: newId("x"), kind: "tool", ts, toolCallId, name, title: p.title, status: "pending",
       args: prettyArgs(args), output: "", outputTruncated: false, detail: p.detail,
@@ -254,7 +250,7 @@ export class Timeline {
 
   private setToolArgs(item: ToolItem, args: unknown): void {
     if (args === undefined) return;
-    const p = presentTool(this.tools, item.name, args, this.cwd);
+    const p = presentTool(item.name, args, this.cwd);
     item.title = p.title;
     item.args = prettyArgs(args);
     const prevExit = item.detail.type === "bash" ? item.detail.exitCode : undefined;
@@ -463,19 +459,19 @@ export class Timeline {
     this.msg = null;
   }
 
-  /** Closes whatever is still open after a run ends (abort, crash, lost records). `agent` names it in notes. */
-  closeOpen(reason: "aborted" | "exited" | "settled", agent: string): void {
+  /** Closes whatever is still open after a run ends (abort, crash, lost records). */
+  closeOpen(reason: "aborted" | "exited" | "settled"): void {
     for (const it of this.items) {
       if ((it.kind === "assistant" || it.kind === "thinking") && it.streaming) {
         it.streaming = false;
         if (it.kind === "assistant" && reason !== "settled") {
           it.stopReason = reason === "aborted" ? "aborted" : "error";
-          if (reason === "exited") it.error = `${agent} exited`;
+          if (reason === "exited") it.error = "Pi exited";
         }
         this.dirty.add(it.id);
       } else if (it.kind === "tool" && (it.status === "pending" || it.status === "running")) {
         it.status = "error";
-        const note = reason === "exited" ? `${agent} exited before this tool finished.` : reason === "aborted" ? "Aborted." : "This tool did not report a result.";
+        const note = reason === "exited" ? "Pi exited before this tool finished." : reason === "aborted" ? "Aborted." : "This tool did not report a result.";
         this.setToolOutput(it, (this.fullOutput.get(it.id) ?? it.output) + (it.output ? "\n" : "") + note);
         it.durationMs ??= Math.max(0, Date.now() - it.ts);
         this.dirty.add(it.id);
@@ -486,7 +482,7 @@ export class Timeline {
 
   // ---------------- history ----------------
 
-  /** Rebuilds items from an adapter's `history()`, matching what live events produce. */
+  /** Rebuilds items from the adapter's `history()`, matching what live events produce. */
   load(events: NormalizedEvent[]): void {
     for (const ev of events) this.apply(ev, ev.ts ?? Date.now());
     // A tool call with no result in history did not finish.

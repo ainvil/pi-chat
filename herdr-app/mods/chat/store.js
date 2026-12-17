@@ -6,7 +6,7 @@ import { applyDelta } from "./delta.js";
 
 export const EMPTY_STATE = {
   phase: "starting", error: null, cwd: "", sessionFile: null, sessionName: null, agentVersion: null,
-  model: null, thinking: null, usage: null, queue: { steering: [], followUp: [] }, dialog: null,
+  model: null, thinking: null, thinkingLevels: [], usage: null, queue: { steering: [], followUp: [] }, dialog: null,
   dialogsPending: 0, statuses: [], widgets: [], title: null, editorText: null, commands: [],
 };
 

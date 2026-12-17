@@ -144,7 +144,7 @@ export class Host {
 
   /** OSC 7501 states the host reported, in order. */
   get statuses(): string[] {
-    return [...this.screen.matchAll(/\u001b\]7501;state=(\w+):app=\w+(?::msg=([A-Za-z0-9+/=]*))?\u001b\\/g)].map((m) => (m[2] ? `${m[1]}(${Buffer.from(m[2], "base64").toString("utf8")})` : m[1]!));
+    return [...this.screen.matchAll(/\u001b\]7501;state=(\w+):app=pi(?::msg=([A-Za-z0-9+/=]*))?\u001b\\/g)].map((m) => (m[2] ? `${m[1]}(${Buffer.from(m[2], "base64").toString("utf8")})` : m[1]!));
   }
 
   /** OSC 0 titles the host set, in order. */
