@@ -24,8 +24,11 @@ const LOGIN = [
 const SHARED = [
   "-N", // no shell on the server
   "-o", "ControlMaster=auto", // with `yes`, ssh would give up on a socket that a killed ssh left behind
-  "-o", "ControlPersist=600", // it ends by itself ten minutes after the last chat on the server has closed
+  "-o", "ControlPersist=600", // it ends by itself ten minutes after its last connection to a host has closed
 ];
+
+// What ssh calls a server that it reaches through a ProxyCommand or a jump host.
+const PROXIED = "UNKNOWN port 65535";
 
 // The path of the socket is relative to the data folder, because macOS allows only 104 bytes, and ssh adds 17.
 const ssh = (server, args, ...command) =>
@@ -65,9 +68,9 @@ async function checkOrOpen(server) {
   if ((await askSsh(server, "check")).code === 0) return;
   let r = await ssh(server, [...LOGIN, ...SHARED]);
   if (r.code === 0) return;
-  // For ssh, a server behind a jump host or a ProxyCommand is "UNKNOWN port 65535". With ControlPersist, ssh
-  // doesn't pass on what those two say. So log in again without it, to learn why they failed.
-  if (r.stderr.includes("UNKNOWN port 65535")) {
+  // With ControlPersist, ssh doesn't pass on what a ProxyCommand or a jump host says. So log in again without it, to
+  // learn why that one failed.
+  if (r.stderr.includes(PROXIED)) {
     const again = await ssh(server, [...LOGIN, "-S", "none", "-o", "RemoteCommand=none"], "true");
     if (again.code !== 0) r = again;
   }
@@ -107,19 +110,25 @@ async function openForward(server, hostPort) {
  * could connect.
  */
 async function checkHost(server, hostPort) {
-  // This ssh opens a connection to the host and sends nothing, because exec() gives it no input. A host that works
-  // closes such a connection at once. If the host hangs, exec() stops this ssh at the time limit, and the shared ssh
-  // then closes the connection.
-  // If the shared ssh has just ended, this one logs in by itself. With BatchMode, it can't ask for a password then.
-  const r = await ssh(server, ["-F", "none", "-o", "BatchMode=yes", "-W", `127.0.0.1:${hostPort}`])
-    .catch((e) => ({ code: -1, stdout: "", stderr: e.message }));
-  if (r.code !== 0) throw new Error(`The chat's host on ${server.name} doesn't answer: ${errorText(r, "ssh -W")}`);
+  await openConnection(server);
+  const fail = (reason) => {
+    throw new Error(`The chat can't reach its host on ${server.name}: ${reason}`);
+  };
+  // This ssh opens a connection to the host and sends nothing (-n). A host that works closes such a connection at
+  // once. If the host hangs, exec() stops this ssh at the time limit, and the shared ssh then closes the connection.
+  const r = await ssh(server, ["-n", "-F", "none", "-o", "ProxyCommand=false", "-W", `127.0.0.1:${hostPort}`])
+    .catch((e) => fail(e.message));
+  // If the shared ssh has ended meanwhile, the result says nothing about the host. If this ssh was already waiting for
+  // the host, it ends with code 0. Otherwise it fails, because `false` keeps it from logging in by itself.
+  // The chat then connects without a check, over a new shared ssh that openForward() opens. That one starts without
+  // connections that were left behind.
+  if (r.code !== 0 && !r.stderr.includes(PROXIED)) fail(errorText(r, "ssh -W"));
 }
 
 /**
  * Connects to a chat's host on a server. The `name` is the server's name in Herdr, and `hostPort` is the host's
- * port there. If the host answers, this calls `connect` with the port of this computer that leads to the host, and
- * returns its result.
+ * port there. Calls `connect` with the port of this computer that leads to the host, and returns its result. Throws
+ * if the host doesn't answer.
  *
  * The forward ends once `connect` has settled, but a connection that `connect` opened stays open. If the forwards
  * of closed chats stayed too, the shared ssh would run out of open files in the end.
@@ -127,9 +136,9 @@ async function checkHost(server, hostPort) {
 export async function withForward(name, hostPort, connect) {
   const server = await findServer(name);
   await fs.mkdir(stateDir(), { recursive: true });
+  await checkHost(server, hostPort);
   const { port, spec } = await openForward(server, hostPort);
   try {
-    await checkHost(server, hostPort);
     return await connect(port);
   } finally {
     // If this fails, the forward stays until the ssh ends. The chat doesn't need to know.

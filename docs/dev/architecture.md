@@ -58,6 +58,7 @@ The chat view doesn't call `withForward` yet, because it can't open a chat on a 
 
 - All chats on a server share one `ssh` process.
   It runs in the background, and ends by itself ten minutes after the last chat on that server has closed.
+  If that chat's host hangs, the `ssh` keeps the chat's connection and runs until the host has ended.
 - If that `ssh` has ended, the next chat that connects starts a new one.
 - Before a chat connects, `withForward` checks that the host answers.
   Without this check, each try to connect to a host that hangs would leave a connection behind in that `ssh`.

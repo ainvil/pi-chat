@@ -31,7 +31,8 @@ const machines = [
 type Ran = { code: number; stdout: string; stderr: string };
 
 let persist = 600; // seconds that an unused ssh stays open
-let answerTime = 30_000; // ms that a host has to answer
+let answerTimeout: number | undefined; // ms that a host has to answer, if not the time that forward.js gives it
+const hooks = { beforeCheck() {} }; // for a test that does something just before a chat checks that its host answers
 let listed: Ran = { code: 0, stdout: JSON.stringify({ machines }), stderr: "" };
 
 /**
@@ -40,7 +41,10 @@ let listed: Ran = { code: 0, stdout: JSON.stringify({ machines }), stderr: "" };
  * the background would block it. An `ssh` gets this test's config in place of ~/.ssh/config.
  */
 function exec(command: string, args: string[], { cwd = dir, timeout = 30_000 } = {}): Promise<Ran> {
-  if (args.includes("-W")) timeout = answerTime;
+  if (args.includes("-W")) {
+    hooks.beforeCheck();
+    timeout = answerTimeout ?? timeout;
+  }
   if (command === "ssh") args = ["-F", at("ssh_config"), ...args.map((a) => a.replace(/^ControlPersist=600$/, `ControlPersist=${persist}`))];
   return new Promise((resolve, reject) => {
     const ran: Ran = { code: -1, stdout: "", stderr: "" };
@@ -98,16 +102,6 @@ async function startFakeHost(t: TestContext, name: string): Promise<number> {
   return (server.address() as AddressInfo).port;
 }
 
-/** A host that hangs: the system still accepts its connections, but the process doesn't run. */
-async function startHungHost(t: TestContext): Promise<number> {
-  const listen = "const s = require('net').createServer().listen(0, '127.0.0.1', () => console.log(s.address().port))";
-  const host = spawn(process.execPath, ["-e", listen], { stdio: ["ignore", "pipe", "inherit"] });
-  t.after(() => host.kill("SIGKILL"));
-  const port = await new Promise((resolve) => host.stdout.once("data", resolve));
-  host.kill("SIGSTOP");
-  return Number(port);
-}
-
 function connect(port: number, address = "127.0.0.1"): Promise<WebSocket> {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(`ws://${address.includes(":") ? `[${address}]` : address}:${port}/`);
@@ -118,13 +112,13 @@ function connect(port: number, address = "127.0.0.1"): Promise<WebSocket> {
 
 /** A chat tries to connect to a host that hangs, and gets an error after half a second. */
 async function tryHungHost(t: TestContext): Promise<void> {
-  const port = await startHungHost(t);
-  answerTime = 500;
+  const port = await hold(t, 0);
+  answerTimeout = 500;
   try {
     await assert.rejects(withForward("box", port, () => assert.fail("connected")),
-      /^Error: The chat's host on box doesn't answer: ssh took longer than 0\.5 s/);
+      /^Error: The chat can't reach its host on box: ssh took longer than 0\.5 s/);
   } finally {
-    answerTime = 30_000;
+    answerTimeout = undefined;
   }
 }
 
@@ -136,9 +130,12 @@ function say(ws: WebSocket, text: string): Promise<string> {
   });
 }
 
-/** Listens on a port of 127.0.0.1 until the test ends, and never answers. Null if the port is taken. */
+/**
+ * Listens on a port of 127.0.0.1 until the test ends. Accepts connections, but never answers or closes one, like a host
+ * that hangs. Null if the port is taken.
+ */
 async function hold(t: TestContext, port: number): Promise<number | null> {
-  const server = createServer((socket) => t.after(() => socket.destroy()));
+  const server = createServer({ allowHalfOpen: true }, (socket) => t.after(() => socket.destroy()));
   const held = await new Promise<boolean>((r) => server.once("error", () => r(false)).listen(port, "127.0.0.1", () => r(true)));
   if (!held) return null;
   t.after(() => server.close());
@@ -201,8 +198,9 @@ test("a chat that can't connect gets the error of its own connection, and the fo
 });
 
 test("a host that hangs or has ended: the chat doesn't connect, and the error says why", options, async (t) => {
+  await askSsh("box", "exit"); // the first chat on a server checks its host too
   await tryHungHost(t);
-  await assert.rejects(withForward("box", 1, () => assert.fail("connected")), /^Error: The chat's host on box doesn't answer: .*refused/);
+  await assert.rejects(withForward("box", 1, () => assert.fail("connected")), /^Error: The chat can't reach its host on box: .*refused/);
 });
 
 for (const signal of ["SIGTERM", "SIGKILL"] as const) {
@@ -228,6 +226,21 @@ test("an ssh that ends just before the forward: the chat gets a new one", option
   t.mock.method(Math, "random", () => (process.kill(pid!, "SIGKILL"), 0.5), { times: 1 });
   const chat = await withForward("box", port, connect);
   assert.equal(await say(chat, "hi"), "host: hi");
+});
+
+test("an ssh that ends just before the check or during it: the chat gets a new one", options, async (t) => {
+  const port = await startFakeHost(t, "host");
+  await withForward("box", port, connect);
+  const first = await sshPid("box");
+  t.mock.method(hooks, "beforeCheck", () => process.kill(first!, "SIGKILL"), { times: 1 });
+  const chat = await withForward("box", port, connect);
+  assert.equal(await say(chat, "hi"), "host: hi");
+
+  const second = await sshPid("box");
+  t.mock.method(hooks, "beforeCheck", () => setTimeout(() => process.kill(second!, "SIGKILL"), 500), { times: 1 });
+  // This host hangs, so the check is still waiting for it when the ssh ends.
+  const { code } = await withForward("box", await hold(t, 0), () => askSsh("box", "check"));
+  assert.equal(code, 0);
 });
 
 test("a login that fails: the caller gets what ssh says, also if the ssh config silences it", options, async () => {
