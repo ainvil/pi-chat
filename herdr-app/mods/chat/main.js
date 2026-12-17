@@ -1193,7 +1193,8 @@ export default class HerdrChat extends View {
 
   // There is no level to choose: say why.
   noThinking(cx) {
-    this.flash(this.store.state.model ? "Pi has no thinking levels for this model" : "Pi hasn't started yet", cx);
+    const { model, phase } = this.store.state;
+    this.flash(model ? "Pi has no thinking levels for this model" : phase === "starting" ? "Pi hasn't started yet" : "Pi isn't running", cx);
   }
 
   // Shift+Tab: the next thinking level (effort) the agent lists, wrapping around.
