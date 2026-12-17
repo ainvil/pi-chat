@@ -165,11 +165,18 @@ releases a mod's `net` socket once its build reloads or its view closes.
 | A card shows the full path of a file in the chat's folder | `tools.test.ts` "a path in the chat's folder" |
 | An extension's tool or an MCP call gets a title without its arguments, or one of several lines | `tools.test.ts` "a command of several lines" |
 | An extension's status or widget stays after the extension cleared it | `stream.test.ts` "an extension's status and widget" |
-| The chat doesn't list a running subagent or process, or still lists one that has ended | `running-extension.test.ts` "the chat lists each running subagent", "the chat lists each running process" |
-| A process that ignores its stop signal leaves the list while it still runs | `running-extension.test.ts` "the chat lists each running process" |
-| The list also has the subagents that another subagent or a workflow started | `running-extension.test.ts` "it leaves out the subagents" |
-| The lists stay after `/new`, or after a new Pi has replaced one that crashed | `running-extension.test.ts` "both lists go when the session ends", "a new Pi clears the lists" |
-| A new version of pi-subagents or pi-processes changes its events, and the lists stay empty | not covered (the test sends the events itself) |
+
+## The lists of running subagents and processes (`subagents-processes-extension.test.ts`)
+
+| Failure | Test |
+|---|---|
+| The chat doesn't list a running subagent or process, or still lists one that has ended | "the chat lists each running subagent", "the chat lists each running process" |
+| The chat doesn't list a subagent that is resumed in the foreground, because pi-subagents doesn't say that it runs | "a subagent that is resumed in the foreground" |
+| A process that ignores its stop signal leaves the list while it still runs | "the chat lists each running process" |
+| The list also has the subagents that another subagent or a workflow started | "it leaves out the subagents" |
+| A subagent that has no description shows as "Explore · undefined" | "without a description" |
+| The lists stay after `/new` | "both lists go when the session ends" |
+| A new version of pi-subagents or pi-processes changes its events or its list, and the chat lists nothing | not covered (the tests run with stand-ins for both) |
 
 ## Terminal
 

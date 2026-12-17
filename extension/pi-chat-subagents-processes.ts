@@ -1,0 +1,71 @@
+// Lists the running subagents and background processes in a chat, one line for each.
+//
+// They belong to the extensions @tintinweb/pi-subagents and @aliou/pi-processes, which have panels for them in Pi's TUI.
+// Pi drops such panels in RPC mode, so a chat doesn't get them.
+// But both extensions answer a request for their list on Pi's event bus.
+// After each event that may have changed a list, this extension asks for that list again.
+// It sends the chat the answer as plain text, which RPC mode passes on.
+// If one of the two isn't installed, nobody answers, and the chat shows nothing for it.
+//
+// The chat lists only what its session started itself, and not what its subagents or workflows start.
+//
+// A chat's host sets HERDR_CHAT_HOST=1 for its own Pi.
+// Without that variable, as in the TUI, this extension does nothing, because the TUI has the panels.
+//
+// It belongs in ~/.pi/agent/extensions/.
+
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+
+// What this extension reads of the two extensions' own types.
+type Subagent = { type: string; description?: string; status: string; parentAgentId?: string; workflowId?: string };
+type Process = { name: string; status: string };
+
+// What the chat says for each status of a process.
+// A process with any other status has ended, so the chat doesn't list it.
+const STATUS: Record<string, string> = {
+  running: "running",
+  terminating: "stopping",
+  // If the process ends on its own after this, pi-processes doesn't notice (aliou/pi-processes#184).
+  // So the text doesn't say that the process still runs.
+  terminate_timeout: "did not stop in time",
+};
+
+export default function piChatSubagentsProcesses(pi: ExtensionAPI) {
+  if (process.env.HERDR_CHAT_HOST !== "1") return;
+
+  let ui: ExtensionContext["ui"] | null = null; // the chat, while a session is open
+  // Two widgets, because the chat shows only the first line of each one until somebody opens it.
+  const show = (key: "subagents" | "processes", lines: string[]) => ui?.setWidget(key, lines.length ? lines : undefined);
+
+  const askForSubagents = () => pi.events.emit("subagents:rpc:list", { requestId: "pi-chat" });
+  pi.events.on("subagents:rpc:list:reply:pi-chat", (reply) => {
+    const { agents } = (reply as { data: { agents: Subagent[] } }).data;
+    // A subagent with a parentAgentId or a workflowId reports to the subagent or workflow that started it, and not to the chat's session.
+    const running = agents.filter((a) => a.status === "running" && !a.parentAgentId && !a.workflowId);
+    show("subagents", running.map((a) => (a.description ? `${a.type} · ${a.description}` : a.type)));
+  });
+  const askForProcesses = () => pi.events.emit("processes:request:list", {
+    reply: (all: Process[]) => show("processes", all.filter((p) => STATUS[p.status]).map((p) => `${p.name} · ${STATUS[p.status]}`)),
+  });
+
+  for (const change of ["started", "completed", "failed"]) pi.events.on(`subagents:${change}`, askForSubagents);
+  // If a subagent is resumed in the foreground, pi-subagents doesn't send these three events.
+  // So this extension also asks for the list after each message of a subagent, and after each tool call.
+  // The tool call that resumed a subagent ends when the subagent ends.
+  pi.events.on("subagents:usage", askForSubagents);
+  pi.on("tool_execution_end", askForSubagents);
+  pi.events.on("processes:changed", askForProcesses);
+
+  pi.on("session_start", (_event, ctx) => {
+    ui = ctx.ui;
+    askForSubagents();
+    askForProcesses();
+  });
+  pi.on("session_shutdown", () => {
+    // After /new, the same chat shows another session, and Pi starts a new instance of this extension for it.
+    // So this instance takes its lists away, and shows nothing from here on.
+    show("subagents", []);
+    show("processes", []);
+    ui = null;
+  });
+}

@@ -48,6 +48,6 @@ The table `PI_TOOLS` in `host/providers/pi/tools.ts` maps the names of Pi's tool
 - **`/tui`:** the same extension writes down which session the TUI is on, so the chat continues on that one when the TUI ends.
 - **Cost and context:** Pi reports both.
 - **Subagents and background processes:** Pi has neither.
-  The extensions `@tintinweb/pi-subagents` and `@aliou/pi-processes` add them, and each draws a panel with the running ones in Pi's TUI.
+  The extensions `@tintinweb/pi-subagents` and `@aliou/pi-processes` add them, and have panels for them in Pi's TUI.
   In RPC mode, Pi drops such panels.
-  So the extension `extension/pi-chat-running.ts` listens to the events of these two extensions, and sends the chat both lists as plain text.
+  So the extension `extension/pi-chat-subagents-processes.ts` asks these two extensions for their lists, and sends the chat what is running, as plain text.

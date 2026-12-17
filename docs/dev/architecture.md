@@ -72,7 +72,7 @@ Two of them must stay, because herdr-chat's host and its lock extension use them
   The user has to close the session in herdr-chat first.
 - **The variable `HERDR_CHAT_HOST`,** which a host sets for its own Pi.
   It tells herdr-chat's extension that this Pi runs in a chat, so the extension does nothing there.
-  Our extension `pi-chat-running.ts` checks the same variable, so it also shows its lists in herdr-chat's chats.
+  Our extension `pi-chat-subagents-processes.ts` checks the same variable, so it also shows its lists in herdr-chat's chats.
 
 If both programs have installed their lock extension, Pi loads both copies, and each copy asks for itself.
 So a person who starts Pi on a session that a chat has open, and who wants to keep Pi open, answers the same question twice.
@@ -105,9 +105,11 @@ A script has to do this, with the app home in `$HERDR_APP_HOME`, else `~/.config
 4. Copy `extension/herdr-chat-lock.ts` to `~/.pi/agent/extensions/pi-chat-lock.ts`.
    With it, Pi's TUI refuses to `/resume` a session that a chat has open.
    If Pi starts on such a session (`pi --session <file>`, `-c`), it asks whether to quit.
-5. Copy `extension/pi-chat-running.ts` to `~/.pi/agent/extensions/`.
+5. Copy `extension/pi-chat-subagents-processes.ts` to `~/.pi/agent/extensions/`.
    With it, a chat lists the running subagents of [pi-subagents](https://github.com/tintinweb/pi-subagents) and the running processes of [pi-processes](https://github.com/aliou/pi-processes) above the composer.
-   If neither of them is installed, it shows nothing, so a script can always copy it.
+   For the subagents, it needs pi-subagents 0.26.2 or later.
+   It asks pi-subagents for its list, and older versions don't answer.
+   If neither of the two is installed, it shows nothing, so a script can always copy it.
 
 The app tests do steps 1 to 3 in a private app home.
 The function `install_mods` in [`tests/e2e/lib.sh`](../../tests/e2e/lib.sh) does steps 1 and 2, and [`tests/e2e/run.sh`](../../tests/e2e/run.sh) binds the key.
