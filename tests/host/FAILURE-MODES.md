@@ -250,7 +250,8 @@ A chat whose host started before an install runs older code (protocol.md v3.5).
 ## A newer Pi (`real-pi.test.ts`)
 
 The other tests run a fake Pi or a recording, so they still pass if a newer Pi behaves differently.
-These tests run the real Pi in the version that CI installs, with a scripted model (`tests/real-pi/`).
+These tests run the real Pi with a scripted model (`tests/real-pi/`).
+CI installs a fixed version of Pi for them.
 
 | Failure | Covered by |
 |---|---|

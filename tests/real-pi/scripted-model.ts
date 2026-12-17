@@ -28,6 +28,9 @@ function scriptOf(text: string): Step[] {
   return lines.every((m) => m !== null) ? lines.map((m) => ({ name: m[1]!, args: JSON.parse(m[2]!) })) : [];
 }
 
+/** The model sends a text in pieces, as a real one does. They are short, so that even a short text comes in several. */
+const pieces = (text: string) => text.match(/.{1,8}/gs) ?? [];
+
 /** How often the model failed on a user message, by the message's time. */
 const failures = new Map<number, number>();
 
@@ -46,12 +49,16 @@ async function answer(message: AssistantMessage, context: Context, options: Simp
 
   const write = async (type: "text" | "thinking", text: string, stall = false) => {
     const contentIndex = message.content.length;
-    const show = (s: string) => (message.content[contentIndex] = type === "text" ? { type, text: s } : { type, thinking: s });
-    show("");
+    let written = "";
+    const add = (delta: string) => {
+      written += delta;
+      message.content[contentIndex] = type === "text" ? { type, text: written } : { type, thinking: written };
+    };
+    add("");
     await send({ type: `${type}_start`, contentIndex, partial: message });
-    for (let i = 0; i < text.length; i += 40) {
-      show(text.slice(0, i + 40));
-      await send({ type: `${type}_delta`, contentIndex, delta: text.slice(i, i + 40), partial: message });
+    for (const delta of pieces(text)) {
+      add(delta);
+      await send({ type: `${type}_delta`, contentIndex, delta, partial: message });
     }
     if (stall) await stopped();
     await send({ type: `${type}_end`, contentIndex, content: text, partial: message });
@@ -62,7 +69,7 @@ async function answer(message: AssistantMessage, context: Context, options: Simp
     const toolCall: ToolCall = { type: "toolCall", id: `call_${Date.now()}_${contentIndex}`, name, arguments: {} };
     message.content.push(toolCall);
     await send({ type: "toolcall_start", contentIndex, partial: message });
-    await send({ type: "toolcall_delta", contentIndex, delta: json, partial: message });
+    for (const delta of pieces(json)) await send({ type: "toolcall_delta", contentIndex, delta, partial: message });
     if (stall) await stopped();
     toolCall.arguments = JSON.parse(json);
     await send({ type: "toolcall_end", contentIndex, toolCall, partial: message });

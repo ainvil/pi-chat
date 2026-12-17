@@ -40,6 +40,7 @@ export default function extension(pi: ExtensionAPI) {
   });
   // These two send their message only after a yes.
   // The command is over by then, so the run that the message starts is the extension's own.
+  // If a command starts a run at once, the chat often doesn't say who started it (ainvil/pi-chat#52).
   const onYes = (ui: ExtensionUIContext, send: () => void) => void ui.confirm("Send the message?", "").then((yes) => yes && send());
   pi.registerCommand("remind", {
     description: "Starts a run with a message of the extension's own type",

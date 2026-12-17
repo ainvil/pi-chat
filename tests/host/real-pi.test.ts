@@ -6,25 +6,27 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { FIXTURES, Host, idle, ROOT, type HostOptions } from "./harness.ts";
 import { PiProcess, type PiRecord } from "../../host/providers/pi/rpc.ts";
 import { piSkillBlock } from "../../host/providers/pi/skill.ts";
 
 const PI = process.env.PI_BIN ?? "pi";
-const installed = spawnSync("sh", ["-c", 'command -v "$0"', PI]).status === 0;
-// In CI, a missing pi fails the tests instead of skipping them.
-const real = { skip: installed || process.env.CI ? false : "pi isn't installed here", timeout: 120_000 };
+const agentDir = (dir: string) => join(dir, "home", ".pi", "agent");
+/** Pi gets a home of its own in the test's folder, so it doesn't see the user's settings, extensions and sessions. */
+const piEnv = (dir: string) => ({ HOME: join(dir, "home"), PI_CODING_AGENT_DIR: agentDir(dir), PI_CODING_AGENT_SESSION_DIR: "", PI_OFFLINE: "1" });
+
+// A machine where pi doesn't run skips these tests. In CI, they fail then.
+const version = spawnSync(PI, ["--version"], { env: { ...process.env, ...piEnv(tmpdir()) }, encoding: "utf8" });
+const real = { skip: version.status === 0 || process.env.CI ? false : `pi doesn't run here: ${version.error?.message ?? version.stderr.trim()}`, timeout: 120_000 };
 
 const extension = (...path: string[]) => ["-e", join(ROOT, ...path)];
 const PI_ARGS = [...extension("tests", "real-pi", "scripted-model.ts"), ...extension("tests", "real-pi", "extension.ts"), "--provider", "fake", "--model", "scripted"];
 const THINKING = { piArgs: [...PI_ARGS, "--thinking", "low"] };
 
-const agentDir = (dir: string) => join(dir, "home", ".pi", "agent");
-/** Pi gets a home of its own in the test's folder, so it doesn't see the user's settings, extensions and sessions. */
-const piEnv = (dir: string) => ({ HOME: join(dir, "home"), PI_CODING_AGENT_DIR: agentDir(dir), PI_CODING_AGENT_SESSION_DIR: "", PI_OFFLINE: "1" });
-
-/** Starts a chat with the real pi. Pi's agent directory holds these `files`, named by their path in it. */
+/** Starts a chat with the real pi, and waits for pi. Pi's agent directory holds these `files`, named by their path in it. */
 async function start(name: string, files: Record<string, string> = {}, opts: Partial<HostOptions> = {}): Promise<Host> {
   const h = new Host({ name: `real-${name}`, pi: PI, piArgs: [...PI_ARGS, "--thinking", "off"], ...opts });
   h.opts.env = piEnv(h.dir);
@@ -33,15 +35,21 @@ async function start(name: string, files: Record<string, string> = {}, opts: Par
     writeFileSync(join(agentDir(h.dir), path), text);
   }
   await h.start();
+  await h.client.waitFor((x) => x.state.phase !== "starting", 30_000, "pi's start");
+  assert.equal(h.client.state.error, null);
   return h;
 }
+
+/** What `promise` gives, or an error after 30 s. */
+const limited = <T>(promise: Promise<T>, what: string): Promise<T> =>
+  Promise.race([promise, delay(30_000, null, { ref: false }).then(() => Promise.reject(new Error(`timed out waiting for ${what}`)))]);
 
 /** A line of a message that tells the scripted model what to do. */
 const step = (name: string, args: object) => `${name} ${JSON.stringify(args)}`;
 
 /** Sends a message and waits for the end of its run. */
 async function ask(h: Host, text: string, images: string[] = []): Promise<void> {
-  await h.client.waitFor(idle, 30_000, "pi started");
+  await h.client.waitFor(idle, 20_000, "the end of the run before");
   await h.client.req("send", { text, images });
   await h.client.waitFor(idle, 20_000, `the answer to ${text}`);
 }
@@ -126,7 +134,6 @@ test("real pi: thinking, an answer and a tool call show while the model writes t
       await c.req("abort");
       await c.waitFor(idle, 10_000, "the end of the run");
     };
-    await c.waitFor(idle, 30_000, "pi started");
     // Each answer starts with "Thinking at low.", so what stalls is the second part of the message.
     const thinking = () => h.items("thinking").at(-1);
     await c.req("send", { text: step("stall", { thinking: "Let me see" }) });
@@ -143,7 +150,8 @@ test("real pi: thinking, an answer and a tool call show while the model writes t
     assert.deepEqual([answer().text, answer().streaming, answer().stopReason], ["Once upon a time", false, "aborted"]);
 
     await c.req("send", { text: step("stall", { tool: "write", args: '{"path":"story.md"' }) });
-    await c.waitFor(() => h.items("tool")[0]?.args === '{"path":"story.md"', 10_000, "the call so far");
+    // Only the start: the chat doesn't show the rest until the call is complete (ainvil/pi-chat#60).
+    await c.waitFor(() => h.items("tool")[0]?.args.startsWith('{"path"'), 10_000, "the call so far");
     assert.deepEqual([h.items("tool")[0].name, h.items("tool")[0].status], ["write", "pending"]);
     await stop();
     assert.equal(h.items("tool")[0].status, "error");
@@ -168,7 +176,6 @@ test("real pi: messages sent during a run wait in the queue, can be taken back, 
   try {
     const c = h.client;
     const run = async (n: number) => {
-      await c.waitFor(idle, 30_000, "pi started");
       await c.req("send", { text: busy });
       await c.waitFor(() => h.items("tool")[n]?.status === "running", 10_000, "the command");
     };
@@ -192,7 +199,9 @@ test("real pi: messages sent during a run wait in the queue, can be taken back, 
 
     await run(1);
     await c.req("send", { text: "never mind", mode: "steer" });
-    assert.deepEqual(await c.req("abort"), { restored: ["never mind"] });
+    await extensionSends(h, "/say from an extension");
+    await c.waitFor((x) => x.state.queue.followUp.length === 1, 10_000, "the extension's second message in the queue");
+    assert.deepEqual(await c.req("abort"), { restored: ["never mind", "from an extension"] });
     await ask(h, "go on");
     assert.deepEqual(sentToModel(h), [...messages, busy, "go on"]);
     h.artifact("real-queue");
@@ -218,6 +227,7 @@ test("real pi: a chat that starts again on its session shows the same conversati
     await ask(live, [step("edit", { path: "notes.md", edits: [{ oldText: "one", newText: "two" }] }), step("bash", { command: "echo broken; exit 3" })].join("\n"));
     await extensionSends(live, "/remind");
     await c.waitFor((x) => idle(x) && live.items("assistant").length === 3, 15_000, "the answer to the extension's message");
+    // The next message isn't compared: the chat adds "[image]" to its text when it starts again (ainvil/pi-chat#53).
     before = conversation(live.items());
     await ask(live, "what is this?", [image]);
     await c.req("set_name", { name: "Notes" });
@@ -294,7 +304,6 @@ test("real pi: the chat lists pi's models, and sets the model and the thinking l
   const h = await start("models", { "settings.json": JSON.stringify({ enabledModels: ["fake/plain"] }) });
   try {
     const c = h.client;
-    await c.waitFor(idle, 30_000, "pi started");
     const { models } = await c.req("models");
     assert.deepEqual(models.filter((m: any) => m.provider === "fake"), [
       { provider: "fake", id: "scripted", name: "Scripted", reasoning: true, enabled: false },
@@ -331,7 +340,7 @@ test("real pi: a compaction, the user's or pi's own, shows while it runs and rep
     };
     const compact = "/compact keep the numbers";
     assert.equal(await compaction(compact, "Compacting the conversation…", false), "keep the numbers");
-    assert.equal(notices(h)[0].text, "Compaction cancelled.");
+    assert.equal(notices(h)[0].text, "Compaction cancelled."); // the notice after it calls this an error (ainvil/pi-chat#50)
     await compaction(compact, "Compacting the conversation…", true);
     assert.match(notices(h).at(-1).text, /^Compacted the conversation: 12k → [1-9]\d*k tokens\.$/);
     await ask(h, "go on");
@@ -363,8 +372,9 @@ test("real pi: skills reach the model with their text, also two in one message, 
   const path = (name: string) => join(agentDir(h.dir), "skills", name, "SKILL.md");
   try {
     const c = h.client;
-    await c.waitFor((x) => idle(x) && x.state.commands.some((k: any) => k.source === "skill"), 30_000, "the skills");
-    assert.deepEqual(c.state.commands.filter((k: any) => k.source === "skill").map((k: any) => [k.name, k.description]), [["skill:haiku", "Writes a haiku"], ["skill:limerick", "Writes a limerick"]]);
+    const commands = () => c.state.commands.filter((k: any) => names.includes(k.name.replace("skill:", "")));
+    await c.waitFor(() => commands().length === 2, 30_000, "the skills");
+    assert.deepEqual(commands().map((k: any) => [k.name, k.source, k.description]), [["skill:haiku", "skill", "Writes a haiku"], ["skill:limerick", "skill", "Writes a limerick"]]);
     await ask(h, "/skill:haiku /skill:limerick about lakes");
     const [message] = h.items("user");
     assert.equal(message.text, "about lakes");
@@ -398,7 +408,6 @@ test("real pi: an extension's dialogs open in the chat, and the extension gets t
   const h = await start("dialogs");
   try {
     const c = h.client;
-    await c.waitFor(idle, 30_000, "pi started");
     const dialogs = { select: { value: "next" }, confirm: { confirmed: true }, input: { value: "2.0" }, editor: { value: "- new\n- fast" } };
     const seen: any[] = [];
     for (const cancel of [false, true]) {
@@ -432,7 +441,6 @@ test("real pi: what an extension sets shows in the chat, and so does its error",
   const h = await start("extension");
   try {
     const c = h.client;
-    await c.waitFor(idle, 30_000, "pi started");
     await c.req("send", { text: "/decorate" });
     await c.waitFor((x) => x.state.editorText && x.state.thinking === "high", 10_000, "the composer's text and the thinking level");
     assert.equal(c.state.editorText, "/deploy now");
@@ -446,8 +454,7 @@ test("real pi: what an extension sets shows in the chat, and so does its error",
     await c.req("send", { text: "/crash" });
     await c.waitFor(() => notices(h).length, 10_000, "the error");
     const [error] = notices(h);
-    assert.deepEqual([error.level, error.source], ["error", "extension_error"]);
-    assert.match(error.text, /crash.*no such server/);
+    assert.deepEqual([error.level, error.source, error.text], ["error", "extension_error", "Extension error in command:crash (command): no such server"]);
     h.artifact("real-extension");
   } finally {
     await h.stop();
@@ -458,7 +465,6 @@ test("real pi: a run that an extension starts shows who started it", real, async
   const h = await start("extension-run");
   try {
     const c = h.client;
-    await c.waitFor(idle, 30_000, "pi started");
     for (const [n, text] of ["/remind", "/say hello"].entries()) {
       await extensionSends(h, text);
       await c.waitFor((x) => idle(x) && h.items("assistant").length === n + 1, 15_000, `the answer after ${text}`);
@@ -478,7 +484,6 @@ test("real pi: the chat says that pi tries again after an overload, and how that
   const h = await start("retry", { "settings.json": JSON.stringify({ retry: { baseDelayMs: 2000, maxRetries: 1 } }) });
   try {
     const c = h.client;
-    await c.waitFor(idle, 30_000, "pi started");
     for (const [n, end] of ["Retry succeeded (attempt 1).", "Retry failed: 503 overloaded"].entries()) {
       await c.req("send", { text: step("fail", { error: "503 overloaded", times: n + 1 }) });
       await c.waitFor(() => notices(h)[n], 10_000, "the notice");
@@ -502,10 +507,9 @@ test("real pi: a second chat can't open a session that a chat has open, until it
     await ask(h, "hello");
     other = await start("lock-other", {}, { dir: h.dir, chat: "c-other", session: h.client.state.sessionFile });
     const c = other.client;
-    await c.waitFor((x) => x.state.phase === "conflict", 30_000, "the conflict");
-    assert.equal(c.state.conflict.pid, h.proc.pid);
+    assert.deepEqual([c.state.phase, c.state.conflict?.pid], ["conflict", h.proc.pid]);
     await c.req("take_over");
-    assert.equal(await h.exited, 0);
+    assert.equal(await limited(h.exited, "the first host's exit"), 0);
     await c.waitFor((x) => idle(x) && x.items.some((i) => i.kind === "user"), 30_000, "the history");
     await ask(other, "go on");
     assert.deepEqual(sentToModel(other), ["hello", "go on"]);
@@ -516,11 +520,12 @@ test("real pi: a second chat can't open a session that a chat has open, until it
   }
 });
 
-test("real pi: the lock extension keeps a pi outside the chat away from the chat's session", real, async () => {
+test("real pi: the lock extension keeps a pi outside the chat away from the chat's session", real, async (t) => {
   const h = await start("lock-extension");
   const pis: PiProcess[] = [];
-  /** A pi as the user starts it outside a chat, with the lock extension. The promise `asked` gives its first dialog or notice. */
-  const outside = (...args: string[]) => {
+  t.after(() => Promise.all(pis.map((pi) => pi.stop()))); // also after a timeout: a pi that is left would keep the test run waiting
+  /** Starts a pi as the user does outside a chat, with the lock extension. The promise `asked` gives its first dialog or notice. */
+  const startPi = (...args: string[]) => {
     const env: NodeJS.ProcessEnv = { ...process.env, ...piEnv(h.dir) };
     for (const k of Object.keys(env)) if (k.startsWith("HERDR_")) delete env[k];
     const pi = new PiProcess({ command: PI, args: ["--mode", "rpc", ...PI_ARGS, ...extension("extension", "herdr-chat-lock.ts"), ...args], cwd: h.cwd, env });
@@ -532,19 +537,20 @@ test("real pi: the lock extension keeps a pi outside the chat away from the chat
     await ask(h, "hello");
     const sessionPath = h.client.state.sessionFile;
 
-    const resuming = outside();
+    const resuming = startPi();
     assert.deepEqual(await resuming.pi.request("switch_session", { sessionPath }), { cancelled: true });
-    assert.match(String((await resuming.asked).message), /open in a Herdr chat/);
+    assert.match(String((await limited(resuming.asked, "the notice")).message), /open in a Herdr chat/);
 
-    const opening = outside("--session", sessionPath);
-    const question = await opening.asked;
+    const opening = startPi("--session", sessionPath);
+    const question = await limited(opening.asked, "the question");
     assert.deepEqual([question.method, question.title], ["confirm", "This session is open in Herdr"]);
     opening.pi.write({ type: "extension_ui_response", id: question.id, confirmed: true });
-    assert.equal((await opening.pi.waitExit()).code, 0, "a yes quits pi");
+    // Pi 1.5.0 stays open here: its RPC mode ignores an extension that wants to quit while pi is idle.
+    assert.equal((await limited(opening.pi.waitExit(), "pi's exit")).code, 0, "a yes quits pi");
 
     await h.stop();
     assert.deepEqual(await resuming.pi.request("switch_session", { sessionPath }), { cancelled: false }, "the chat is closed");
   } finally {
-    await Promise.all([h.stop(), ...pis.map((pi) => pi.stop())]);
+    await h.stop();
   }
 });
