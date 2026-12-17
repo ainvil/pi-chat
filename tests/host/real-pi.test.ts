@@ -412,7 +412,7 @@ test("real pi: an extension's dialogs open in the chat, and the extension gets t
   const h = await start("dialogs");
   try {
     const c = h.client;
-    const dialogs = { select: { value: "next" }, confirm: { confirmed: true }, input: { value: "2.0" }, editor: { value: "- new\n- fast" } };
+    const dialogs = { select: { option: "1" }, confirm: { confirmed: true }, input: { value: "2.0" }, editor: { value: "- new\n- fast" } };
     const seen: any[] = [];
     for (const cancel of [false, true]) {
       const sent = c.req("send", { text: "/ask" });
@@ -426,7 +426,7 @@ test("real pi: an extension's dialogs open in the chat, and the extension gets t
     const left = seen[0].timeoutAt - Date.now();
     assert.ok(left > 0 && left <= 50_000, `${left} ms left`);
     assert.deepEqual(seen.slice(0, 4).map(({ id, timeoutAt, ...d }) => d), [
-      { method: "select", title: "Which branch?", options: ["main", "next"] },
+      { method: "select", title: "Which branch?", options: [{ id: "0", text: "main" }, { id: "1", text: "next" }] },
       { method: "confirm", title: "Deploy?", message: "This restarts the server." },
       { method: "input", title: "Which version?", placeholder: "1.2.3" },
       { method: "editor", title: "Release notes", prefill: "- fixed a bug" },
