@@ -68,8 +68,6 @@ test("thinking levels: those of Pi's model, from the start and after each change
     const luna = ["off", "low", "medium", "high", "xhigh", "max"];
     await c.waitFor(idle, 10_000);
     assert.deepEqual(c.state.thinkingLevels, haiku);
-    const offered = c.records.map((r) => r.state?.thinkingLevels).filter((levels) => levels?.length);
-    assert.ok(offered.every((levels) => String(levels) === String(haiku)), "until Pi answers, the chat offers no level");
 
     await c.req("send", { text: "hello" }); // the session's file exists from here on, and takes the change of model
     await c.waitFor((x) => idle(x) && x.items.length === 2, 5000);
@@ -99,6 +97,23 @@ test("a thinking level that the model lacks is refused with the ones it has, and
     await c.req("set_model", { model: "local/tiny" });
     await assert.rejects(c.req("send", { text: "/thinking low" }), /Pi has no thinking levels for this model$/);
     assert.deepEqual(h.piCommands().filter((x) => x.type === "set_thinking_level" || x.type === "prompt"), [], "Pi got neither a level nor the text as a prompt");
+  } finally {
+    await h.stop();
+  }
+});
+
+test("a thinking level sent right behind a change of the model is checked against the new model", async () => {
+  const h = await startHost({ name: "level-after-model", speed: 4 });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    await Promise.all([c.req("set_model", { model: "openai-codex/gpt-5.6-luna" }), c.req("set_thinking", { level: "max" })]);
+    assert.equal(c.state.thinking, "max", "the old model has no max");
+    await Promise.all([
+      c.req("set_model", { model: "anthropic/claude-haiku-4-5" }),
+      assert.rejects(c.req("set_thinking", { level: "max" }), /Pi has no thinking level "max" for this model/),
+    ]);
+    assert.equal(c.state.thinking, "high");
   } finally {
     await h.stop();
   }

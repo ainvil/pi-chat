@@ -58,7 +58,6 @@ function levelsOf(model) {
 function clampLevel(model, level) {
   const has = (l) => levelsOf(model).includes(l);
   const i = LEVELS.indexOf(level);
-  if (i < 0) return levelsOf(model)[0];
   return LEVELS.slice(i).find(has) ?? LEVELS.slice(0, i).findLast(has);
 }
 
@@ -174,9 +173,9 @@ function runScenario() {
       if (e.type === "message" && e.message) msgs.push(e.message);
       else if (e.type === "custom_message") msgs.push({ role: "custom", customType: e.customType, content: e.content, display: e.display, timestamp: Date.parse(e.timestamp) || Date.now() });
       else if (e.type === "session_info") name = e.name ?? null;
-      // As Pi: a session brings back its model and level, unless the command line names them.
+      // As Pi: a session brings back its level, and its model if the command line names none.
       else if (e.type === "model_change" && !flag("--model")) S.model = findModel(`${e.provider}/${e.modelId}`) ?? S.model;
-      else if (e.type === "thinking_level_change" && !flag("--thinking")) S.thinkingLevel = e.thinkingLevel;
+      else if (e.type === "thinking_level_change") S.thinkingLevel = e.thinkingLevel;
     }
     S.thinkingLevel = clampLevel(S.model, S.thinkingLevel);
     S.lastEntryId = last;
@@ -693,9 +692,10 @@ function runScenario() {
     },
     get_commands(rec) { respond(rec.id, "get_commands", { commands: scenario.commands ?? DEFAULT_COMMANDS }); },
     get_available_models(rec) { respond(rec.id, "get_available_models", { models }); },
-    set_model(rec) {
+    async set_model(rec) {
       const m = models.find((x) => x.provider === rec.provider && x.id === rec.modelId);
       if (!m) return respond(rec.id, "set_model", undefined, `Model not found: ${rec.provider}/${rec.modelId}`);
+      await sleepRaw(20); // As Pi, which first checks the login: until then it answers about the old model.
       S.model = m;
       persistEntry({ type: "model_change", provider: m.provider, modelId: m.id });
       setLevel(S.thinkingLevel);

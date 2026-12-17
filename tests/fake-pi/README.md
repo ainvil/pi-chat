@@ -54,7 +54,8 @@ Behaviour that mirrors Pi 1.5:
   If the model lacks the level that it is asked for, `set_thinking_level` uses the next higher one, else the next lower one.
   After a `set_model`, the current level changes in the same way if the new model lacks it.
   Both emit `thinking_level_changed` if the level changes.
-- The session file keeps the model and the thinking level, and `switch_session` brings them back, unless the command line names them.
+- `set_model` takes 20 ms, because Pi first checks the model's login. Until then, the fake answers other commands about the old model, as Pi does.
+- The session file keeps the model and the thinking level, and `switch_session` brings them back. A `--model` on the command line wins over the session's model.
 - `get_session_stats` derives `contextUsage` from the last assistant usage and the model's `contextWindow`.
 
 ## Scenario format

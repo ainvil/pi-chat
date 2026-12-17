@@ -166,6 +166,8 @@ export class PiAdapter {
    * first looks up skill files can't be overtaken (Pi matches echoes by order).
    */
   private sendOrder: Promise<unknown> = Promise.resolve();
+  /** Changes of the model and the thinking level run one at a time: until Pi has switched the model, it answers about the old one. */
+  private changes: Promise<unknown> = Promise.resolve();
 
   constructor(opts: AdapterOptions) {
     this.opts = opts;
@@ -708,21 +710,31 @@ export class PiAdapter {
     return [this.opts.command, "--no-session"];
   }
 
-  async setModel(provider: string, id: string): Promise<void> {
-    const m = (await this.require().request("set_model", { provider, modelId: id }, 30_000)) as Rec;
-    const model = mapModel(m);
-    if (model) this.emit({ type: "model", model });
-    await this.refreshState();
+  private inOrder(change: () => Promise<void>): Promise<void> {
+    const run = this.changes.then(change);
+    this.changes = run.catch(() => {});
+    return run;
+  }
+
+  setModel(provider: string, id: string): Promise<void> {
+    return this.inOrder(async () => {
+      const m = (await this.require().request("set_model", { provider, modelId: id }, 30_000)) as Rec;
+      const model = mapModel(m);
+      if (model) this.emit({ type: "model", model });
+      await this.refreshState();
+    });
   }
 
   /** Rejects a level that the model lacks: Pi would use another one without saying so. */
-  async setThinking(level: string): Promise<void> {
-    const { levels } = await this.readState(15_000);
-    if (!levels.length) throw new Error("Pi has no thinking levels for this model");
-    if (!levels.includes(level)) throw new Error(`Pi has no thinking level "${level}" for this model, only ${levels.join(", ")}`);
-    await this.require().request("set_thinking_level", { level }, 15_000);
-    this.emit({ type: "thinking", level });
-    await this.refreshState();
+  setThinking(level: string): Promise<void> {
+    return this.inOrder(async () => {
+      const { levels } = await this.readState(15_000);
+      if (!levels.length) throw new Error("Pi has no thinking levels for this model");
+      if (!levels.includes(level)) throw new Error(`Pi has no thinking level "${level}" for this model, only ${levels.join(", ")}`);
+      await this.require().request("set_thinking_level", { level }, 15_000);
+      this.emit({ type: "thinking", level });
+      await this.refreshState();
+    });
   }
 
   /** Resolves when compaction is done; rejects when it fails. */
