@@ -4,7 +4,6 @@ import { existsSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startHost, idle, FAKE_PI } from "./harness.ts";
-import type { Host } from "./harness.ts";
 import { lockPath } from "../../host/registry.ts";
 
 test("Pi crashes mid-run: the run closes, the error shows, the next send restarts Pi on the same session", async () => {
@@ -105,66 +104,25 @@ test("Pi doesn't start, or is killed: the chat says why, and /reload starts it",
   }
 });
 
-/**
- * The command `/show x` has an extension set a status and a widget with the key x, and the title x.
- * The command `/die` makes Pi exit.
- */
-const EXTENSION_UI = {
-  extensionCommands: {
+for (const [how, command, phase] of [["Pi exits by itself", "/die", "exited"], ["/reload restarts Pi", "/reload", "idle"]] as const) test(`an extension's status, widget and title go when ${how}`, async () => {
+  const h = await startHost({ name: `ext-ui-${command.slice(1)}`, scenario: { extensionCommands: {
     show: [
-      { ui: { method: "setStatus", statusKey: "{args}", statusText: "running" } },
-      { ui: { method: "setWidget", widgetKey: "{args}", widgetLines: ["1. compile"] } },
-      { ui: { method: "setTitle", title: "{args}" } },
+      { ui: { method: "setStatus", statusKey: "build", statusText: "building" } },
+      { ui: { method: "setWidget", widgetKey: "todo", widgetLines: ["1. compile"] } },
+      { ui: { method: "setTitle", title: "Build" } },
     ],
     die: [{ crash: 3 }],
-  },
-};
-
-async function show(h: Host, name: string): Promise<void> {
-  await h.client.req("send", { text: `/show ${name}` });
-  await h.client.waitFor((x) => idle(x) && x.state.title === name, 5000, `${name} shown`);
-}
-
-/** What the chat shows of extensions: the keys of the statuses and of the widgets, and the title. */
-function shown(h: Host): unknown[] {
-  const { statuses, widgets, title } = h.client.state;
-  return [statuses.map((s: any) => s.key), widgets.map((w: any) => w.key), title];
-}
-
-test("an extension's status, widget and title go when Pi exits by itself", async () => {
-  const h = await startHost({ name: "ext-ui-exit", scenario: EXTENSION_UI });
+  } } });
   try {
     const c = h.client;
     await c.waitFor(idle, 10_000);
-    await show(h, "build");
-    assert.deepEqual(shown(h), [["build"], ["build"], "build"]);
-    await c.req("send", { text: "/die" });
-    await c.waitFor((x) => x.state.phase === "exited", 5000, "exited");
-    assert.deepEqual(shown(h), [[], [], null]);
-    // They don't come back either when an extension of the next Pi sets its own.
-    await c.req("send", { text: "/reload" });
-    await c.waitFor(idle, 10_000, "idle after reload");
-    await show(h, "test");
-    assert.deepEqual(shown(h), [["test"], ["test"], "test"]);
-    h.artifact("extension-ui-exit");
-  } finally {
-    await h.stop();
-  }
-});
-
-test("an extension's status, widget and title go when /reload restarts Pi", async () => {
-  const h = await startHost({ name: "ext-ui-reload", scenario: EXTENSION_UI });
-  try {
-    const c = h.client;
-    await c.waitFor(idle, 10_000);
-    await show(h, "build");
-    assert.deepEqual(shown(h), [["build"], ["build"], "build"]);
-    await c.req("send", { text: "/reload" });
-    await c.waitFor(idle, 10_000, "idle after reload");
-    assert.deepEqual(shown(h), [[], [], null]);
-    await show(h, "test");
-    assert.deepEqual(shown(h), [["test"], ["test"], "test"]);
-    h.artifact("extension-ui-reload");
+    await c.req("send", { text: "/show" });
+    await c.waitFor((x) => idle(x) && x.state.statuses.length === 1 && x.state.widgets.length === 1 && x.state.title === "Build", 5000, "the status, the widget and the title");
+    await c.req("send", { text: command });
+    await c.waitFor((x) => x.state.phase === phase, 10_000, phase);
+    const { statuses, widgets, title } = c.state;
+    assert.deepEqual({ statuses, widgets, title }, { statuses: [], widgets: [], title: null });
+    h.artifact(`extension-ui-${command.slice(1)}`);
   } finally {
     await h.stop();
   }

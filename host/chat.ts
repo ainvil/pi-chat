@@ -162,8 +162,6 @@ export class Chat {
   private dialogs: Dialog[] = [];
   private dialogRun = new Map<string, number>(); // dialog id -> the run it opened in
   private dialogTimers = new Map<string, NodeJS.Timeout>();
-  private statusMap = new Map<string, Span[]>();
-  private widgetMap = new Map<string, { placement: "aboveEditor" | "belowEditor"; lines: Span[][] }>();
 
   private runActive = false;
   private runAborted = false;
@@ -552,8 +550,6 @@ export class Chat {
    * The next agent doesn't know of them, so it would never clear them.
    */
   private clearExtensionUi(): void {
-    this.statusMap.clear();
-    this.widgetMap.clear();
     this.set({ statuses: [], widgets: [], title: null });
   }
 
@@ -655,16 +651,20 @@ export class Chat {
       case "ask":
         this.onAsk(ev.ask);
         return;
-      case "status":
-        if (ev.text !== null) this.statusMap.set(ev.key, toSpans(ev.text.replace(/\n/g, " ")));
-        else this.statusMap.delete(ev.key);
-        this.set({ statuses: [...this.statusMap].map(([k, spans]) => ({ key: k, spans })) });
+      case "status": {
+        const statuses = new Map(this.state.statuses.map((s) => [s.key, s]));
+        if (ev.text !== null) statuses.set(ev.key, { key: ev.key, spans: toSpans(ev.text.replace(/\n/g, " ")) });
+        else statuses.delete(ev.key);
+        this.set({ statuses: [...statuses.values()] });
         return;
-      case "widget":
-        if (ev.lines) this.widgetMap.set(ev.key, { placement: ev.placement, lines: toSpanLines(ev.lines.slice(0, 200)) });
-        else this.widgetMap.delete(ev.key);
-        this.set({ widgets: [...this.widgetMap].map(([k, w]) => ({ key: k, ...w })) });
+      }
+      case "widget": {
+        const widgets = new Map(this.state.widgets.map((w) => [w.key, w]));
+        if (ev.lines) widgets.set(ev.key, { key: ev.key, placement: ev.placement, lines: toSpanLines(ev.lines.slice(0, 200)) });
+        else widgets.delete(ev.key);
+        this.set({ widgets: [...widgets.values()] });
         return;
+      }
       case "title":
         this.set({ title: ev.text ? stripAnsi(ev.text) : null });
         return;
