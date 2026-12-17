@@ -1168,9 +1168,7 @@ export default class HerdrChat extends View {
       case "steer": return this.send(cx);
       case "followUp": return this.send(cx, "followUp");
       case "model": return toggle("model", () => this.openModelPicker(cx));
-      case "effort":
-        if (!this.hasThinking()) return this.flash("Pi has no thinking levels for this model", cx);
-        return toggle("thinking", () => this.openThinkingPicker(cx));
+      case "effort": return toggle("thinking", () => this.openThinkingPicker(cx));
       case "cycleEffort": return this.cycleEffort(cx);
       case "stop":
         if (!this.store.working()) return this.flash("Nothing to stop", cx);
@@ -1193,9 +1191,14 @@ export default class HerdrChat extends View {
     return this.thinkingLevels().length > 0;
   }
 
+  // There is no level to choose: say why.
+  noThinking(cx) {
+    this.flash(this.store.state.model ? "Pi has no thinking levels for this model" : "Pi hasn't started yet", cx);
+  }
+
   // Shift+Tab: the next thinking level (effort) the agent lists, wrapping around.
   cycleEffort(cx) {
-    if (!this.hasThinking()) return this.flash("Pi has no thinking levels for this model", cx);
+    if (!this.hasThinking()) return this.noThinking(cx);
     const levels = this.thinkingLevels();
     const next = levels[(levels.indexOf(this.store.state.thinking) + 1) % levels.length]; // unknown or unset: the first
     this.flash(`Thinking: ${next}`, cx);
@@ -1267,6 +1270,7 @@ export default class HerdrChat extends View {
   }
 
   openThinkingPicker(cx) {
+    if (!this.hasThinking()) return this.noThinking(cx);
     const cur = this.store.state.thinking ?? "off";
     const items = this.thinkingLevels().map((l) => ({ value: l, label: l, current: l === cur }));
     this.openPicker(new Picker("thinking", "Thinking level", items, (it, cx) => {

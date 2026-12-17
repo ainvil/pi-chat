@@ -25,7 +25,6 @@ import { loadImages } from "./clipboard.ts";
 import type { Attachments } from "./attachments.ts";
 import type { ImageFile } from "./imagesize.ts";
 import { Renderer, warmRender } from "./render.ts";
-import { PI_THINKING_LEVELS } from "./providers/pi/adapter.ts";
 import type { PiAdapter } from "./providers/pi/adapter.ts";
 import { AgentError } from "./providers/types.ts";
 import type { AdapterHost, NormalizedEvent, EventOf, Ask, AskAnswer, ModelInfo, AgentModel, ForkPoint } from "./providers/types.ts";
@@ -57,7 +56,7 @@ export type ChatState = {
   agentVersion: string | null;
   model: ModelInfo | null;
   thinking: string | null;
-  /** The levels that the thinking picker offers; [] = no picker. */
+  /** The model's thinking levels, lowest first; [] = it has none, or the agent hasn't answered yet. */
   thinkingLevels: string[];
   usage: { contextTokens: number | null; contextWindow: number | null; percent: number | null; cost: number | null } | null;
   queue: Queue;
@@ -205,7 +204,7 @@ export class Chat {
     this.catalog = new SessionCatalog(opts.adapter.sessions, opts.cwd, () => this.state.sessionFile);
     this.state = {
       phase: "starting", error: null, cwd: opts.cwd, sessionFile: opts.session, sessionName: null, agentVersion: null,
-      model: null, thinking: null, thinkingLevels: PI_THINKING_LEVELS, usage: null, queue: { steering: [], followUp: [] }, dialog: null, dialogsPending: 0,
+      model: null, thinking: null, thinkingLevels: [], usage: null, queue: { steering: [], followUp: [] }, dialog: null, dialogsPending: 0,
       statuses: [], widgets: [], title: null, editorText: null, commands: [],
       // Until start() knows the session: a client may connect before it runs (main.ts listens first).
       handoff: null, conflict: null, git: null, historyPending: true,
@@ -219,7 +218,7 @@ export class Chat {
 
   /** The slash menu: the built-ins, then the agent's commands. */
   private menu(): Command[] {
-    const builtin = builtins({ thinkingLevels: this.state.thinkingLevels, utility: this.adapter.utilityCommand(), tuiCommands: this.adapter.tuiCommands() });
+    const builtin = builtins({ utility: this.adapter.utilityCommand(), tuiCommands: this.adapter.tuiCommands() });
     return mergeCommands(builtin, this.agentCommands);
   }
 
@@ -669,6 +668,9 @@ export class Chat {
       }
       case "model":
         this.set({ model: ev.model });
+        return;
+      case "thinking_levels":
+        this.set({ thinkingLevels: ev.levels });
         return;
       case "thinking":
         this.set({ thinking: ev.level });

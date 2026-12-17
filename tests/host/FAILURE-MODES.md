@@ -97,6 +97,15 @@ the test that has to catch it; "not covered" rows are known gaps.
 
 All of the Linux rows run on any OS (`HERDR_CHAT_PLATFORM=linux`, stand-ins on PATH). What only a Linux machine shows: the real `wl-paste`/`xclip` reading a real session's clipboard, and the chat's Linux keys and paste keys in a Linux Herdr app (no e2e there; `tests/e2e/` drives macOS).
 
+## Thinking levels (`ops.test.ts`; E2E `commands`)
+
+| Failure | Test |
+|---|---|
+| The chat offers a level that Pi's model lacks, or leaves out one that it has | "thinking levels": each model's own, from the start and after a change of the model or the session; E2E `commands`: the picker lists them |
+| Before Pi has answered, the chat offers levels, or says that the model has none | "thinking levels": no level until Pi answers; E2E `commands`: the shortcut says that Pi hasn't started yet |
+| A typed level that the model lacks: Pi uses another one, and the chat doesn't say so | "a thinking level that the model lacks": the error names the levels that the model has, and Pi keeps its level |
+| On a model without levels, `/thinking low` reaches the model as a prompt, or `/thinking` opens an empty picker | "a thinking level that the model lacks": refused, and Pi gets no prompt; E2E `commands`: `/thinking` says that there are no levels, and the footer has no thinking chip |
+
 ## Crashes and lifecycle
 
 | Failure | Test |

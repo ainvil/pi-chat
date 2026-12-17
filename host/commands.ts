@@ -14,8 +14,6 @@ export type Command = {
 
 /** What the built-ins depend on. */
 export type BuiltinContext = {
-  /** The levels that /thinking offers; [] = no /thinking. */
-  thinkingLevels: string[];
   /** The argv of /login, /settings and /scoped-models (adapter `utilityCommand`). */
   utility: string[];
   /** Pi's commands that work only in its own TUI (adapter `tuiCommands`). */
@@ -29,7 +27,7 @@ export function builtins(ctx: BuiltinContext): Command[] {
   const out: Command[] = [];
   const utility = (name: string, description: string) => out.push({ ...B(name, description, "client"), argv: ctx.utility, input: `/${name}` });
   out.push(B("model", "Choose the model", "client", "[provider/id]"));
-  if (ctx.thinkingLevels.length) out.push(B("thinking", "Choose the thinking level (effort)", "client", "[level]"));
+  out.push(B("thinking", "Choose the thinking level (effort)", "client", "[level]"));
   out.push(B("compact", "Compact the conversation", "host", "[instructions]"));
   out.push(B("new", "Start a new session", "host"));
   out.push(B("clear", "Start a new session (alias of /new)", "host"));
