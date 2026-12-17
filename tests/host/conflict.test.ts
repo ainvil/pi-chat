@@ -152,6 +152,26 @@ test("conflict: Pi in a terminal has the session open: the chat says so and does
   }
 });
 
+test("conflict: Pi in a terminal opens a session that a chat has, and stays: the chat keeps the lock, and Pi takes it with its next message once the chat has closed", async () => {
+  const h = await startHost({ name: "cf-terminal-second", speed: 4 });
+  try {
+    await h.client.waitFor(idle, 10_000);
+    await h.client.req("send", { text: "from the chat" });
+    await h.client.waitFor(answered("from the chat"), 5000);
+    const file = h.client.state.sessionFile;
+    const tui = await startTerminalPi(h, [FAKE_PI, "--session", file]);
+    await tui.prompt("beside the chat");
+    assert.equal(readLock(file)!.pid, h.proc.pid);
+    await h.stop();
+    await tui.prompt("without the chat");
+    assert.equal(readLock(file)!.pid, tui.pi.pid);
+    await tui.quit();
+    assert.equal(readLock(file), null);
+  } finally {
+    await h.stop();
+  }
+});
+
 test("conflict: a lock that doesn't name a chat is held outside any chat: take_over can't end its holder, and works once it is gone", async () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-cf-outside-")));
   const session = join(dir, "sessions", "chat.jsonl");

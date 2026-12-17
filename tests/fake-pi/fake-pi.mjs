@@ -179,8 +179,13 @@ function runScenario() {
     return { msgs, name };
   }
 
+  // Like Pi, go on after an extension's error, and report it.
   function extensionEvent(type, event = {}) {
-    extension[type]?.({ type, ...event }, { hasUI: false, sessionManager: { getSessionFile: () => S.sessionFile ?? undefined } });
+    try {
+      extension[type]?.({ type, ...event }, { hasUI: false, sessionManager: { getSessionFile: () => S.sessionFile ?? undefined } });
+    } catch (e) {
+      out({ type: "extension_error", extensionPath: flag("-e"), event: type, error: e.message });
+    }
   }
 
   onQuit = () => extensionEvent("session_shutdown", { reason: "quit" });
