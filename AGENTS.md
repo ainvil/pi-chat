@@ -40,7 +40,8 @@ for f in herdr-app/mods/*/*.js; do node --check "$f"; done
 
 - None of these draws anything.
   A change to the chat view also needs the app tests ([docs/dev/README.md](docs/dev/README.md#tests-in-the-real-app)) or a look at the real app.
-  If you can't run them, say so.
+  CI runs the app tests on Linux for every pull request.
+  If you can't run them yourself, say so, and read CI's result.
 - Run unreviewed code only in the test box ([tests/box/README.md](tests/box/README.md)).
   The box has no network and can't change the worktree.
 - Tests listen on `127.0.0.1` only, and stop only the processes that they started.

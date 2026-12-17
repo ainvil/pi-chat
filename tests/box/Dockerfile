@@ -15,8 +15,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       fonts-dejavu-core fonts-noto-color-emoji \
       ffmpeg imagemagick python3 \
     && rm -rf /var/lib/apt/lists/*
-ARG HERDR_APP=0.1.16
-ARG HERDR_CORE=0.1.21
+ARG HERDR_APP=0.1.21
+ARG HERDR_CORE=0.1.23
 ARG NODE=24.11.1
 RUN set -e; arch=$(uname -m); case $arch in aarch64) a=aarch64 n=arm64 ;; x86_64) a=x86_64 n=x64 ;; *) exit 1 ;; esac; \
     mkdir -p /opt/herdr /opt/node; \

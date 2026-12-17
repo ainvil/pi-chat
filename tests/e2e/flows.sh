@@ -257,7 +257,8 @@ if want agent; then
   step "agent routes land on the chat; Transcript shows the host on purpose"
   CHAT=$(open_chat agent)
   expect connected "connected" 25
-  expect '[ "$(d "d[\"hostHidden\"]")" = true ]' "the host's pane is hidden" 10
+  # (hostHidden is the layout document's word; the app lists the pane once it has read the document.)
+  expect '[ "$(d "d[\"hostHidden\"]")" = true ] && [ "$(d "d[\"hostNodePane\"]")" = "$(d "d[\"hostPane\"]")" ]' "the host's pane is hidden" 10
   MYPANE=$(d 'd["place"]["pane"]'); HOSTPANE=$(d 'd["hostPane"]')
   do_ pane.focus --pane "$HOSTPANE" # what an agents-list click runs
   expect '[ "$(d "d[\"focusedPane\"]")" = "$MYPANE" ]' "focus on the host's pane is sent back to the chat" 5

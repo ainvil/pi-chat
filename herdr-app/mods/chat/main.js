@@ -347,8 +347,11 @@ export default class HerdrChat extends View {
     if (this.store.loaded) this.renameTab();
     const me = this.myPane();
     let changed = false;
-    const zk = `${Boolean(me?.zoomed)}:${panes().find((p) => p.tab === me?.tab && p.zoomed)?.pane ?? ""}`;
-    if (zk !== this.lastZoomed) { this.lastZoomed = zk; this.debug.mark(); } // the dump shows it
+    // The dump shows the app's own state too, and nothing else marks its changes.
+    if (this.debug.on) {
+      const app = JSON.stringify([appWindow()?.active, focused(), spaces(), panes(), agents(), terminals()]);
+      if (app !== this.lastApp) { this.lastApp = app; this.debug.mark(); }
+    }
     // Layout moves only while this tab is the shown one: a chat in a
     // background tab must never pull the person over to it.
     const shown = Boolean(me) && focused()?.tab === me.tab;
@@ -364,7 +367,7 @@ export default class HerdrChat extends View {
     if (this.handoff?.terminal) {
       const t = terminals().find((x) => x.address === this.handoff.terminal);
       // terminals() learns of a new terminal a moment after hc run returns.
-      if (t?.state === "live") this.handoff.seen = true;
+      if (t?.state === "live" && !this.handoff.seen) { this.handoff.seen = true; this.debug.mark(); } // the dump shows it
       const gone = this.handoff.seen ? t?.state !== "live" : Date.now() - this.handoff.at > 15000;
       if (gone) this.finishHandoff(cx);
     }

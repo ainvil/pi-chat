@@ -73,8 +73,11 @@ from the app's own frames, draws the cursor on each frame, and writes `clip.mp4`
 `frames/` and `pointer.jsonl` into a stamped run dir.
 
 Other app versions: `tests/box/box build --app 0.1.15` makes `herdr-chat-box:app0.1.15-core…`
-(the default image stays), and `tests/box/box up <item> <worktree> --image <that tag>` uses it. `tests/box/each.sh <item> [flows…]` runs each flow
-on its own (a run stops at a flow's first FAIL) and writes a summary.
+(the default image stays), and `tests/box/box up <item> <worktree> --image <that tag>` uses it.
+
+The script `tests/box/each.sh <item> [flows…]` runs each flow on its own, because a run stops at a flow's first FAIL.
+It writes a summary, and exits 1 if a flow failed.
+With `--part I/N` it runs only the I-th of N parts of the flows, which is how CI splits them over several jobs.
 
 ## Proof
 
@@ -128,3 +131,5 @@ install them on the host without running their scripts: `npm ci --ignore-scripts
 (`open -g -n`) and is hidden at once; it is never brought to the front. `herdr-app shot`
 (0.1.16+) draws the current frame of the hidden window, so screenshots are fresh while you work
 in other apps, play a full-screen game, or have the screen locked.
+
+With `--no-box` in place of `<item>`, `tests/box/each.sh` runs each flow on its own here too, as CI does on macOS.
