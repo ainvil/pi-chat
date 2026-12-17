@@ -91,6 +91,8 @@ images, the agent), `serve` claims the chat (`host/claim.ts`):
   in the chat's log, exit code 3. Otherwise it creates n + 1 with an
   exclusive link of a file it wrote first. Of several racing hosts exactly
   one creates n + 1; the rest read it, live, and refuse.
+- The mod reads exit code 3 (`connection.js` `EXIT_CHAT_TAKEN`): the chat whose host was refused waits for the other host to register.
+  If that doesn't happen within 8 s of the start, the chat shows the line above as its error.
 - A host that dies without releasing (SIGKILL, a crash) leaves its
   generation; the next host takes it over (its log says `took over the claim
   of a host that died`). A pid reused by another process has another start
