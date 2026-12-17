@@ -19,17 +19,24 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 // What this extension reads of the two extensions' own types.
 type Subagent = { type: string; description?: string; status: string; parentAgentId?: string; workflowId?: string };
 type Workflow = { name: string; description: string; status: string };
-type Process = { name: string; status: string };
+type Process = { name: string; pid: number; status: string };
 
 // What the chat says for each status of a process.
 // A process with any other status has ended, so the chat doesn't list it.
 const STATUS: Record<string, string> = {
   running: "running",
   terminating: "stopping",
-  // If the process ends on its own after this, pi-processes doesn't notice (aliou/pi-processes#184).
-  // So the text doesn't say that the process still runs.
   terminate_timeout: "did not stop in time",
 };
+
+/** Whether a process or one of its children still runs. Together they are a process group, which has the PID of the process. */
+function stillRuns(pid: number): boolean {
+  try {
+    return process.kill(-pid, 0); // it sends no signal, and fails if there is no such group
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM"; // the group belongs to another user
+  }
+}
 
 export default function piChatSubagentsProcesses(pi: ExtensionAPI) {
   if (process.env.HERDR_CHAT_HOST !== "1") return;
@@ -51,9 +58,17 @@ export default function piChatSubagentsProcesses(pi: ExtensionAPI) {
     // A workflow can also be "paused", but a user can pause it only in the TUI.
     show("workflows", workflows.filter((w) => w.status === "running").map((w) => `${w.name} · ${w.description}`));
   });
-  const askForProcesses = () => pi.events.emit("processes:request:list", {
-    reply: (all: Process[]) => show("processes", all.filter((p) => STATUS[p.status]).map((p) => `${p.name} · ${STATUS[p.status]}`)),
-  });
+  // If a process did not stop in time and ends later, pi-processes doesn't notice (aliou/pi-processes#184).
+  // So this extension looks itself whether each process still runs.
+  // From the moment somebody stops a process until it has ended, the extension looks again every five seconds.
+  let nextLook: NodeJS.Timeout | undefined;
+  const showProcesses = (all: Process[]) => {
+    const running = all.filter((p) => STATUS[p.status] && stillRuns(p.pid));
+    show("processes", running.map((p) => `${p.name} · ${STATUS[p.status]}`));
+    clearTimeout(nextLook);
+    if (ui && running.some((p) => p.status !== "running")) nextLook = setTimeout(showProcesses, 5000, all);
+  };
+  const askForProcesses = () => pi.events.emit("processes:request:list", { reply: showProcesses });
 
   for (const change of ["started", "completed", "failed"]) pi.events.on(`subagents:${change}`, askForSubagents);
   // If a subagent is resumed in the foreground, pi-subagents doesn't send these three events.

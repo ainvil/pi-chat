@@ -173,6 +173,9 @@ releases a mod's `net` socket once its build reloads or its view closes.
 | The chat doesn't list a running subagent, workflow or process, or still lists one that has ended | "the chat lists each running subagent", "the chat lists each running workflow", "the chat lists each running process" |
 | The chat doesn't list a subagent that is resumed in the foreground, because pi-subagents doesn't say that it runs | "a subagent that is resumed in the foreground" |
 | A process that ignores its stop signal leaves the list while it still runs | "the chat lists each running process" |
+| A process that did not stop in time stays in the list after it has ended, because pi-processes doesn't notice (aliou/pi-processes#184) | "the chat drops a process that did not stop in time once it ends" |
+| Somebody kills a process that did not stop in time and starts a new one, and the new one disappears from the list | "it looks for a stopped process only until" |
+| A process leaves the list while one of its children still runs, or because it belongs to another user | "as long as one of its children runs", "a process of another user" |
 | The list also has the subagents that another subagent or a workflow started | "it leaves out the subagents" |
 | A subagent that has no description shows as "Explore · undefined" | "without a description" |
 | The lists stay after `/new` | "all three lists go when the session ends" |
