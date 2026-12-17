@@ -25,11 +25,6 @@ const SHARED = [
   "-N", // no shell on the server
   "-o", "ControlMaster=auto", // with `yes`, ssh would give up on a socket that a killed ssh left behind
   "-o", "ControlPersist=600", // it ends by itself ten minutes after the last chat on the server has closed
-  // If a host hangs, each try to connect to it leaves a connection behind, and the ssh would never end. So the ssh
-  // closes a connection after ten minutes without data. An open chat sends a request every 30 seconds (main.js
-  // sweepOrphans). After a longer pause, as when the computer has slept, the chat connects again by itself.
-  // An ssh older than 9.6 doesn't know ChannelTimeout, and starts without it.
-  "-o", "IgnoreUnknown=*", "-o", "ChannelTimeout=direct-tcpip=600",
 ];
 
 // The path of the socket is relative to the data folder, because macOS allows only 104 bytes, and ssh adds 17.
@@ -107,8 +102,24 @@ async function openForward(server, hostPort) {
 }
 
 /**
+ * Throws if the host doesn't answer. Without this check, each try to connect to a host that hangs would leave a
+ * connection behind in the shared ssh. In the end, that ssh would run out of open files, and no chat on the server
+ * could connect.
+ */
+async function checkHost(server, hostPort) {
+  // This ssh opens a connection to the host and sends nothing, because exec() gives it no input. A host that works
+  // closes such a connection at once. If the host hangs, exec() stops this ssh at the time limit, and the shared ssh
+  // then closes the connection.
+  // If the shared ssh has just ended, this one logs in by itself. With BatchMode, it can't ask for a password then.
+  const r = await ssh(server, ["-F", "none", "-o", "BatchMode=yes", "-W", `127.0.0.1:${hostPort}`])
+    .catch((e) => ({ code: -1, stdout: "", stderr: e.message }));
+  if (r.code !== 0) throw new Error(`The chat's host on ${server.name} doesn't answer: ${errorText(r, "ssh -W")}`);
+}
+
+/**
  * Connects to a chat's host on a server. The `name` is the server's name in Herdr, and `hostPort` is the host's
- * port there. Calls `connect` with the port of this computer that leads to the host, and returns its result.
+ * port there. If the host answers, this calls `connect` with the port of this computer that leads to the host, and
+ * returns its result.
  *
  * The forward ends once `connect` has settled, but a connection that `connect` opened stays open. If the forwards
  * of closed chats stayed too, the shared ssh would run out of open files in the end.
@@ -118,6 +129,7 @@ export async function withForward(name, hostPort, connect) {
   await fs.mkdir(stateDir(), { recursive: true });
   const { port, spec } = await openForward(server, hostPort);
   try {
+    await checkHost(server, hostPort);
     return await connect(port);
   } finally {
     // If this fails, the forward stays until the ssh ends. The chat doesn't need to know.

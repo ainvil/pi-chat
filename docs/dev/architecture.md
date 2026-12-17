@@ -59,10 +59,9 @@ The chat view doesn't call `withForward` yet, because it can't open a chat on a 
 - All chats on a server share one `ssh` process.
   It runs in the background, and ends by itself ten minutes after the last chat on that server has closed.
 - If that `ssh` has ended, the next chat that connects starts a new one.
-- That `ssh` closes a connection to a host after ten minutes without data.
-  Otherwise, a host that hangs would keep the `ssh` running for ever.
-  An open chat sends a request every 30 seconds.
-  If the Mac sleeps for longer than ten minutes, the chat can lose its connection, and connects again by itself.
+- Before a chat connects, `withForward` checks that the host answers.
+  Without this check, each try to connect to a host that hangs would leave a connection behind in that `ssh`.
+  In the end, the `ssh` would run out of open files, and no chat on the server could connect.
 - If `ssh` can't log in, `withForward` throws an error with the message from `ssh`.
   If Herdr doesn't reach the server over SSH, the error says that a chat needs an SSH connection.
 
