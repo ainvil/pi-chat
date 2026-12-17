@@ -14,7 +14,7 @@ The [README](README.md) says what the code can do today and what is missing.
 - `bin/herdr-chat-host`: the script that starts the host.
 - `extension/`: our two extensions for pi.
   One makes pi's own terminal UI respect a chat's lock on a session.
-  The other lists the running subagents and processes in a chat.
+  The other lists the running subagents, workflows and processes in a chat.
 - `tests/host/`: `npm test`, the real host with a fake pi (`tests/fake-pi/`) and recorded sessions (`tests/fixtures/`).
 - `tests/e2e/` and `tests/box/`: tests of the chat view in the real Herdr app, on a Mac or in Docker.
 - `docs/dev/`: start with [architecture.md](docs/dev/architecture.md).

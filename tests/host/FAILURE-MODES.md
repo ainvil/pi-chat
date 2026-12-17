@@ -166,16 +166,16 @@ releases a mod's `net` socket once its build reloads or its view closes.
 | An extension's tool or an MCP call gets a title without its arguments, or one of several lines | `tools.test.ts` "a command of several lines" |
 | An extension's status or widget stays after the extension cleared it | `stream.test.ts` "an extension's status and widget" |
 
-## The lists of running subagents and processes (`subagents-processes-extension.test.ts`)
+## The lists of running subagents, workflows and processes (`subagents-processes-extension.test.ts`)
 
 | Failure | Test |
 |---|---|
-| The chat doesn't list a running subagent or process, or still lists one that has ended | "the chat lists each running subagent", "the chat lists each running process" |
+| The chat doesn't list a running subagent, workflow or process, or still lists one that has ended | "the chat lists each running subagent", "the chat lists each running workflow", "the chat lists each running process" |
 | The chat doesn't list a subagent that is resumed in the foreground, because pi-subagents doesn't say that it runs | "a subagent that is resumed in the foreground" |
 | A process that ignores its stop signal leaves the list while it still runs | "the chat lists each running process" |
 | The list also has the subagents that another subagent or a workflow started | "it leaves out the subagents" |
 | A subagent that has no description shows as "Explore · undefined" | "without a description" |
-| The lists stay after `/new` | "both lists go when the session ends" |
+| The lists stay after `/new` | "all three lists go when the session ends" |
 | A new version of pi-subagents or pi-processes changes its events or its list, and the chat lists nothing | not covered (the tests run with stand-ins for both) |
 
 ## Terminal

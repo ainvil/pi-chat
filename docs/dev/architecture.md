@@ -106,9 +106,9 @@ A script has to do this, with the app home in `$HERDR_APP_HOME`, else `~/.config
    With it, Pi's TUI refuses to `/resume` a session that a chat has open.
    If Pi starts on such a session (`pi --session <file>`, `-c`), it asks whether to quit.
 5. Copy `extension/pi-chat-subagents-processes.ts` to `~/.pi/agent/extensions/`.
-   With it, a chat lists the running subagents of [pi-subagents](https://github.com/tintinweb/pi-subagents) and the running processes of [pi-processes](https://github.com/aliou/pi-processes) above the composer.
-   For the subagents, it needs pi-subagents 0.26.2 or later.
-   It asks pi-subagents for its list, and older versions don't answer.
+   With it, a chat lists the running subagents and workflows of [pi-subagents](https://github.com/tintinweb/pi-subagents) and the running processes of [pi-processes](https://github.com/aliou/pi-processes) above the composer.
+   For the subagents and workflows, it needs pi-subagents 0.26.2 or later.
+   It asks pi-subagents for its lists, and older versions don't answer.
    If neither of the two is installed, it shows nothing, so a script can always copy it.
 
 The app tests do steps 1 to 3 in a private app home.
