@@ -1,0 +1,46 @@
+# Developer docs
+
+These documents came with the code from [herdr-chat](https://github.com/ChmaraX/herdr-chat), and we keep them up to date.
+
+- [architecture.md](architecture.md): the host, the mods, the hidden host pane, and what an install has to do.
+- [protocol.md](protocol.md): what the host and its clients (the chat view, `herdr-chat-host inspect`, the tests) send each other.
+  Both sides change together.
+- [providers.md](providers.md): the adapter, which is the part of the host that talks to pi.
+- [visual-v2.md](visual-v2.md): how the chat looks.
+  The chat view's code cites its sections.
+- [debugging.md](debugging.md): how to find out why something is drawn in the wrong place: the debug dump, driving the app, and measuring frames.
+
+## Tests of the host
+
+The command `npm test` runs `tests/host/*.test.ts`: the real host process with a fake pi ([tests/fake-pi/](../../tests/fake-pi/README.md)) and with recorded sessions of the real one ([tests/fixtures/](../../tests/fixtures/README.md)).
+With `LIVE=1`, a few more tests run the real pi with your login, on a cheap model.
+
+Write a test as something that a person does, and check what that person would see: the timeline, the state or the transcript.
+For the ways in which the host can fail, and which of them a test catches, see [tests/host/FAILURE-MODES.md](../../tests/host/FAILURE-MODES.md).
+
+## Tests in the real app
+
+There are two ways to run these tests, on a Mac and in Docker.
+Both run the same flows, with the fake pi.
+CI doesn't run them, because they need the Herdr app.
+
+- **On a Mac:** `tests/e2e/run.sh [artifacts dir] [flows…]` starts a private Herdr app with its own app home and its own herdr-core session, and installs the mods there.
+  The private app stays hidden, and your own app, its data and your keyboard focus stay as they are.
+  Some flows copy text, and that replaces what is on your clipboard.
+  Screenshots, dumps and logs go to `tests/artifacts/`, which git ignores.
+- **In Docker:** `tests/box/box run <item> [flows…]` runs them on Linux, without a network and with the worktree read-only ([tests/box/README.md](../../tests/box/README.md)).
+
+To look at the chat while you change it, run `tests/e2e/dev.sh`.
+It keeps such a private app running, and `tests/e2e/dev-ctl.sh` drives it.
+
+## Research
+
+The author of herdr-chat wrote these notes while building it, and we leave them as they are.
+In them, `pi-chat` is an earlier name of herdr-chat, not this repo.
+So the folders, labels and commands with that name in these notes are herdr-chat's first ones, not ours.
+
+- [research/pi-gui-chat.md](research/pi-gui-chat.md): whether Herdr can show pi as a native chat, and why the host runs in a herdr-core terminal.
+- [research/pi-gui-chat-problems.md](research/pi-gui-chat-problems.md): the risks of that design, and how Orca, T3 Code and Paseo handle each one.
+  Their sources, with `path:line` citations, are in [research/sources/](research/sources/).
+- [research/split-glitch.md](research/split-glitch.md): how the chat stays in Herdr's agents list without a visible host pane.
+- [research/session-search.md](research/session-search.md): how `/resume` lists and searches sessions.

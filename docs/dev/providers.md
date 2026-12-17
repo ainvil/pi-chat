@@ -1,0 +1,49 @@
+# The adapter for Pi
+
+The host has a core and an adapter.
+Only the adapter, `PiAdapter` in `host/providers/pi/adapter.ts`, talks to Pi.
+The core and the adapter share the types in [`host/providers/types.ts`](../../host/providers/types.ts).
+
+Herdr-chat has the same split, with one adapter for each agent that it can run, such as Claude Code or Codex.
+We run only Pi, but we keep the split and the folder's name, so that git can match herdr-chat's fixes to our files.
+So code that depends on Pi's protocol or on the format of its files belongs in `host/providers/pi/`.
+
+## What the adapter does
+
+- It starts Pi's process and talks to it.
+- It turns Pi's records into `NormalizedEvent`s.
+- It carries out the core's commands.
+
+The core does the rest: the timeline, code highlighting and diagrams, images on disk, the queue, the registry, the session lock, the status for Herdr (OSC 7501), `hc send` and the built-in slash commands.
+
+The comments in `types.ts` describe the events, and most commands have a comment in `adapter.ts`.
+This is an overview:
+
+| Events (adapter → core) | Names |
+|---|---|
+| Run | `run_started`, `run_settled`, `run_cause`, `turn_end`, `queue_changed`, `heartbeat` |
+| Messages | `user_message`, `custom`, `assistant_start`, `assistant_block_start`, `assistant_delta`, `assistant_block_end`, `assistant_end` |
+| Tools | `tool_call_start`, `tool_call_delta`, `tool_call`, `tool_started`, `tool_progress`, `tool_ended` |
+| Dialogs of extensions | `ask` |
+| Text around the chat | `status`, `widget`, `title`, `editor_text`, `notice` |
+| Session | `session`, `model`, `thinking`, `version`, `compaction`, `retry` |
+| Process | `exited` |
+
+| Commands (core → adapter) | Names |
+|---|---|
+| Process | `start`, `watchRun`, `dispose`, `kill` |
+| Messages | `prompt`, `clearQueue`, `canRemoveQueued`, `removeQueued`, `abort`, `answer` |
+| Questions to Pi | `history`, `sessions`, `listModels`, `commands`, `usage`, `forkPoints` |
+| Settings and sessions | `setModel`, `setThinking`, `compact`, `newSession`, `switchSession`, `setName`, `fork` |
+| Pi's own terminal UI | `tuiCommand`, `utilityCommand`, `tuiCommands` |
+
+The table `PI_TOOLS` in `host/providers/pi/tools.ts` maps the names of Pi's tools to the kinds of tool cards that the chat view draws.
+
+## What to know about Pi
+
+- **Approvals:** Pi has none. An extension can ask with a dialog, which the chat shows.
+- **Follow-ups:** Pi has its own queue for them, but the host holds them itself and sends one per run (protocol.md v3.2).
+- **Steers:** Pi has no ids for messages. The adapter relies on their order to match Pi's echoes with the messages that it sent.
+- **Sessions:** Pi doesn't lock its session files. The host writes a lock next to the file, and the extension `extension/herdr-chat-lock.ts` makes Pi's TUI respect it.
+- **`/tui`:** the same extension writes down which session the TUI is on, so the chat continues on that one when the TUI ends.
+- **Cost and context:** Pi reports both.

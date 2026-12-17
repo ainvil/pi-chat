@@ -1,0 +1,46 @@
+# pi-chat
+
+This repo puts chats with pi into the Herdr desktop app.
+The [README](README.md) says what the code can do today and what is missing.
+
+## Where things are
+
+- `host/`: the chat host, one Node process per chat (TypeScript).
+  It runs pi and keeps the timeline.
+  The adapter, which is the part that talks to pi, is in `host/providers/pi/`.
+- `herdr-app/mods/`: the mods for the Herdr app (JavaScript, GPUI).
+  The folder `chat` is the chat view, and `new-chat` is the command that opens a chat.
+  In the app, these mods are called `pi-chat` and `new-pi-chat`.
+- `bin/herdr-chat-host`: the script that starts the host.
+- `extension/`: the extension that makes pi's own terminal UI respect a chat's lock on a session.
+- `tests/host/`: `npm test`, the real host with a fake pi (`tests/fake-pi/`) and recorded sessions (`tests/fixtures/`).
+- `tests/e2e/` and `tests/box/`: tests of the chat view in the real Herdr app, on a Mac or in Docker.
+- `docs/dev/`: start with [architecture.md](docs/dev/architecture.md).
+
+## How to work here
+
+- The host runs through Node's type stripping: no enums, no parameter properties, and `.ts` in imports.
+- Code that depends on pi's protocol or on the format of its files goes into `host/providers/pi/`.
+  For the reason, see [docs/dev/providers.md](docs/dev/providers.md).
+- Most names in the code are herdr-chat's, and so are the names of the files, so that git can match herdr-chat's fixes to our files.
+  Only what an installed herdr-chat would share with us has a name of our own.
+  For the list, see [docs/dev/architecture.md](docs/dev/architecture.md#beside-herdr-chat).
+- When you change the wire protocol, change the host, the chat view and [docs/dev/protocol.md](docs/dev/protocol.md) together.
+- The host supports macOS and Linux.
+  When the host's code needs to know which one it runs on, it asks `host/platform.ts`, so that the tests can run Linux's code on any machine.
+- Commits and pull request titles follow [Conventional Commits](https://www.conventionalcommits.org/): `feat:`, `fix:`, `docs:`, `test:`, `build:`, `ci:`, `refactor:`, `chore:`.
+
+## How to verify a change
+
+```sh
+npm run typecheck
+npm test
+for f in herdr-app/mods/*/*.js; do node --check "$f"; done
+```
+
+- None of these draws anything.
+  A change to the chat view also needs the app tests ([docs/dev/README.md](docs/dev/README.md#tests-in-the-real-app)) or a look at the real app.
+  If you can't run them, say so.
+- Run unreviewed code only in the test box ([tests/box/README.md](tests/box/README.md)).
+  The box has no network and can't change the worktree.
+- Tests listen on `127.0.0.1` only, and stop only the processes that they started.

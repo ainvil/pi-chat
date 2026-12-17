@@ -1,0 +1,27 @@
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # Linux only: the goal is a host on a Linux server. No job runs the host's macOS code, which
+    # reads the clipboard and shrinks images. The tests of the chat view (tests/e2e, tests/box)
+    # need the Herdr app and don't run here.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10 # a run takes about 3; GitHub's own limit is 6 hours
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      - run: npm test
+      - name: node --check the mods
+        run: for f in herdr-app/mods/*/*.js; do node --check "$f"; done

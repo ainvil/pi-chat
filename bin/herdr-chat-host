@@ -1,0 +1,12 @@
+#!/bin/sh
+# herdr-chat-host shim: resolves its own symlinks, then runs host/main.ts (Node 24+ runs the TypeScript).
+self="$0"
+while [ -L "$self" ]; do
+  link=$(readlink "$self")
+  case "$link" in
+    /*) self="$link" ;;
+    *) self="$(dirname "$self")/$link" ;;
+  esac
+done
+root="$(cd "$(dirname "$self")/.." && pwd)"
+exec "${HERDR_CHAT_NODE:-node}" "$root/host/main.ts" "$@"

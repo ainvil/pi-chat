@@ -1,0 +1,248 @@
+# How the host can fail, and which test exercises it
+
+Written before the tests, then pointed at the tests that landed. Each row names
+the test that has to catch it; "not covered" rows are known gaps.
+
+## Framing (Pi → host, client → host)
+
+| Failure | Test |
+|---|---|
+| Splitting on U+2028/U+2029 (readline) corrupts a record | `stream.test.ts` "coalescing and U+2028" (long-markdown has both separators inside a quote) |
+| A record split across chunks | every streaming test (Pi output arrives in arbitrary pipe chunks); `lifecycle.test.ts` "oversized record" |
+| A CRLF line ending | not covered |
+| A record over 8 MiB buffers without bound or kills the stream | `lifecycle.test.ts` "oversized record": a 9 MiB tool update mid-tool; the tool and the answer still finish |
+| An oversized record loses the head that says which tool it was | `lifecycle.test.ts` "oversized record": the tool item keeps its title and ends `done` |
+| Non-JSON on Pi's stdout | `lifecycle.test.ts` "oversized record" sends a garbage line too |
+| A client sends junk or the wrong token, or never says hello | `terminal.test.ts` "auth" |
+
+## Ordering
+
+| Failure | Test |
+|---|---|
+| Items out of `contentIndex` order (thinking, text, tool calls of one message) | `stream.test.ts` "multi-tool turn" asserts the exact kind sequence |
+| A tool item created twice (at `toolcall_start` and at `tool_execution_start`) | "multi-tool turn": one item per `toolCallId` |
+| The `prompt` reply after `agent_start` or after a dialog | `dialogs.test.ts` "an extension command's dialog outside a run" (`/rpc-input` replies only after its dialog) |
+| `seq` gaps | every test that writes an artifact: `Host.artifact()` asserts each client's `seqErrors` is empty |
+| A patch before the snapshot | `terminal.test.ts` "reconnect mid-stream": the second client's first records are `welcome`, `snapshot` |
+
+## The user's prompt
+
+| Failure | Test |
+|---|---|
+| The prompt shows only when Pi echoes it, and an extension's handler can hold the echo back | `prompt-echo.test.ts` "pi: a prompt that an extension holds back…": the user item within 150 ms, before any answer |
+| The echo adds a second item instead of confirming the shown one | `prompt-echo.test.ts`: one user item, the same id, after the echo |
+| An expanded skill's echo is dropped or added beside the prompt | `skills.test.ts` "pi: /skill:name shows a pill at once, Pi's expanded echo keeps it": one item with its pill |
+| Several skills: Pi expands only the first, the rest reach it as the first one's arguments | `skills.test.ts` "pi: three skills…": the model gets one run of Pi's blocks |
+| A later skill without a file (Pi gives none, or it's gone) is dropped and the message goes without it | `skills.test.ts` "pi: a later skill Pi gives no file for…": the send fails, Pi gets nothing, the item goes |
+| The pills shown and the skills sent differ (a skill named twice, a list the adapter splits by on its own) | `skills.test.ts`: `/skill:tdd /skill:tdd once` reaches Pi once, shown once |
+| Several pills come back out of order, or a resumed session shows fewer | `skills.test.ts`: the three pills in order, live and resumed; `fork_points` and the session list give them as typed |
+| A command that isn't a skill, or a message that only mentions one, becomes a pill | `skills.test.ts` "pi: a command that isn't a skill…": they stay text, and Pi gets them as typed |
+| A rejected prompt stays on the timeline | `prompt-echo.test.ts` "pi: … a prompt Pi rejects" |
+| A prompt rejected after `send` returned `pending` is lost (or an external send / drained follow-up corrupts `editorText`) | `prompt-echo.test.ts` "pi: a rejection after send returned pending…": composer draft returns via `editorText`, external sends don't, drained follow-ups return once; E2E `reject`: the composer gets it back (text and image chip at once, after typed text when late) |
+| The fake echoes in an order the real Pi doesn't (hiding the above) | `fake-fidelity.test.ts`: the fake against a real recording |
+
+## Coalescing
+
+| Failure | Test |
+|---|---|
+| One patch per delta (redraw storms) | `stream.test.ts` "coalescing": hundreds of deltas → under half as many patches, and no more than one per ~40 ms on average. The gap between two patches is not asserted |
+| An urgent change (dialog, phase) waits for the timer | not covered (`dialogs.test.ts` waits for the dialog but doesn't time it) |
+| A final state lost in the last batch | every test asserts the final items |
+
+## Settling
+
+| Failure | Test |
+|---|---|
+| Treating `agent_end` as done (retries, compaction follow it) | `lifecycle.test.ts` "an autonomous run": retry and compaction inside a run; phase stays working until settled |
+| A `handled` command leaves phase `working` forever | `dialogs.test.ts` "an extension command's dialog outside a run" |
+| An errored message before a successful auto-retry ends the run in `error` and bounces the follow-ups | `lifecycle.test.ts` "Pi auto-retries after an errored request": a recovered retry ends `done` and sends the held follow-up; a failed retry still ends `error` and returns it to the composer |
+| A missing `agent_settled` (lost or old Pi) hangs the chat | `lifecycle.test.ts` "a lost agent_settled": the get_state probe settles it |
+| A dialog racing the settle: dialog lost or status not `blocked` | `dialogs.test.ts` "an extension command's dialog outside a run": a dialog with no run; status `blocked`, answer still delivered |
+| A dialog's timeout: Pi resolves it but the card stays | `dialogs.test.ts` "a select and a confirm with a timeout": the confirm times out and disappears |
+| A confirm's No reaches Pi as a Yes, or as a cancelled dialog | `dialogs.test.ts` "a confirm: Yes and No reach Pi": Pi goes on with the step for each answer |
+
+## Abort and queue
+
+| Failure | Test |
+|---|---|
+| `abort` without `clear_queue` first: Pi runs the queued text after the abort | `steer-abort.test.ts` "abort mid-tool with a queue": commands are `clear_queue` then `abort`; no new run starts; `restored` has Pi's steers, then the host's held follow-up, which never reached Pi |
+| A tool left `running` after an abort | `steer-abort.test.ts` "abort mid-tool with a queue": the tool ends `error` |
+| Abort while a dialog is open hangs Pi | `steer-abort.test.ts` "Esc while a dialog is open" |
+| After `/new` during a run, the old run goes on, or its items land in the new session | `steer-abort.test.ts` "/new during a run": Pi gets `abort`, then `new_session`; the new timeline has only the next prompt and its answer |
+| Taking one steer back (×, a click, ⇄) loses the others or their order, or its own text or images | `queue.test.ts` "steer removal", "steer edit and move": the others go to Pi again in order, the taken one comes back whole |
+| A steer shows up twice (queue strip and timeline) or never | `steer-abort.test.ts` "steer during a tool": queue strip while queued, then one `queued` user item |
+
+## Composer images (`attachments.test.ts`; E2E `thumb`, `paste`)
+
+| Failure | Test |
+|---|---|
+| A pasted or dropped image the chat can't show before it's sent (the app shows only files under its home) | `attach_image` answers a path under `<stateDir>/attachments/<chat>`, a copy of the file; E2E `thumb`: the chip draws it, a click enlarges it |
+| An enlarged chip opening at a guessed size (the mod can't read raster files) | `attach_image` answers the copy's pixel size; E2E `misc`: the chips of a 600×200 and a 400×900 drop carry their sizes |
+| `clipboard_image` saving a paste outside the chat's attachments | macOS: not covered (a test machine's clipboard holds no image). Linux: `clipboard-linux.test.ts` "on Wayland": a stand-in `wl-paste`'s PNG lands in `<stateDir>/attachments/<chat>` with its size |
+| Linux: text, a fake PNG or a failing `wl-paste` taken for an image, or a file left behind | `clipboard-linux.test.ts` "on Wayland": each answers `{path: null}`, and no file is written |
+| Linux: `xclip` never asked when Wayland's tool is missing (XWayland), or asked instead of `wl-paste` on Wayland | `clipboard-linux.test.ts`: with only xclip installed and both displays set, xclip's PNG; with both installed and only `WAYLAND_DISPLAY`, wl-paste's |
+| Linux: no `wl-paste`/`xclip`, or a host with no display variables (herdr-core started outside the session), shown as "no image" | `clipboard-linux.test.ts` "on X11": `clipboard_image` fails with "Image paste needs wl-paste (wl-clipboard) or xclip (xclip)" / "…a Wayland or X11 session…"; the mod shows that message |
+| Linux: a large image not shrunk when ImageMagick is there, or a failing or garbage-writing `magick`/`convert` sending a broken image | `clipboard-linux.test.ts` "shrink": stand-ins on PATH; `magick` first, `convert` when it fails, the original when both fail or write a non-PNG or empty file. "with the real ImageMagick" runs where `magick` is installed |
+| A dropped file that isn't an image (or can't be read) staged anyway, or refused without a word | `attach_image` rejects a `.txt`, a `.png` that isn't one, a missing file, with `send`'s messages; E2E `thumb`: the drop shows the reason at once and makes no chip |
+| A dropped file whose name is too long for the copy's prefix | `attach_image` shortens the name and keeps its extension |
+| A drop, then Enter before the copy is made: the message goes without the image, which lands in the next one | E2E `thumb`: with the host paused, drop then send: the message carries the image, the composer stays empty |
+| A paste that shows nothing until the host has saved a large image, so it looks lost | E2E `paste` (Linux/box: a clipboard owner that hands the PNG over 3 s late): a pending chip with the spinner at once, then the thumbnail |
+| A paste, then Enter before the image is saved: the message goes without it, or the image is lost | E2E `paste`: Enter flashes "Attaching the pasted image…", nothing is sent, text and chip stay; sent together once saved |
+| ✕ on a pending paste: the chip comes back, or the file the host saves after is left behind | E2E `paste`: no chip after the late answer, and the late file is removed (`detach_image`) |
+| A paste of an empty clipboard leaving a pending chip | E2E `paste`: the chip goes, "The clipboard has no image" |
+| ✕ deleting the person's own file | `detach_image` on the dropped file leaves it; E2E `thumb` checks the dropped file after ✕ |
+| ✕ deleting a file a held follow-up or a queued steer still sends | both keep their images through `detach_image`; after `queue_edit` takes the follow-up back, ✕ removes it |
+| A host that ends while the chat stays open deleting the composer's images (a take-over's `shutdown`, a restart that falls back to a kill) | `take_over` from another chat, then SIGTERM: the files stay, and the next host has them; E2E `thumb`: `hc kill` on the host, Restart, the chip's image is sent |
+| Attachments left behind when the chat closes | E2E `thumb`: closing the pane of a chat with a live host removes its folder at once; a chat whose host was killed, then its pane closed: another chat's host removes the folder (`sweep_attachments`, from that chat's orphan sweep), and keeps its own |
+
+All of the Linux rows run on any OS (`HERDR_CHAT_PLATFORM=linux`, stand-ins on PATH). What only a Linux machine shows: the real `wl-paste`/`xclip` reading a real session's clipboard, and the chat's Linux keys and paste keys in a Linux Herdr app (no e2e there; `tests/e2e/` drives macOS).
+
+## Crashes and lifecycle
+
+| Failure | Test |
+|---|---|
+| Pi exits mid-run: items stuck streaming/running | `lifecycle.test.ts` "Pi crashes mid-run" |
+| Pi exits while idle and nobody notices | `lifecycle.test.ts` "Pi exits between turns" |
+| A crash leaves no way back | `lifecycle.test.ts` "Pi crashes mid-run": the next send restarts Pi on the same session |
+| Pi doesn't start (a wrong argument, a broken extension), and the chat doesn't say why | `lifecycle.test.ts` "Pi doesn't start, or is killed": the error has Pi's exit code and what it printed; `/reload` starts Pi once the cause is fixed |
+| A `/reload` while Pi runs leaves the old Pi running beside the new one, or starts an empty session | `lifecycle.test.ts` "/reload while Pi runs": the first Pi is gone, the second has the same session and the conversation |
+| Pi never answers at startup (an extension dialog in `session_start`) | `dialogs.test.ts` "startup dialog" |
+| Pi is slow or silent at startup with no dialog | not covered (the 10 s hint and the 45 s error) |
+| The chat's pane closes, and its host and Pi run on, or the host's hidden pane leaves a black tab | `panewatch.test.ts`: the host has the app close the tab (or only its own pane, if the tab has another one), then ends |
+| A host that somebody started by hand ends because no pane shows its chat | `panewatch.test.ts` "a host that no chat started" |
+| Leftover processes after shutdown | `ops.test.ts` "shutdown": registry `pid: null`, the Pi pid is gone |
+| The lock not released, or released when another host holds it | `handoff.test.ts` "forks and exits" (released for the TUI); `conflict.test.ts` (the holder keeps it; taken once it's released); `ops.test.ts` "/new"; `lifecycle.test.ts` "Pi crashes mid-run" |
+| The hand-off never ends (the mod's watch is lost) | `handoff.test.ts`: the host resumes when the TUI's terminal finishes, is killed, with no mod connected, and after a mod reload |
+| The chat resumes the old session after a fork or /resume in the TUI | `handoff.test.ts` "forks and exits" |
+| Resuming while the TUI still writes the session | `handoff.test.ts` "terminal is killed": waits for the TUI's pid |
+| Two chats write one session | `conflict.test.ts`: phase `conflict`, `take_over` |
+| The op `take_over` treats a process outside any chat as another chat | `conflict.test.ts` "a lock that doesn't name a chat": refused, with the process's pid and how to go on; once that process is gone, `take_over` opens the session |
+| Two hosts serve one chat (two starts at once: both register, both start an agent on the session) | `one-host.test.ts` "N hosts started at once": one serves, the registry names it, the rest exit 3 with the error, one agent process; E2E `one-host`: six restarts under mod reloads, one host each, none refused |
+| Two takers of a dead host's claim both win; a reused pid keeps a dead claim (`claim.test.ts` tests the module itself: whole hosts start ~100 ms apart, too far apart to race for one claim) | `claim.test.ts`: 8 contenders at one instant, 12 rounds through fresh, released, SIGKILLed and pid-reused claims; `one-host.test.ts` "SIGKILL", "pid reuse" |
+| The chat's live host can't be reached: something else wrote or removed its registry entry, and the mod starts hosts the claim refuses | `one-host.test.ts` "keeps the registry naming it": the entry overwritten, then deleted, is written back and a client works |
+| A dead host's session lock, its pid now another process's, keeps the chat in `conflict` | `one-host.test.ts` "a session lock left by a host of this chat that died": a lock with another start time, and one without a start time (the pid isn't a host of the chat) |
+| A restart can't start (the old host's claim not released) | `one-host.test.ts` "a restart": shutdown then a new host, SIGTERM then a new host |
+| A second host that doesn't see the first one's claim shares the chat's session | `one-host.test.ts` "a host whose claim somebody deleted": the new host is in `conflict`, starts no agent; not covered: the sweep that ends the other host |
+
+## Reconnect
+
+| Failure | Test |
+|---|---|
+| A client reconnecting mid-stream misses items or gets duplicates | `terminal.test.ts` "reconnect mid-stream": second client's final copy equals the first's |
+| Two clients see different timelines | `terminal.test.ts` "reconnect mid-stream": the same items and state |
+
+## The mod's WebSocket (`transport.test.ts`; E2E `sockets`, `stall`)
+
+The mod talks to its host over a WebSocket (`wsPort`), because Herdr never
+releases a mod's `net` socket once its build reloads or its view closes.
+
+| Failure | Test |
+|---|---|
+| A record reaches JSONL clients but not the WebSocket client, or arrives changed | `transport.test.ts` "same records": over a turn with tools, the WebSocket client's records equal the JSONL client's, one record per message |
+| A request over the WebSocket gets no reply, or the reply goes to another client | "same records": the WebSocket client's `send` and `get_state` are answered on it, and only on it |
+| A wrong token or no hello over the WebSocket is let in | "refused": no welcome, closed |
+| A web page opens a WebSocket to the host's port | "refused": a handshake with an `Origin` gets no upgrade |
+| The registry keeps a dead `wsPort` after a clean exit | "same records": `wsPort` set while it runs, null after |
+| Herdr keeps a socket per mod reload or closed chat (the app runs out of descriptors) | E2E `sockets`: after reloads and a closed tab, Herdr holds one socket per open chat |
+| The app's JS thread is busy while the agent streams, 8 messages wait unread, and Herdr's runtime closes the link (a reconnect, a full snapshot, requests fail "disconnected") | `transport.test.ts` "a stalled reader": a client that ACKs nothing through a whole turn gets at most 4 messages and keeps its connection; E2E `stall`: 0.4–3.2 s stalls while streaming, `connects N->N` and `snapshots N->N` |
+| Records held back for a stalled client arrive out of order, twice or not at all | "a stalled reader": once it ACKs again, its records equal the JSONL client's, with no `seq` gap, and its requests are answered |
+| A client that stops reading or ACKing for good makes the host buffer without bound | not covered (the 64 MiB cut-off has no test, on either transport) |
+| An ACK the runtime fails to send leaves the host a slot short for good (4 lost and the chat hangs) | not covered (the mod reconnects when an ACK's write fails; Herdr's command queue can't be filled from a test) |
+
+## History
+
+| Failure | Test |
+|---|---|
+| Resumed timeline differs from the live one | `resume.test.ts`: the same item kinds, texts, tool titles, statuses and details |
+| A compaction, a command run in Pi or an extension's message is missing from a resumed session, or one that the extension hides shows | `resume.test.ts` "a session that holds more than prompts and answers" |
+| `hasOlder` paging loses or repeats items | `ops.test.ts` "history paging" |
+| The image files of a session stay on disk after the chat has left it | `images.test.ts` "images: prompts downscaled": after `/new`, the chat's image folder is empty |
+
+## Tool cards and extensions
+
+| Failure | Test |
+|---|---|
+| A card shows the full path of a file in the chat's folder | `tools.test.ts` "a path in the chat's folder" |
+| An extension's tool or an MCP call gets a title without its arguments, or one of several lines | `tools.test.ts` "a command of several lines" |
+| An extension's status or widget stays after the extension cleared it | `stream.test.ts` "an extension's status and widget" |
+
+## Terminal
+
+| Failure | Test |
+|---|---|
+| `hc send` text arrives in pieces or the `<hc from>` envelope leaks into the prompt | `terminal.test.ts` "hc send": chunked bracketed paste → one user item with `from` |
+| ESC alone vs an escape sequence; ESC ESC and Ctrl-C | `terminal.test.ts` "hc send": an arrow key doesn't abort; a lone ESC, ESC ESC and Ctrl-C each abort once; Ctrl-C drops the typed draft |
+| OSC status wrong (no `blocked` for dialogs, no `done`) | `dialogs.test.ts`, `stream.test.ts` assert the OSC sequence |
+
+## Rich content (v2)
+
+How rich rendering can fail a user, and what covers it (`rich.test.ts` drives `scenarios/rich.json` through the real host, live then resumed):
+
+| Failure | Covered by |
+|---|---|
+| A fence split wrong while streaming (prose swallowed into code, a block flickering between types) | the patches seen mid-stream: `markdown code:ts(open)`, then `… mermaid(open)` |
+| A fence inside a list item not recognised, or its indentation left in the code | the `~~~sh` block in item 1, dedented; the list prose around it intact |
+| Spans that don't spell the text (lost or doubled characters at scope edges) | `lines`/`outputLines` joined equal `code`/`output` |
+| A keyword not marked, or nested scopes colouring a whole region (outer wins) | `export` is `syn:keyword`, `parse` `syn:function`, the comment `syn:comment` |
+| An SVG a native renderer can't draw (CSS variables, `color-mix()`, web fonts, `foreignObject`) or labels as paths | the SVG has no `var(`/`color-mix`/`@import`/`foreignObject`; each label is a `<text>`; checked by hand with resvg (`tests/artifacts/host/rich-flowchart.resvg.png`) |
+| `set_theme` not re-sending diagrams, or re-highlighting everything | the answer is upserted before the reply with a new SVG; its code block unchanged |
+| ANSI colours lost, or escapes leaking into `output` | `✗ rejects junk` is `ansi1` in `outputLines`; `output` has no ESC |
+| Diff numbering off by one, counts wrong, a hunk header parsed as a line | the exact `diffLines` kinds and old/new numbers; `+2 −1` |
+| Usage of a tool-only message lost (run totals too low) | item 2's input = 2000 + 2400 |
+| History differs from live (blocks, SVG path, metadata) | the resumed host's rich fields deep-equal the live ones; the SVG is re-rendered after the image folder is cleared |
+| A huge answer making a record over 8 MiB | span budget per item (60k spans, later blocks lose `lines`), 2000 lines per block, diff text 256 KiB (not tested: a size bound) |
+| Mermaid that beautiful-mermaid can't parse | ASCII art, else the source, plus `error` (checked by hand: `pie`) |
+
+## Fork (`fork.test.ts`; `fork-live.test.ts` with LIVE=1 on the real Pi)
+
+| Failure | Covered by |
+|---|---|
+| The fork keeps the chosen message, or drops the one before it | the timeline after the fork is the messages before it; live: the forked agent remembers APPLE, not BANANA |
+| The original session changes | its file is byte-for-byte the same after the fork and the next prompt |
+| The chat stays on the old session (file, lock, timeline), so the next prompt lands there | a new `sessionFile`; the next prompt is in the fork's file, not the original's |
+| A skill comes back as Pi's expanded block | `fork_points` and the reply give `/skill:diagnose the crash` |
+| An extension cancels Pi's fork and the chat half-switches | the error, and the same session and timeline |
+
+## The branch (`git.test.ts`)
+
+`ChatState.git`: the branch of the chat's folder, shown under the composer.
+
+| Failure | Covered by |
+|---|---|
+| A folder that isn't a repo errors, or shows a stale branch | "not a repo, then one": `git` is null, no error notice |
+| A repo made during the chat (`git init`) never shows | the same test: its unborn branch once the next run settles |
+| A switch outside a run (the agent's bash, another terminal) shows only at the next turn | "the branch follows switches": a new branch, a rename, with no run |
+| Detached HEAD breaks it | the same test: `detached`, `name` the commit |
+| A linked worktree: its HEAD is under `.git/worktrees/<name>`, so watching the main `.git` misses its switches | "a linked worktree": a switch inside it updates; one in the main checkout doesn't |
+| A folder below the repo's top | the worktree test runs in a subfolder |
+
+## Updates (`update.test.ts`; E2E `update`)
+
+A chat whose host started before an install runs older code (protocol.md v3.5).
+
+| Failure | Covered by |
+|---|---|
+| The welcome and `herdr-chat-host build` disagree, so the install's build never matches a host's and every chat looks outdated | `update.test.ts` "the build" |
+| A host hashes its files only after an install has replaced them, so its chat misses the update | `update.test.ts` "the build": a file changes after the host started, and the welcome still says the old build |
+| A restart's shutdown hangs on a client that never closes its side, so the new host never starts | `update.test.ts` "shutdown ends the host even when a client never closes its side" |
+| A host hangs on its way out | not covered: the chat kills a host terminal that's still live 5 s after its shutdown |
+| A chat restarts before the person asks | E2E `update`: the host pids of A and B unchanged until Restart |
+| A restart loses the conversation | E2E `update`: the same session file and the same messages after the restart |
+| A restart blanks the chat while the new host reads the history (an empty snapshot first) | `resume.test.ts` "a restarted host that is still reading the history": pending snapshots are marked, the first unmarked one has it all; E2E `update`: A's Pi takes 3 s to read its history, and every debug dump from Restart to the new host shows all its messages (`update-restart-frames.tsv`) |
+| A long session's history (over 8 MiB) doesn't load after a restart | `resume.test.ts` "a session whose history is over 8 MiB": an 11 MiB session, every turn back, no warning |
+| A restart unpins the chat in the agents list (the pin was the old host terminal's) | E2E `update`: A pinned, restarted on a new host terminal, still pinned |
+| A working chat is cut off mid-turn | E2E `update`: B, asked while it works, keeps its old host and restarts once stopped |
+| A chat waiting on its own sub-agents restarts, and their reports go to a dead terminal | not covered (quiet() requires no live child of the host's terminal) |
+| A new host still on another build restarts again and again | E2E `update`: no second restart; not covered: a host that comes back on another build |
+| A clone's edited host code makes every chat look outdated | not covered (a host started after `installedAt` never counts) |
+
+## /resume's sessions (`sessions.test.ts`)
+
+| Failure | Covered by |
+|---|---|
+| Only the newest 100 sessions exist | 402 Pi sessions: every one is listed, newest first, and an old one is found by a search |
+| Another folder's sessions in this folder's list (a Pi `--session-dir` holds every folder's flat) | two folders' sessions, once in Pi's own folders and once in one `--session-dir`: this folder's list has only its own; every folder's has both, each with its folder and `here` |
+| A search finds too much or too little | every word, case-insensitive; name and first message before folder; this folder's list ignores its own path |
+| A line bigger than one read (a 1.5 MiB brief inlined in the first message, 3 MB of tool output) loses the first message or miscounts | that session: `@/tmp/big.md summarise it`, 3 messages (tool output isn't one) |
+| A rename, a deleted session or a new one doesn't show | after `refresh`: the new name, the file gone, the new one first; without `refresh`, what was read before (protocol) |
+| `pi @brief.md` rows show the brief | `@/tmp/review/brief.task.md go` |
