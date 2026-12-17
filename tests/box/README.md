@@ -138,4 +138,4 @@ install them on the host without running their scripts: `npm ci --ignore-scripts
 (0.1.16+) draws the current frame of the hidden window, so screenshots are fresh while you work
 in other apps, play a full-screen game, or have the screen locked.
 
-With `--no-box` in place of `<item>`, `tests/box/each.sh` runs each flow on its own here too, as CI does on macOS.
+With `--no-box` in place of `<item>`, `tests/box/each.sh` runs each flow on its own here too, as the workflow `release` does.
