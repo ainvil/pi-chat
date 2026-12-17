@@ -23,6 +23,9 @@ Before we use a newer pi, we raise that version in [ci.yml](../../.github/workfl
 
 With `LIVE=1`, a few more tests run the real pi with your login, on a cheap model.
 
+The tests of the SSH forward (`forward.test.ts`) run the real `ssh` against an `sshd` that they start themselves.
+If the machine has no `/usr/sbin/sshd`, these tests are skipped, but in CI they fail.
+
 Write a test as something that a person does, and check what that person would see: the timeline, the state or the transcript.
 For the ways in which the host can fail, and which of them a test catches, see [tests/host/FAILURE-MODES.md](../../tests/host/FAILURE-MODES.md).
 

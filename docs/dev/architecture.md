@@ -48,6 +48,24 @@ The chat takes its host's terminal from the registry's `terminal` (`connection.j
 The chat acts on that terminal when it hides the pane, sets the labels, marks the chat as seen or restarts the host.
 Every 30 s, each open chat looks for leftover host terminals and ends them (`main.js` `sweepOrphans`): a host whose chat has no pane any more, a second host of a chat, and a shell that herdr-core started in place of a host.
 
+## The SSH forward to a server
+
+A host listens on `127.0.0.1` only.
+So the app can reach a host on a server only through an SSH forward, which is a port of the Mac that leads to the host's port on the server.
+The function `withForward` in `herdr-app/mods/chat/forward.js` opens the forward and passes the port to a function that connects to the host.
+Once that function is done, `withForward` ends the forward, and the connection to the host stays open.
+The chat view doesn't call `withForward` yet, because it can't open a chat on a server yet.
+
+- All chats on a server share one `ssh` process.
+  It runs in the background, and ends by itself ten minutes after the last chat on that server has closed.
+  If that chat's host hangs, the `ssh` keeps the chat's connection and runs until the host has ended.
+- If that `ssh` has ended, the next chat that connects starts a new one.
+- Before a chat connects, `withForward` checks that the host answers.
+  Without this check, each try to connect to a host that hangs would leave a connection behind in that `ssh`.
+  In the end, the `ssh` would run out of open files, and no chat on the server could connect.
+- If `ssh` can't log in, `withForward` throws an error with the message from `ssh`.
+  If Herdr doesn't reach the server over SSH, the error says that a chat needs an SSH connection.
+
 ## Beside herdr-chat
 
 Herdr-chat can be installed in the same app and can run on the same server.
