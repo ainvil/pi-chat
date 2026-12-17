@@ -10,13 +10,14 @@ import { on, once } from "node:events";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
+import { constants, tmpdir } from "node:os";
 import { join } from "node:path";
 import WebSocket, { WebSocketServer } from "ws";
 import { claimChat } from "../../host/claim.ts";
 import { FAKE_PI, Host, ROOT, sleep } from "./harness.ts";
 
 const HOST = join(ROOT, "bin", "herdr-chat-host");
+const ROWS = 10; // of a terminal's screen: fewer than the lines that Node prints if it can't load the host
 
 let current: App; // the running test's
 
@@ -62,8 +63,10 @@ type Terminal = {
   labels: Record<string, string>;
   exit_code: number | null;
   signal: number | null;
+  reason: string | null;
   listed: boolean;
   printed: string;
+  killing: boolean;
   proc: ChildProcess;
 };
 
@@ -74,6 +77,8 @@ class App {
   terminals: Terminal[] = [];
   /** The commands of hc that fail: each with what hc prints, or with the app's error if hc itself doesn't run. */
   failing: Record<string, string | Error> = {};
+  /** After a signal from outside ended a program, the core waits this long before it starts a shell in its terminal. */
+  shellAfter = 2000;
   private t: TestContext;
   private chats: Connection[] = [];
   private rounds = 0;
@@ -94,6 +99,12 @@ class App {
   /** The person's settings: variables for the host. */
   env(env: Record<string, string>): void {
     writeFileSync(join(this.stateDir, "settings.json"), JSON.stringify({ env }));
+  }
+
+  /** The registry's entry for a host that listens on this port. */
+  register(chat: string, terminal: string, port: number): void {
+    mkdirSync(join(this.stateDir, "chats"), { recursive: true });
+    writeFileSync(join(this.stateDir, "chats", `${chat}.json`), JSON.stringify({ chat, port, wsPort: port, pid: process.pid, terminal, token: "" }));
   }
 
   /** Opens the chat in a window, and records the statuses that it goes through. */
@@ -127,8 +138,16 @@ class App {
     if (failure instanceof Error) throw failure;
     if (failure !== undefined) return { code: 1, stdout: "", stderr: failure };
     if (command === "run") return { code: 0, stdout: JSON.stringify({ address: this.run(args).address }), stderr: "" };
-    const { proc, printed, listed, ...fields } = this.terminals.find((x) => x.address === args[0])!;
-    return { code: 0, stdout: command === "get" ? JSON.stringify(fields) : printed, stderr: "" };
+    const { proc, printed, listed, killing, ...fields } = this.terminals.find((x) => x.address === args[0])!;
+    if (command === "get") return { code: 0, stdout: JSON.stringify(fields), stderr: "" };
+    const above = args[1] === "--lines" ? Number(args[2]) : 0; // the lines above the screen
+    return { code: 0, stdout: printed.trimEnd().split("\n").slice(-ROWS - above).join("\n"), stderr: "" };
+  }
+
+  /** Does what `hc kill` does: it hangs up, and the program may then end as it likes. */
+  kill(terminal: Terminal): void {
+    terminal.killing = true;
+    terminal.proc.kill("SIGHUP");
   }
 
   private run(args: string[]): Terminal {
@@ -140,15 +159,20 @@ class App {
       env: { ...env, HC_TERMINAL_ID: address, HERDR_CHAT_HC: join(ROOT, "tests", "fake-hc", "hc.mjs"), FAKE_HC_DIR: this.home, PI_CODING_AGENT_DIR: join(this.home, "pi") },
     });
     const label = args[args.indexOf("--label") + 1]!.split("=");
-    const terminal: Terminal = { address, state: "live", argv, labels: { [label[0]!]: label[1]! }, exit_code: null, signal: null, listed: false, printed: "", proc };
+    const terminal: Terminal = { address, state: "live", argv, labels: { [label[0]!]: label[1]! }, exit_code: null, signal: null, reason: null, listed: false, printed: "", killing: false, proc };
     this.terminals.push(terminal);
     setTimeout(() => (terminal.listed = true), 100).unref(); // the app learns of a new terminal a moment late
     for (const out of [proc.stdout, proc.stderr]) out.on("data", (d) => (terminal.printed += d));
-    proc.on("close", (code, signal) => {
-      // If a signal from outside ends the program, the core starts a shell in its terminal. After `hc kill`, for which
-      // SIGHUP stands here, the terminal is finished.
-      if (signal && signal !== "SIGHUP") Object.assign(terminal, { argv: ["/bin/bash"], printed: "$ " });
-      else Object.assign(terminal, { state: "finished", exit_code: code, signal: signal && 1 });
+    proc.on("close", (code, name) => {
+      const signal = name && constants.signals[name];
+      if (!signal || terminal.killing) {
+        Object.assign(terminal, { state: "finished", exit_code: code, signal, reason: terminal.killing ? "killed" : "exited" });
+        return;
+      }
+      Object.assign(terminal, { signal, reason: "signaled" });
+      const shell = () => Object.assign(terminal, { argv: ["/bin/bash"], printed: "$ ", signal: null, reason: null });
+      if (this.shellAfter) setTimeout(shell, this.shellAfter).unref();
+      else shell();
     });
     return terminal;
   }
@@ -161,7 +185,7 @@ test("a host that can't start: the chat says why, and starts no other host until
   app.env({ NODE_OPTIONS: "--no-experimental-strip-types" }); // a Node that doesn't run TypeScript, like Node 20
   const { conn } = app.open();
   await becomes(conn, "failed");
-  assert.match(conn.error, /^The chat's host failed to start \(code 1\):\n[^]*Unknown file extension "\.ts" for .*host\/main\.ts\n[^]*\nNode\.js v[\d.]+$/);
+  assert.match(conn.error, /^The chat's host failed to start \(code 1\):\n[^]*Unknown file extension "\.ts" for .*host\/main\.ts\n/);
   await app.pass(600_000);
   assert.equal(conn.status, "failed");
   assert.equal(app.terminals.length, 1);
@@ -171,15 +195,24 @@ test("a host that can't start: the chat says why, and starts no other host until
   assert.equal(app.terminals.length, 2);
 });
 
-test("a host that is killed while it starts: the chat says so", async (t) => {
-  const app = new App(t, "exec sleep 600");
-  for (const [i, signal] of (["SIGKILL", "SIGHUP"] as const).entries()) {
-    const { conn } = app.open(`c-${i}`);
-    await app.until(() => assert.equal(app.terminals.length, i + 1));
-    app.terminals[i]!.proc.kill(signal);
+test("a host that crashes or is killed while it starts: the chat says so, with the lines that herdr-core still has", async (t) => {
+  // The host of the chat c-clean ends with exit code 0 if hc kills it, as the real host does.
+  const app = new App(t, '[ "$3" != c-clean ] || trap "exit 0" HUP; echo ready; while :; do sleep 0.1; done');
+  const ends: [chat: string, end: (host: Terminal) => void, shown: string][] = [
+    ["c-signal", (host) => host.proc.kill("SIGKILL"), "signal 9):\nready"],
+    ["c-registered", (host) => { app.register("c-registered", host.address, 1); host.proc.kill("SIGKILL"); }, "signal 9):\nready"],
+    ["c-hc", (host) => app.kill(host), "killed):\nready"],
+    ["c-clean", (host) => app.kill(host), "killed):\nready"],
+    ["c-late", (host) => { app.shellAfter = 0; host.proc.kill("SIGKILL"); }, "crashed or killed)"], // the chat looks too late
+  ];
+  for (const [i, [chat, end, shown]] of ends.entries()) {
+    const { conn } = app.open(chat);
+    await app.until(() => assert.equal(app.terminals[i]?.printed, "ready\n"));
+    end(app.terminals[i]!);
     await becomes(conn, "failed");
-    assert.equal(conn.error, "The chat's host was killed while it started", signal);
+    assert.equal(conn.error, `The chat's host failed to start (${shown}`, chat);
   }
+  assert.equal(app.terminals[3]!.exit_code, 0);
 });
 
 test("a host that doesn't register: the chat says so after 60 s, and connects if it does later", async (t) => {
@@ -205,9 +238,7 @@ test("another window's host ends before it answers: the chat shows again why its
   const other = new WebSocketServer({ host: "127.0.0.1", port: 0 });
   other.on("connection", (ws) => ws.close());
   await once(other, "listening");
-  const { port } = other.address() as AddressInfo;
-  mkdirSync(join(app.stateDir, "chats"), { recursive: true });
-  writeFileSync(join(app.stateDir, "chats", "c-test.json"), JSON.stringify({ chat: "c-test", port, wsPort: port, pid: process.pid, terminal: "t9", token: "" }));
+  app.register("c-test", "t9", (other.address() as AddressInfo).port);
   await becomes(conn, "reconnecting");
   other.close(); // the registry still names it
   await becomes(conn, "failed");

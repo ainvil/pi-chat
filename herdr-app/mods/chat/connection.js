@@ -47,10 +47,12 @@ export async function readRegistry(chat) {
 
 // Whether a terminal runs a host. After herdr-core restarts, it brings a kept
 // terminal back as a login shell with the same labels: that shell is no host.
+// It also starts such a shell about 2 s after a crash or a signal from outside
+// ended a host. Until then, the terminal has the signal and the host's output.
 const HOST_BIN = /herdr-chat-host\b/;
 
 export function runsHost(t) {
-  return !Array.isArray(t.argv) || t.argv.some((a) => HOST_BIN.test(a));
+  return !t.signal && (!Array.isArray(t.argv) || t.argv.some((a) => HOST_BIN.test(a)));
 }
 
 // The chat's host: the live terminal its registry names (`terminal`), still
@@ -132,7 +134,8 @@ export class Connection {
       // The app lists a new terminal a moment late, and doesn't list one that ended: hc tells the two apart.
       try {
         t = JSON.parse(await hcOutput("get", address, "--json"));
-        if (t.state !== "live") out = (await hcOutput("read", address)).trim();
+        // Without --lines, hc gives only what the terminal's screen shows, and that can be a few rows.
+        if (t.state !== "live" || t.signal) out = (await hcOutput("read", address, "--lines", String(LAST_LINES))).trim();
       } catch (e) {
         if (age <= START_MAX) return null; // the next attempt asks hc again
         return `The chat can't find out what happened to its host: ${message(e)}`;
@@ -140,11 +143,11 @@ export class Connection {
     }
     if (runs(t)) return age > START_MAX ? `The chat's host didn't start in ${START_MAX / 1000} s` : null;
     if (t.exit_code === EXIT_CHAT_TAKEN && age < TAKEN_GRACE) return null;
-    // If a crash or a signal from outside ended the host, herdr-core started a shell in its terminal, and what the host printed is gone.
-    const killed = t.state === "live" || t.signal;
-    const how = killed ? "killed" : `code ${t.exit_code}`;
+    let how = `code ${t.exit_code}`;
+    if (t.signal) how = `signal ${t.signal}`;
+    else if (t.state === "live") how = "crashed or killed"; // a shell is there already (runsHost)
+    if (t.reason === "killed") how = "killed"; // by `hc kill`, after which the exit code can be 0
     this.o.log?.(`host ${address} ended before the chat connected (${how}): ${out}`);
-    if (killed) return "The chat's host was killed while it started";
     const printed = out.split("\n").slice(-LAST_LINES).join("\n");
     if (t.exit_code === EXIT_CHAT_TAKEN) return `Another host has this chat but doesn't answer. End that host, then click Retry.\n${printed}`;
     return `The chat's host failed to start (${how})${printed && `:\n${printed}`}`;
@@ -263,7 +266,7 @@ export class Connection {
   // Two starts at once can still happen (two windows on one core): the host
   // refuses to be a chat's second (host/claim.ts), so this only saves a process.
   async ensureHost(cx, entry) {
-    // A start that failed stays failed (its error shown) until Retry (restart).
+    // A start that failed stays failed (its error shown) until Retry (restart) or until the chat connects.
     const error = this.failure ?? (this.started && !this.hostTerminal() ? await this.checkStart() : null);
     if (error) {
       this.failStart(error, cx);
