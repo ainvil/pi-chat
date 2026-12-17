@@ -25,15 +25,23 @@ jobs:
       - run: npm test
       - name: node --check the mods
         run: for f in herdr-app/mods/*/*.js; do node --check "$f"; done
+      - name: check that every suite has a job
+        run: |
+          diff <(grep -o '^[a-z-]*' tests/e2e/suites | sort) \
+               <(grep -oP '^ +suite: \[\K[^]]+' .github/workflows/ci.yml | tr -d ' ' | tr , '\n' | sort)
 
-  app-tests-linux:
-    # The tests of the chat view (tests/e2e) in the test box (tests/box), each job with its part of the flows.
-    runs-on: ubuntu-latest
+  e2e:
+    # The tests of the chat view (tests/e2e), one job per suite. On Linux they run in the test box (tests/box).
+    # On macOS they run only in the merge queue, because GitHub runs at most five macOS jobs at a time.
+    name: e2e-${{ matrix.suite }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os == 'macOS' && 'macos-15' || 'ubuntu-latest' }}
     timeout-minutes: 30 # the flows have a limit of their own, so that a run cut short still keeps its artifact
     strategy:
-      fail-fast: false # a failed part must not hide the others
+      fail-fast: false # a failed suite must not hide the others
       matrix:
-        part: [1, 2, 3, 4, 5]
+        suite: [composer, timeline, menus, host, panes] # (tests/e2e/suites)
+        # Not an `if` for macOS: GitHub lists a skipped job without its suite's name.
+        os: ${{ fromJSON(github.event_name == 'merge_group' && '["Linux", "macOS"]' || '["Linux"]') }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -41,32 +49,10 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --ignore-scripts # (the box has no network)
-      - run: tests/box/box up ci . # (builds the image first)
-      - run: tests/box/each.sh ci --part ${{ matrix.part }}/${{ strategy.job-total }}
-        timeout-minutes: 20
-      - if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: app-tests-linux-${{ matrix.part }}-attempt-${{ github.run_attempt }}
-          path: ~/.cache/herdr-chat-box
-
-  app-tests-macos:
-    # The same tests on macOS, in the merge queue only: GitHub runs at most five macOS jobs at a time.
-    if: github.event_name == 'merge_group'
-    runs-on: macos-15
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2, 3, 4, 5]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci --ignore-scripts
+      - if: matrix.os == 'Linux'
+        run: tests/box/box up ci . # (builds the image first)
       - name: install Herdr, in the versions of the test box
+        if: matrix.os == 'macOS'
         run: |
           version() { sed -n "s/^ARG $1=//p" tests/box/Dockerfile; }
           mkdir -p ~/.local/bin ~/herdr-core
@@ -78,23 +64,19 @@ jobs:
           ln -s ~/herdr-core/herdr-core ~/.local/bin/herdr-core
           ln -s ~/herdr-core/herdr-core ~/.local/bin/hc
           ln -s "$(command -v node)" ~/.local/bin/node # (the tests would take Homebrew's, which is older)
-      - run: tests/box/each.sh --no-box --part ${{ matrix.part }}/${{ strategy.job-total }}
+      - run: tests/box/each.sh ${{ matrix.os == 'macOS' && '--no-box' || 'ci' }} --suite ${{ matrix.suite }}
         timeout-minutes: 20
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: app-tests-macos-${{ matrix.part }}-attempt-${{ github.run_attempt }}
+          name: e2e-${{ matrix.suite }}-${{ matrix.os }}-attempt-${{ github.run_attempt }}
           path: ~/.cache/herdr-chat-box
 
   all-passed:
-    # The one check that the rule for main requires. The parts above can't be required one by one:
-    # GitHub reports a skipped job with a matrix as one check, not as one check a part.
+    # The one check that the rule for main requires, so that the rule doesn't have to list the jobs.
     if: always()
-    needs: [test, app-tests-linux, app-tests-macos]
+    needs: [test, e2e]
     runs-on: ubuntu-latest
     steps:
-      - if: >-
-          needs.test.result != 'success' ||
-          needs.app-tests-linux.result != 'success' ||
-          needs.app-tests-macos.result != (github.event_name == 'merge_group' && 'success' || 'skipped')
+      - if: needs.test.result != 'success' || needs.e2e.result != 'success'
         run: exit 1

@@ -77,7 +77,8 @@ Other app versions: `tests/box/box build --app 0.1.15` makes `herdr-chat-box:app
 
 The script `tests/box/each.sh <item> [flows…]` runs each flow on its own, because a run stops at a flow's first FAIL.
 It writes a summary, and exits 1 if a flow failed.
-With `--part I/N` it runs only the I-th of N parts of the flows, which is how CI splits them over several jobs.
+With `--suite composer` it runs only the flows of that suite.
+The file `tests/e2e/suites` lists the flows of each suite.
 
 ## Proof
 

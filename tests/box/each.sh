@@ -2,27 +2,26 @@
 # Run every e2e flow on its own in box <item> (run.sh stops at a flow's first
 # FAIL, so one run of all of them shows only the first). Prints one line a flow,
 # writes <proof>/<item>/each/summary.tsv and exits 1 if a flow failed.
-# Usage: tests/box/each.sh <item> | --no-box [--part I/N] [flows...]
-#   --no-box    without a box, on this machine (macOS, which the box doesn't have);
-#               <item> is then "no-box" in the proof's path
-#   --part I/N  only the I-th of N parts of the flows (CI runs the parts side by side)
+# Usage: tests/box/each.sh <item> | --no-box [--suite NAME | flows...]
+#   --no-box      without a box, on this machine (macOS, which the box doesn't have);
+#                 <item> is then "no-box" in the proof's path
+#   --suite NAME  only the flows of this suite (tests/e2e/suites)
 set -uo pipefail
 E2E="$(cd "$(dirname "$0")/../e2e" && pwd)"
 BOX="$(cd "$(dirname "$0")" && pwd)/box"
 item=${1:?item, or --no-box}; shift
-part=
-if [ "${1:-}" = --part ]; then
-  part=${2:-}; shift 2
-  [[ "$part" =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] && [ "${BASH_REMATCH[1]}" -le "${BASH_REMATCH[2]}" ] || { echo "each: --part needs I/N, such as 2/4" >&2; exit 2; }
-fi
 flows=("$@")
-if [ ${#flows[@]} = 0 ]; then
-  # Every flow an `if want <flow> [|| want <flow>…]` line names, but the live one (a real login, network).
-  read -ra flows <<<"$(grep -hE '^\s*if want [a-z0-9-]+' "$E2E/"*.sh | grep -oE 'want [a-z0-9-]+' | awk '{print $2}' | sort -u | grep -v '^live$' | tr '\n' ' ')"
+# Every flow an `if want <flow> [|| want <flow>…]` line names, but the live one (a real login, network).
+all=$(grep -hE '^\s*if want [a-z0-9-]+' "$E2E/"*.sh | grep -oE 'want [a-z0-9-]+' | awk '{print $2}' | sort -u | grep -v '^live$')
+if [ "${1:-}" = --suite ]; then
+  # A flow in no suite would never run in CI, and nobody would notice.
+  diff <(sed -n 's/^[a-z-]*: //p' "$E2E/suites" | tr ' ' '\n' | sort) <(echo "$all") >&2 ||
+    { echo "each: tests/e2e/suites must list every flow once (> is missing there, < is there twice or no flow)" >&2; exit 2; }
+  read -ra flows <<<"$(awk -F': ' -v s="${2:-}" '$1 == s { print $2 }' "$E2E/suites")"
+elif [ ${#flows[@]} = 0 ]; then
+  read -ra flows <<<"$(echo "$all" | tr '\n' ' ')"
 fi
-# Every N-th flow from the I-th on.
-[ -z "$part" ] || read -ra flows <<<"$(printf '%s\n' ${flows[@]+"${flows[@]}"} | awk -v i="${part%/*}" -v n="${part#*/}" 'NR % n == i % n' | tr '\n' ' ')"
-[ ${#flows[@]} -gt 0 ] || { echo "each: no flows to run" >&2; exit 2; }
+[ ${#flows[@]} -gt 0 ] || { echo "each: no flows to run${2:+ (no suite $2 in tests/e2e/suites)}" >&2; exit 2; }
 root=${BOX_PROOF_DIR:-$HOME/.cache/herdr-chat-box}/${item#--}/each
 mkdir -p "$root"
 run_flow() {
