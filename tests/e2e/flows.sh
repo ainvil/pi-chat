@@ -629,7 +629,7 @@ if want folder; then
   python3 -c 'import json, sys; p = sys.argv[1]; s = json.load(open(p)); s["env"] = {**s.get("env", {}), "NODE_OPTIONS": "--no-experimental-strip-types"}; json.dump(s, open(p, "w"), indent=1)' "$STATE/settings.json"
   CHAT=$(open_chat no-start)
   expect '[ "$(d "d[\"connection\"][\"status\"]")" = failed ]' "the start fails" 15
-  d 'd["connection"]["error"]' | grep -q 'failed to start (code 1): .*host/main\.ts' && ok "the error names the file that Node can't load" || fail "error: $(d 'd["connection"]["error"]')"
+  d 'd["connection"]["error"]' | grep -q 'Unknown file extension ".ts" for .*/host/main\.ts' && ok "the error has what Node printed" || fail "error: $(d 'd["connection"]["error"]')"
   stays_failed && ok "it stays failed (12 s)" || fail "it went back to starting"
   [ "$(hosts_of "$CHAT" | wc -l)" -eq 1 ] && ok "the chat started one host" || fail "the chat started these hosts: $(hosts_of "$CHAT" | tr '\n' ' ')"
   shot folder-2-no-start 0.3

@@ -36,8 +36,8 @@ const SEND_REPLY_WAIT_MS = 1500;
 const STARTUP_DIALOG_HINT_MS = 10_000;
 const STARTUP_TIMEOUT_MS = 45_000;
 const COMMAND_HINT_MS = 10_000;
-// A chat host's own command line (bin/herdr-chat-host, or host/start.js or host/main.ts run by node): not a TUI.
-const CHAT_HOST = /herdr-chat-host$|host\/(start\.js|main\.ts)$/;
+// A chat host's own command line (bin/herdr-chat-host, or host/main.ts run by node): not a TUI.
+const CHAT_HOST = /herdr-chat-host$|host\/main\.ts$/;
 
 export type Phase = "starting" | "idle" | "working" | "compacting" | "handoff" | "conflict" | "exited" | "error";
 /** The session is in Pi's TUI: `argv` runs it, `terminal` is the TUI's terminal once the client reports it. */

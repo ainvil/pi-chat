@@ -161,7 +161,7 @@ test("a host that can't start: the chat says why, and starts no other host until
   app.env({ NODE_OPTIONS: "--no-experimental-strip-types" }); // a Node that doesn't run TypeScript, like Node 20
   const { conn } = app.open();
   await becomes(conn, "failed");
-  assert.match(conn.error, /^The chat's host failed to start \(code 1\): .*host\/main\.ts.* \(Node v[\d.]+\)$/);
+  assert.match(conn.error, /^The chat's host failed to start \(code 1\):\n[^]*Unknown file extension "\.ts" for .*host\/main\.ts\n[^]*\nNode\.js v[\d.]+$/);
   await app.pass(600_000);
   assert.equal(conn.status, "failed");
   assert.equal(app.terminals.length, 1);
@@ -211,7 +211,7 @@ test("another window's host ends before it answers: the chat shows again why its
   await becomes(conn, "reconnecting");
   other.close(); // the registry still names it
   await becomes(conn, "failed");
-  assert.equal(conn.error, "The chat's host failed to start (code 1): the reason");
+  assert.equal(conn.error, "The chat's host failed to start (code 1):\nthe reason");
   assert.deepEqual(seen, ["starting", "failed", "reconnecting", "failed"]);
   assert.equal(app.terminals.length, 1);
 });
@@ -235,7 +235,7 @@ test("another host has the chat but doesn't register: the chat waits 8 s for it,
   assert.equal(conn.status, "starting");
   await app.pass(1000);
   assert.equal(conn.status, "failed");
-  assert.equal(conn.error, `Another host has this chat but doesn't answer. End that host, then click Retry.\nchat c-test already has a host (pid ${process.pid}, terminal t9): not starting a second one`);
+  assert.equal(conn.error, `Another host has this chat but doesn't answer. End that host, then click Retry.\nherdr-chat-host: chat c-test already has a host (pid ${process.pid}, terminal t9): not starting a second one`);
   assert.equal(app.terminals.length, 1);
   other.release();
   conn.restart();
@@ -287,7 +287,7 @@ test("hc fails after the host ended: the chat asks it again, for 60 s at most", 
   }
   app.failing = {};
   await becomes(conn, "failed");
-  assert.equal(conn.error, "The chat's host failed to start (code 1): the reason");
+  assert.equal(conn.error, "The chat's host failed to start (code 1):\nthe reason");
   app.failing = { get: failure };
   conn.restart();
   await app.until(() => assert.equal(app.terminals[1]?.state, "finished"));
@@ -295,11 +295,10 @@ test("hc fails after the host ended: the chat asks it again, for 60 s at most", 
   assert.deepEqual([conn.status, conn.error], ["failed", "The chat can't find out what happened to its host: no core"]);
 });
 
-test("the error is what the host said about it, or else the last lines that it printed", async (t) => {
+test("the error has the last 25 lines that the host printed", async (t) => {
+  const lines = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`);
   const printed: [text: string, shown: string][] = [
-    ["(node:4121) ExperimentalWarning: Type Stripping is an experimental feature\nError: no\n    at main.ts:1:1\n\nherdr-chat-host: Cannot find module 'x'\nRequire stack:\n- y.js", ": Cannot find module 'x'\nRequire stack:\n- y.js"],
-    ["/pi-chat/bin/herdr-chat-host: 12: exec: /nope/node: not found\n", ": /pi-chat/bin/herdr-chat-host: 12: exec: /nope/node: not found"],
-    ["1\n2\n3\n4\n5\n6\n7\n8\n", ": 3\n4\n5\n6\n7\n8"],
+    [lines.join("\n"), `:\n${lines.slice(5).join("\n")}`],
     ["", ""],
   ];
   const app = new App(t, 'cat "$3"; exit 4'); // (its third argument is the chat)

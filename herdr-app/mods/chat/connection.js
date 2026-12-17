@@ -79,6 +79,9 @@ const START_MAX = 60000;
 // at once. The chat then waits for that other host to register, until TAKEN_GRACE after it started its own.
 const EXIT_CHAT_TAKEN = 3;
 const TAKEN_GRACE = 8000;
+// The chat shows this many of the last lines that a failed host printed. They have to reach back to the reason, which
+// Node prints above its stack and, if a file of a package is missing, above the list of the files that needed it.
+const LAST_LINES = 25;
 
 // A request the host never took: it answered with an error, or it was never sent. (A timeout or a
 // dropped link leaves it unknown: the host may have acted on it.)
@@ -142,10 +145,9 @@ export class Connection {
     const how = killed ? "killed" : `code ${t.exit_code}`;
     this.o.log?.(`host ${address} ended before the chat connected (${how}): ${out}`);
     if (killed) return "The chat's host was killed while it started";
-    // The host's own errors start with its name. If the host didn't run at all, as on a server without Node, the last lines say why.
-    const why = /^herdr-chat-host: ([^]+)/m.exec(out)?.[1] ?? out.split("\n").slice(-6).join("\n");
-    if (t.exit_code === EXIT_CHAT_TAKEN) return `Another host has this chat but doesn't answer. End that host, then click Retry.\n${why}`;
-    return `The chat's host failed to start (${how})${why && `: ${why}`}`;
+    const printed = out.split("\n").slice(-LAST_LINES).join("\n");
+    if (t.exit_code === EXIT_CHAT_TAKEN) return `Another host has this chat but doesn't answer. End that host, then click Retry.\n${printed}`;
+    return `The chat's host failed to start (${how})${printed && `:\n${printed}`}`;
   }
 
   failStart(error, cx) {

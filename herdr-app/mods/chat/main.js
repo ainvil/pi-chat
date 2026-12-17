@@ -1985,10 +1985,10 @@ export default class HerdrChat extends View {
   banner(t) {
     const c = this.conn;
     const s = this.store.state;
-    // buttons: [[id, label, control]] (the first is the main one)
+    // buttons: [[id, label, control]] (the first is the main one). A long text scrolls, and the composer stays on screen.
     const row = (color, iconEl, text, buttons = []) => h_flex().w_full().px(12).py(8).gap(10).items_center().rounded(10).border_1()
       .border_color(alpha(color, 0.35)).bg(alpha(color, 0.08)).text_size(12.5).text_color(t.foreground)
-      .child(iconEl.text_color(color)).child(div().flex_1().min_w(0).child(text))
+      .child(iconEl.text_color(color)).child(div().id("banner-text").flex_1().min_w(0).max_h(240).overflow_y_scroll().child(text))
       .children(buttons.map(([id, label, what], i) => h_flex().id(id).flex_none().h(26).px(10).items_center().rounded(6).cursor_pointer()
         .bg(i === 0 ? t.solid : t.raised).text_color(i === 0 ? t.solid_foreground : t.foreground)
         .border_1().border_color(i === 0 ? t.solid : t.input).text_size(12).hover((x) => x.opacity(0.85))
