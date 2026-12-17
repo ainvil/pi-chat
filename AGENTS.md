@@ -16,6 +16,7 @@ The [README](README.md) says what the code can do today and what is missing.
 - `extension/`: the extension that makes pi's own terminal UI respect a chat's lock on a session.
 - `tests/host/`: `npm test`, the real host with a fake pi (`tests/fake-pi/`) and recorded sessions (`tests/fixtures/`).
   If pi is installed, `real-pi.test.ts` also runs the host with the real pi and a scripted model (`tests/real-pi/`).
+- `tests/view/`: also `npm test`, the chat view in Node, with stand-ins for the Herdr app (`tests/fake-herdr/`) and for the host.
 - `tests/e2e/` and `tests/box/`: tests of the chat view in the real Herdr app, on a Mac or in Docker.
 - `docs/dev/`: start with [architecture.md](docs/dev/architecture.md).
 
@@ -40,7 +41,7 @@ npm test
 for f in herdr-app/mods/*/*.js; do node --check "$f"; done
 ```
 
-- None of these draws anything.
+- None of these shows how the chat looks.
   A change to the chat view also needs the app tests ([docs/dev/README.md](docs/dev/README.md#tests-in-the-real-app)) or a look at the real app.
   CI runs the app tests on Linux for every pull request, in the jobs `e2e-composer`, `e2e-timeline` and so on.
   If you can't run them yourself, say so, and read CI's result.

@@ -9,7 +9,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "test": "node --test --test-concurrency=4 'tests/host/*.test.ts'",
+    "test": "node --test --test-concurrency=4 'tests/{host,view}/*.test.ts'",
     "typecheck": "tsc --noEmit -p . && tsc -p herdr-app",
     "e2e": "tests/e2e/run.sh"
   },

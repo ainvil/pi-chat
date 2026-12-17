@@ -1,0 +1,182 @@
+// The conversation as the chat draws it: messages, tool calls, what Pi is doing, and what a person can do with each.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { NOW, answer, app, notice, openChat, pass, thinking, tool, user } from "./harness.ts";
+
+test("tools: calls in a row fold into one line that says what they did, and a click opens it", async () => {
+  const chat = await openChat({ items: [user("go"), thinking("hm"), tool("ls"), answer("", { stopReason: "toolUse" }), tool("cat a.txt"),
+    ...[2, 1].map((added) => tool("a.ts", { name: "edit", detail: { type: "edit", path: "/work/a.ts", diff: null, added, removed: 1 } })), answer("Done.")] });
+  assert.match(chat.text, /Ran 2 commands · edited 1 file /);
+  assert.doesNotMatch(chat.text, /cat a\.txt/);
+  await chat.click("Ran 2 commands · edited 1 file 1.2s");
+  await pass(300);
+  assert.match(chat.text, /Thought for 1s.*ls.*cat a\.txt.*Edit a\.ts \+2 −1/);
+  await chat.click("Ran 2 commands · edited 1 file 1.2s");
+  await pass(300);
+  assert.doesNotMatch(chat.text, /cat a\.txt/);
+});
+
+test("tools: a group in which a call failed is open from the start", async () => {
+  const chat = await openChat({ items: [user("go"), tool("ls"), tool("make", { status: "error", detail: { type: "bash", command: "make", exitCode: 2 } })] });
+  assert.match(chat.text, /Ran 2 commands.*make exit 2/);
+  const marks = (icon: string) => chat.screen.all((el) => el.type === "svg" && el.args[0].endsWith(`/${icon}.svg`)).length;
+  assert.deepEqual([marks("x"), marks("check")], [2, 1], "the group and the call that failed have a ✕");
+  await chat.click("Ran 2 commands");
+  await pass(300);
+  assert.doesNotMatch(chat.text, /exit 2/);
+});
+
+test("tools: a group of thoughts alone says that Pi thought", async () => {
+  const chat = await openChat({ items: [user("go"), thinking("hm"), thinking("so"), answer("Yes.")] });
+  assert.match(chat.text, /go Thought 1\.2s Yes\./);
+});
+
+test("tools: an open card shows the command and its output, and Show all fetches the rest", async () => {
+  const chat = await openChat({ items: [user("go"), tool("seq 1000", { output: "999\n1000\n", outputTruncated: true })], answers: { tool_output: { text: "1\n2\n999\n1000\n" } } });
+  const { id } = chat.host.items[1]!;
+  await chat.click("seq 1000");
+  assert.match(chat.text, /\$ seq 1000 … earlier output Show all 999 1000/);
+  await chat.click("Show all");
+  assert.deepEqual(chat.host.requests("tool_output"), [{ item: id }]);
+  assert.match(chat.text, /\$ seq 1000 1 2 999 1000/);
+  await chat.click("Copy output");
+  assert.equal(app.clipboard, "1\n2\n999\n1000");
+});
+
+test("tools: an open card says how long a written file is, and what any other tool was asked", async () => {
+  const chat = await openChat({ items: [user("go"), tool("a.txt", { name: "write", detail: { type: "write", path: "/work/a.txt", bytes: 2_048 } }), answer("Next."),
+    tool("look up", { name: "look_up", args: '{"word": "pi"}', output: "3.14", detail: { type: "generic", tool: "look_up" } })] });
+  await chat.click("Write a.txt");
+  assert.match(chat.text, /Write a\.txt 2\.0k bytes Next\./);
+  await chat.click("look up");
+  assert.match(chat.text, /look up \{"word": "pi"\} 3\.14/);
+});
+
+test("tools: a click on a file's name opens the file, not the card", async () => {
+  const chat = await openChat({ items: [user("go"), tool("a.ts", { name: "read", detail: { type: "read", path: "/work/src/a.ts", offset: 12 }, output: "x" })] });
+  await chat.click("Open src/a.ts");
+  assert.equal(chat.view.lastOpen.path, "/work/src/a.ts");
+  assert.equal(chat.view.lastOpen.line, 12);
+  assert.doesNotMatch(chat.text, /Copy output/);
+});
+
+test("working: the last line says what Pi does now, and counts the seconds of a command", async () => {
+  const chat = await openChat({ items: [user("go")], state: { phase: "working" } });
+  assert.match(chat.text, /go Working/);
+  await chat.host.patch({ upsert: [tool("make", { status: "running" })] });
+  await pass(5_000);
+  assert.match(chat.text, /Running bash · 5s/);
+  await chat.host.patch({ upsert: [{ ...chat.host.items[1]!, status: "done" } as never, answer("It ", { streaming: true, stopReason: undefined })] });
+  assert.match(chat.text, /It Writing/);
+  await chat.host.patch({ state: { phase: "compacting" } });
+  assert.match(chat.text, /Compacting…/);
+  await chat.host.patch({ state: { phase: "idle" }, upsert: [{ ...chat.host.items[2]!, streaming: false, stopReason: "stop" } as never] });
+  assert.doesNotMatch(chat.text, /Working|Writing|Running|Compacting/);
+});
+
+test("streaming: an answer grows as the host sends what is new in it", async () => {
+  const chat = await openChat({ items: [user("go")], state: { phase: "working" } });
+  const part = answer("", { streaming: true, stopReason: undefined, blocks: [] });
+  for (const text of ["The answer", "The answer is", "The answer is\n\n42."]) await chat.host.patch({ upsert: [{ ...part, text, blocks: [{ type: "markdown", text }] }] });
+  assert.match(chat.text, /The answer is 42\./);
+  assert.equal(chat.host.connections, 1, "each part followed the one before");
+  await chat.host.patch({ state: { phase: "idle" }, upsert: [{ ...part, text: "The answer is\n\n42.", streaming: false, stopReason: "stop", blocks: [{ type: "markdown", text: "The answer is\n\n42." }] }] });
+  await chat.command("/copy");
+  assert.equal(app.clipboard, "The answer is\n\n42.");
+});
+
+test("thinking: it counts its seconds while it lasts, and opens on a click", async () => {
+  const chat = await openChat({ items: [user("go"), thinking("Let me see.", { streaming: true, durationMs: undefined })], state: { phase: "working" } });
+  await pass(3_000);
+  assert.match(chat.text, /Thinking… 3s/);
+  await chat.host.patch({ upsert: [{ ...chat.host.items[1]!, streaming: false, durationMs: 6_700 } as never] });
+  assert.doesNotMatch(chat.text, /Let me see/);
+  await chat.click("Thought for 6s");
+  assert.match(chat.text, /Let me see\./);
+});
+
+const ANSWERED = { model: "anthropic/claude-haiku", durationMs: 65_000, usage: { input: 10, output: 1_234, cacheRead: 0, cacheWrite: 0, cost: 0.031 } };
+
+test("after a run: the model, the time, the tokens and the cost of all its answers", async () => {
+  const items = [user("go"), answer("First.", ANSWERED), tool("ls"), answer("Done.", ANSWERED), user("and"), answer("That too.", { model: ANSWERED.model })];
+  const chat = await openChat({ items });
+  assert.match(chat.text, /First\. ls Done\. Claude Haiku · 2m10s · 2\.5k tok · \$0\.06 and That too\. Claude Haiku Message Pi/);
+});
+
+test("after a run that ends with tool calls, its line follows them", async () => {
+  const chat = await openChat({ items: [user("go"), answer("Let me look.", ANSWERED), tool("ls"), tool("cat a.txt")] });
+  assert.match(chat.text, /Let me look\. Ran 2 commands Claude Haiku · 1m5s · 1\.2k tok · \$0\.03 Message Pi/);
+});
+
+test("after a run: the cost is hidden if the person's settings say so", async () => {
+  app.files.set(`${app.appHome}/data/pi-chat/settings.json`, '{"cost": false}');
+  const chat = await openChat({ items: [user("go"), answer("Done.", ANSWERED)] });
+  assert.match(chat.text, /Claude Haiku · 1m5s · 1\.2k tok/);
+  assert.doesNotMatch(chat.text, /\$/);
+});
+
+test("an answer that ended early says so", async () => {
+  const chat = await openChat({ items: [user("a"), answer("One", { stopReason: "aborted" }), user("b"), answer("Two", { stopReason: "length" }),
+    user("c"), answer("", { stopReason: "error", error: "Overloaded" })] });
+  assert.match(chat.text, /One Stopped .*Two Stopped at the length limit .*c Overloaded/);
+});
+
+test("messages: the pointer over one shows when it was, Copy, and Edit and resend", async () => {
+  const chat = await openChat({ items: [user("the last commit", { skills: [{ name: "review", command: "skill:review" }], ts: NOW - 120_000 }), answer("Done.")] });
+  const { id } = chat.host.items[0]!;
+  assert.doesNotMatch(chat.text, /2m/);
+  chat.screen.hover(`#msg-${id}`, true);
+  assert.match(chat.text, /2m .*review the last commit/);
+  await chat.click("Edit and resend");
+  assert.equal(chat.typed, "/skill:review the last commit");
+  await chat.click("Copy");
+  assert.equal(app.clipboard, "/skill:review the last commit");
+  chat.screen.hover(`#msg-${id}`, false);
+  assert.equal(chat.screen.has("Edit and resend"), false);
+});
+
+test("messages: one from another agent names it, folds when long, and can't be resent", async () => {
+  const text = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`).join("\n");
+  const chat = await openChat({ items: [user(text, { source: "external", from: "t7 review" })] });
+  assert.match(chat.text, /from t7 review 30 lines line 1 .*line 10 … Show all/);
+  await chat.click("Show all");
+  assert.match(chat.text, /line 30/);
+  chat.screen.hover(`#msg-${chat.host.items[0]!.id}`, true);
+  assert.equal(chat.screen.has("Edit and resend"), false);
+  assert.equal(chat.screen.has("Copy"), true);
+});
+
+test("links: web pages open in the browser, files in the editor, and anything else is refused aloud", async () => {
+  app.files.set("/work/notes.md", "hello");
+  const chat = await openChat({ items: [user("go"), answer("See the [notes](notes.md)")] });
+  const follow = async (url: string) => {
+    chat.screen.followLink(url);
+    await pass(50);
+  };
+  await follow("https://example.com/a");
+  assert.deepEqual(app.opened, ["https://example.com/a"]);
+  await follow("notes.md:3");
+  assert.deepEqual([chat.view.lastOpen.path, chat.view.lastOpen.line], ["/work/notes.md", 3]);
+  await follow("missing.md");
+  assert.match(chat.text, /Not opening missing\.md: no such file/);
+  await follow("mailto:me@example.com");
+  assert.match(chat.text, /Not opening mailto:me@example\.com: only web pages and local files open/);
+});
+
+test("notices: an extension's warning shows once, however often it comes, and its small talk not at all", async () => {
+  const chat = await openChat({ items: [user("go"), notice("No API key"), notice("No API key"), notice("Loaded 3 rules", { level: "info" }), answer("ok")] });
+  assert.equal(chat.text.match(/No API key/g)?.length, 1);
+  assert.doesNotMatch(chat.text, /Loaded 3 rules/);
+});
+
+test("toasts: what the host wants to tell becomes a notification of the app", async () => {
+  const chat = await openChat();
+  chat.host.send({ t: "toast", level: "warning", text: "The session is large" });
+  await pass(50);
+  assert.deepEqual(app.notices, [{ title: "Pi", body: "The session is large", level: "warning" }]);
+});
+
+test("a new chat names its folder, and shows what went wrong at the start under the composer", async () => {
+  const chat = await openChat({ items: [notice("The proxy extension failed to load")] });
+  assert.match(chat.text, /Pi \/work Message Pi… .*The proxy extension failed to load/);
+});
