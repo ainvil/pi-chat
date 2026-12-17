@@ -25,6 +25,10 @@ Both run the same flows, with the fake pi.
 CI runs them in Docker for every pull request, and on a Mac in the merge queue.
 If a flow fails there, the run keeps its screenshots and logs as an artifact.
 
+The flows form five suites by what they test: `composer`, `timeline`, `menus`, `host` and `panes`.
+The file [tests/e2e/suites](../../tests/e2e/suites) lists the flows of each suite.
+CI has one job per suite, such as `e2e-composer (Linux)`, and fails if a flow is in no suite.
+
 - **On a Mac:** `tests/e2e/run.sh [artifacts dir] [flows…]` starts a private Herdr app with its own app home and its own herdr-core session, and installs the mods there.
   The private app stays hidden, and your own app, its data and your keyboard focus stay as they are.
   Some flows copy text, and that replaces what is on your clipboard.
