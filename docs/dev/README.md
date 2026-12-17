@@ -26,6 +26,7 @@ CI doesn't run them, because they need the Herdr app.
 
 - **On a Mac:** `tests/e2e/run.sh [artifacts dir] [flows…]` starts a private Herdr app with its own app home and its own herdr-core session, and installs the mods there.
   The private app stays hidden, and your own app, its data and your keyboard focus stay as they are.
+  Some flows copy text, and that replaces what is on your clipboard.
   Screenshots, dumps and logs go to `tests/artifacts/`, which git ignores.
 - **In Docker:** `tests/box/box run <item> [flows…]` runs them on Linux, without a network and with the worktree read-only ([tests/box/README.md](../../tests/box/README.md)).
 

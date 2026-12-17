@@ -4,8 +4,7 @@
 # herdr-app/e2e/lib.sh. Source it with the artifacts dir as $1; it starts the
 # app.
 #
-# The person's own app, core, clipboard, keyboard focus and pointer are never
-# touched:
+# The person's own app, core, keyboard focus and pointer are never touched:
 # - every `hc` call runs with the HC_* and HERDR_* variables unset, against
 #   this run's own core session (HC_SESSION);
 # - macOS: the private app starts in the background (`open -g -n`) and is
@@ -16,6 +15,7 @@
 #   display, with real X input (x11input.py, XTest);
 # - keys go to the private app only (keys.py, CGEventPostToPid, on macOS);
 # - no Cmd+Q: the app is ended with a signal at the end.
+# On macOS the flows branch, misc and v2 copy text to the person's own clipboard.
 #
 # The mods are copied from this checkout's herdr-app/mods/ into the private home
 # (install_mods), with mods/pi-chat/config.json pointing at this checkout's
