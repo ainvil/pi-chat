@@ -107,9 +107,9 @@ A script has to do this, with the app home in `$HERDR_APP_HOME`, else `~/.config
    If Pi starts on such a session (`pi --session <file>`, `-c`), it asks whether to quit.
 5. Copy `extension/pi-chat-subagents-processes.ts` to `~/.pi/agent/extensions/`.
    With it, a chat lists the running subagents and workflows of [pi-subagents](https://github.com/tintinweb/pi-subagents) and the running processes of [pi-processes](https://github.com/aliou/pi-processes) above the composer.
-   For the subagents and workflows, it needs pi-subagents 0.26.2 or later.
-   It asks pi-subagents for its lists, and older versions don't answer.
-   If neither of the two is installed, it shows nothing, so a script can always copy it.
+   For the subagents and workflows, the extension needs pi-subagents 0.26.2 or later.
+   It asks pi-subagents for the two lists, and older versions don't answer.
+   If neither pi-subagents nor pi-processes is installed, the extension shows nothing, so a script can always copy it.
 
 The app tests do steps 1 to 3 in a private app home.
 The function `install_mods` in [`tests/e2e/lib.sh`](../../tests/e2e/lib.sh) does steps 1 and 2, and [`tests/e2e/run.sh`](../../tests/e2e/run.sh) binds the key.

@@ -4,8 +4,8 @@
 // Pi drops such panels in RPC mode, so a chat doesn't get them.
 // But both extensions answer requests for their lists on Pi's event bus.
 // After each event that may have changed a list, this extension asks for that list again.
-// It sends the chat the answer as plain text, which RPC mode passes on.
-// If one of the two isn't installed, nobody answers, and the chat shows nothing for it.
+// It sends the chat what is running, as plain text, which Pi passes on in RPC mode.
+// If one of the two extensions isn't installed, nobody answers the requests for its lists, and the chat shows nothing for it.
 //
 // The chat lists only what its session started itself, and not what its subagents or workflows start.
 //
@@ -29,10 +29,10 @@ const STATUS: Record<string, string> = {
   terminate_timeout: "did not stop in time",
 };
 
-/** Whether a process or one of its children still runs. Together they are a process group, which has the PID of the process. */
+/** Whether a process or one of its children still runs. A process and its children form a process group, whose ID is the PID of the process. */
 function stillRuns(pid: number): boolean {
   try {
-    return process.kill(-pid, 0); // it sends no signal, and fails if there is no such group
+    return process.kill(-pid, 0); // with the signal 0, this only checks whether there is such a group
   } catch (e) {
     return (e as NodeJS.ErrnoException).code === "EPERM"; // the group belongs to another user
   }
@@ -42,7 +42,7 @@ export default function piChatSubagentsProcesses(pi: ExtensionAPI) {
   if (process.env.HERDR_CHAT_HOST !== "1") return;
 
   let ui: ExtensionContext["ui"] | null = null; // the chat, while a session is open
-  // Three widgets, because the chat shows only the first line of each one until somebody opens it.
+  // There are three widgets, because the chat shows only the first line of a widget until somebody opens it.
   const show = (key: "subagents" | "workflows" | "processes", lines: string[]) => ui?.setWidget(key, lines.length ? lines : undefined);
 
   const askForSubagents = () => pi.events.emit("subagents:rpc:list", { requestId: "pi-chat" });
@@ -59,14 +59,14 @@ export default function piChatSubagentsProcesses(pi: ExtensionAPI) {
     show("workflows", workflows.filter((w) => w.status === "running").map((w) => `${w.name} · ${w.description}`));
   });
   // If a process did not stop in time and ends later, pi-processes doesn't notice (aliou/pi-processes#184).
-  // So this extension looks itself whether each process still runs.
-  // From the moment somebody stops a process until it has ended, the extension looks again every five seconds.
-  let nextLook: NodeJS.Timeout | undefined;
+  // So this extension checks for itself whether each process still runs.
+  // Once somebody has told a process to stop, the extension repeats this check every five seconds until that process has ended.
+  let nextCheck: NodeJS.Timeout | undefined;
   const showProcesses = (all: Process[]) => {
     const running = all.filter((p) => STATUS[p.status] && stillRuns(p.pid));
     show("processes", running.map((p) => `${p.name} · ${STATUS[p.status]}`));
-    clearTimeout(nextLook);
-    if (ui && running.some((p) => p.status !== "running")) nextLook = setTimeout(showProcesses, 5000, all);
+    clearTimeout(nextCheck);
+    if (ui && running.some((p) => p.status !== "running")) nextCheck = setTimeout(showProcesses, 5000, all);
   };
   const askForProcesses = () => pi.events.emit("processes:request:list", { reply: showProcesses });
 

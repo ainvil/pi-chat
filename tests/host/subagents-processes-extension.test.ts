@@ -15,7 +15,7 @@ const EXT = "pi-chat-subagents-processes.ts";
 async function load(t: TestContext) {
   const { handlers, events } = await loadExtension(t, EXT, { HERDR_CHAT_HOST: "1" });
   const widgets: Record<string, string[]> = {};
-  // As the host keeps them: a widget stays until its extension clears it.
+  // This keeps widgets as the host does: a widget stays until its extension clears it.
   const ui = { setWidget: (key: string, lines?: string[]) => void (lines ? (widgets[key] = lines) : delete widgets[key]) };
   return {
     events,
@@ -39,7 +39,7 @@ function fakePiSubagents(events: EventEmitter) {
   const workflows: (Workflow & { status: string })[] = []; // the one that started last comes last
   const answer = (request: string, data: () => object) => events.on(request, async ({ requestId }: { requestId: string }) => {
     const reply = { success: true, data: structuredClone(data()) };
-    await null; // pi-subagents doesn't reply at once, either
+    await null; // Pi-subagents doesn't reply at once, either.
     events.emit(`${request}:reply:${requestId}`, reply);
   });
   answer("subagents:rpc:list", () => ({ agents }));
@@ -111,10 +111,10 @@ test("subagents-processes extension: the chat lists a subagent that is resumed i
   const { events, start, toolCallEnds, shows } = await load(t);
   const { subagent } = fakePiSubagents(events);
   start();
-  subagent(explore, "running"); // without an event, as pi-subagents does it
+  subagent(explore, "running"); // Pi-subagents doesn't send an event for this.
   subagent(explore, "running", "usage");
   await shows({ subagents: ["Explore · Find the session lock"] });
-  subagent(explore, "completed"); // without an event, too
+  subagent(explore, "completed"); // Pi-subagents doesn't send an event for this, either.
   toolCallEnds();
   await shows({});
 });
@@ -155,7 +155,7 @@ test("subagents-processes extension: the chat shows only the type of a subagent 
   await shows({ subagents: ["Explore"] });
 });
 
-test("subagents-processes extension: the chat lists each running process, also while it is being stopped, and drops it when it ends", async (t) => {
+test("subagents-processes extension: the chat lists each running process, even while it is being stopped, and drops it when it ends", async (t) => {
   const { events, start, shows } = await load(t);
   const { proc } = fakePiProcesses(t, events);
   start();
@@ -172,7 +172,7 @@ test("subagents-processes extension: the chat lists each running process, also w
   await shows({});
 });
 
-test("subagents-processes extension: the chat drops a process that did not stop in time once it ends, although pi-processes doesn't notice", async (t) => {
+test("subagents-processes extension: if a process did not stop in time and ends later, the chat drops it, although pi-processes doesn't notice", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { events, start, shows } = await load(t);
   const { proc, endsLate } = fakePiProcesses(t, events);
@@ -183,7 +183,7 @@ test("subagents-processes extension: the chat drops a process that did not stop 
   await endsLate("dev-server");
   t.mock.timers.tick(5000);
   await shows({ processes: ["tests · did not stop in time"] });
-  proc("tests", "terminating"); // /ps:kill
+  proc("tests", "terminating"); // somebody kills it with /ps:kill, a command of pi-processes
   t.mock.timers.tick(5000);
   await shows({ processes: ["tests · stopping"] });
   await endsLate("tests");
@@ -191,22 +191,22 @@ test("subagents-processes extension: the chat drops a process that did not stop 
   await shows({});
 });
 
-test("subagents-processes extension: it looks for a stopped process only until the process or the session has ended", async (t) => {
+test("subagents-processes extension: it no longer checks a process once the process or the session has ended", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { events, start, shutdown, shows } = await load(t);
   const { proc } = fakePiProcesses(t, events);
   start();
   proc("dev-server", "terminate_timeout");
   proc("dev-server", "killed");
-  proc("new-dev-server", "running"); // the extension didn't know this one when it planned its next look
+  proc("new-dev-server", "running"); // the extension didn't know this one when it planned its next check
   t.mock.timers.tick(5000);
   await shows({ processes: ["new-dev-server · running"] });
   proc("new-dev-server", "terminate_timeout");
   shutdown();
   t.mock.timers.tick(5000);
-  const looks = t.mock.method(process, "kill").mock;
+  const checks = t.mock.method(process, "kill").mock;
   t.mock.timers.tick(5000);
-  assert.equal(looks.callCount(), 0);
+  assert.equal(checks.callCount(), 0);
 });
 
 test("subagents-processes extension: a process stays in the list as long as one of its children runs", async (t) => {
@@ -219,7 +219,7 @@ test("subagents-processes extension: a process stays in the list as long as one 
   await shows({ processes: ["dev-server · running"] });
 });
 
-test("subagents-processes extension: the chat also lists a process of another user, such as one that was started with sudo", async (t) => {
+test("subagents-processes extension: the chat also lists another user's process, such as one that was started with sudo", async (t) => {
   const { events, start, shows } = await load(t);
   const { proc } = fakePiProcesses(t, events);
   t.mock.method(process, "kill", () => {
@@ -249,7 +249,7 @@ test("subagents-processes extension: all three lists go when the session ends, w
   workflow(review, "running");
   for (const name of ["dev-server", "tests"]) proc(name, "running");
   await shows({ subagents: ["Explore · Find the session lock"], workflows: ["review-changes · Review the changed files"], processes: ["dev-server · running", "tests · running"] });
-  // The replies with these two arrive after the session's end.
+  // The replies that list these two arrive after the session has ended.
   subagent(plan, "running", "started");
   workflow({ ...review, id: "wf_2" }, "running");
   shutdown();
