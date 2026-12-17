@@ -108,15 +108,20 @@ The `terminal` is the process's `$HC_TERMINAL_ID`, or null outside Herdr.
 
 - A host takes the lock before its Pi opens the session, both when it starts Pi and at `switch_session`.
   It removes the lock once its Pi has ended or has left the session.
+  At a switch, it keeps the locks of both sessions until Pi has answered.
+  That can take a while, since an extension may ask the person first.
 - If another live process has the lock, the host doesn't open the session (phase `conflict`, see v3.1).
+- If the host can't write the lock, it doesn't open the session either (phase `error`).
+  The op `switch_session` then fails, and the chat stays on the session that it has.
 - Of several hosts that take the lock at the same moment, exactly one gets it.
   It creates the lock with an exclusive link of a file that it wrote first, as it does for a claim.
   A dead process's lock is in the way of that link, and only the host that has `<session>.herdr-chat.lock.next` may replace it.
   A host takes that file in the same way, and then renames it over the lock.
+  The other hosts wait until it has done so, and then the lock names the host that has the session.
   On a file system without hard links, two hosts can still both take the lock.
-- Pi can also open a session by itself, through an extension's command or a `--session` in the user's Pi arguments.
-  If another process has the lock of that session, the chat only warns, and the lock stays as it is.
-- If the host can't write the lock, the chat opens the session anyway and shows a warning.
+- Pi can also open a session by itself, through an extension's command or a `--continue` in the user's Pi arguments.
+  If the host can't have the lock of that session, it stops Pi, and the chat is in phase `conflict` or `error`, as above.
+  The host learns of a switch by an extension's command only when it next asks Pi for its state.
 - Pi outside a chat, as in a terminal, takes the same lock if it has the extension `extension/herdr-chat-lock.ts`.
   The lock's `chat` is then null.
   Pi takes the lock when it opens a session.
@@ -126,6 +131,7 @@ The `terminal` is the process's `$HC_TERMINAL_ID`, or null outside Herdr.
   If Pi starts on such a session, it asks whether to quit.
   If the user stays, Pi warns again at each run.
   Without a UI (`pi -p`), Pi only prints an error, and then goes on.
+  If Pi can't write the lock, it shows the error, and goes on too.
 
 ## Records: client → host
 
@@ -342,7 +348,7 @@ type ToolDetail =
 | `new_session` | | `{}` | then a new snapshot |
 | `set_name` | `name` | `{}` | |
 | `sessions` | `scope?` (`cwd` \| `all`), `query?`, `refresh?` | `{sessions: {path,name,firstMessage,modified,messageCount,cwd,here}[], loading}` | every session of this cwd (or of every folder), newest first; `query`: words that must all be in the name or first message, or (`all`) the folder; name/first message matches first. `here`: ran in this chat's folder (else the client opens a chat in `cwd`). The host reads session files in the background and remembers them until they change: `refresh` reads again (the picker opening); `loading: {done, total}` while reading, null once done, so the client asks again |
-| `switch_session` | `path` | `{}` | then a new snapshot |
+| `switch_session` | `path` | `{}` | `path`: the session's absolute path, as `sessions` lists it. Then a new snapshot |
 | `fork_points` | | `{points: {id, text}[]}` | the person's messages in this session, newest first, as typed (a skill as its `/command`) |
 | `fork` | `point` | `{text}` | a new session holding what came before that message (Pi's own `fork`); the original is unchanged. Then a new snapshot, and `text` (the message, as typed) is the client's to put in its composer |
 | `files` | `query`, `limit?` | `{files: string[]}` | cwd-relative paths, fuzzy-ranked. `git ls-files` (else a bounded walk), cached and refreshed every 30 s |
@@ -463,7 +469,7 @@ queue: { steering: string[]; followUp: string[];
 | `handoff_started` | `terminal` (the TUI terminal's hc address) | `{}` | from then on the host polls `hc get <terminal> --json` every 2 s. Idempotent: a reloaded mod can send it again. Error if not in a hand-off |
 | `resume` | | `{}` | works at any time. From a hand-off: reads `<stateDir>/handoff/<chat>.json`; if its `sessionFile` differs and exists, resumes that one (registry updated, an info notice). Waits up to 3 s for the TUI to end. If it still runs then: an error if it holds the session's lock, and the hand-off goes on; else resumes anyway with a warning notice. In `conflict`: re-checks, stays in conflict (no error) if still held |
 | `take_over` | | `{}` | in `conflict` with another chat: connects to it through its registry, sends `shutdown`, waits for its pid to exit (15 s), then opens the session. Errors: "…outside a chat (terminal t7, pid N). Quit it there, then use resume." when `conflict.chat` is null; "Can't reach the other chat…" / "…did not close…" |
-| `new_session` | | `{}` | in `conflict`: leaves it and starts a new session |
+| `new_session` | | `{}` | in `conflict`: leaves it and starts a new session. Fails if the user's Pi arguments (`--continue`) make Pi open a session that another Pi has open |
 | `switch_session` | `path` | `{}` | a path another chat holds → stops the agent, phase `conflict` on that path (timeline emptied). In `conflict`: tries `path` |
 
 ## Hand-off watch (host)

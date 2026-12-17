@@ -65,8 +65,8 @@ async function race(o: { dir: string; chat: string; session: string; name: strin
 }
 
 /**
- * Waits until one of `hosts` has started its agent, and then a second more: a duplicate that got
- * through starts its agent too.
+ * Waits until one of `hosts` has started its agent, and then a second more: a duplicate that neither
+ * the claim nor the session's lock has stopped starts its agent too.
  */
 async function agentsStarted(log: string, hosts: Host[]): Promise<void> {
   const t0 = Date.now();

@@ -1,6 +1,6 @@
 // The chat registry (<stateDir>/chats/<chat>.json) and the session lock
 // (<sessionFile>.herdr-chat.lock).
-import { mkdirSync, writeFileSync, renameSync, readFileSync, unlinkSync, chmodSync, linkSync } from "node:fs";
+import { mkdirSync, writeFileSync, renameSync, readFileSync, unlinkSync, chmodSync, linkSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { commandLine, startStamp } from "./process.ts";
 
@@ -73,7 +73,7 @@ export function pidAlive(pid: number): boolean {
  * process. null: `ps` couldn't say (it didn't run).
  */
 export function processStamp(pid: number): string | "gone" | null {
-  // This process's never changes: read once (claim.ts reads it at start, setLock again for each session the chat opens).
+  // This process's never changes: read once (claim.ts reads it at start, chat.ts for each session the chat opens).
   if (pid === process.pid) return (ownStamp ??= startStamp(pid));
   return startStamp(pid);
 }
@@ -128,26 +128,26 @@ export function lockHolder(sessionFile: string, chat: string | null): LockInfo |
 /**
  * Takes the lock for this process, unless another live process holds it: returns that one's lock and leaves it in place.
  * Of several processes that take a lock at the same moment, exactly one gets it, if the file system has hard links.
- * Throws if the lock can't be written.
+ * Throws if this process can't write the lock: a chat must not open the session without it.
  */
 export function takeLock(sessionFile: string, chat: string | null): LockInfo | null {
   const path = lockPath(sessionFile);
   const stamp = processStamp(process.pid);
   const terminal = process.env.HC_TERMINAL_ID ?? null;
   const info: LockInfo = { pid: process.pid, chat, terminal, startedAt: Date.now(), stamp: stamp === "gone" ? null : stamp };
-  const text = JSON.stringify(info) + "\n";
   const mine = `${path}.${process.pid}.mine`;
+  atomicWrite(mine, JSON.stringify(info) + "\n", 0o644);
   try {
-    atomicWrite(mine, text, 0o644);
     return linkLock(path, mine, chat);
-  } catch {
-    // The file system has no hard links, or this process can't write here. Without links, two processes that look at
-    // the same moment can both find the lock free and take it.
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).syscall !== "link") throw e;
+    // The file system has no hard links. Without them, two processes that look at the same moment can both find the
+    // lock free and take it.
     const other = lockHolder(sessionFile, chat);
-    if (!other) atomicWrite(path, text, 0o644);
+    if (!other) renameSync(mine, path);
     return other;
   } finally {
-    try { unlinkSync(mine); } catch {}
+    rmSync(mine, { force: true });
   }
 }
 
@@ -165,6 +165,7 @@ export function takeLock(sessionFile: string, chat: string | null): LockInfo | n
  */
 function linkLock(path: string, mine: string, chat: string | null): LockInfo | null {
   const next = `${path}.next`;
+  const until = Date.now() + 2000;
   for (;;) {
     try {
       linkSync(mine, path);
@@ -174,14 +175,19 @@ function linkLock(path: string, mine: string, chat: string | null): LockInfo | n
     }
     const found = readText(path);
     if (found === null) continue; // its process has just let go of it
-    let l: LockInfo | null = null; // stays null for an empty file, which a server that loses power can leave
+    let l: LockInfo | null = null; // stays null if the file is empty, as it can be after the server has lost power
     try { l = JSON.parse(found); } catch {}
     if (l && heldByOther(l, chat)) return l;
     const other = linkLock(next, mine, chat);
-    if (other) return other;
-    // Still the lock found above, which nobody can remove now: its process is dead (or it's this one). Asking again
-    // whether the lock's process runs wouldn't do: that one can let go of the lock and end just before the answer,
-    // and a third process can take the free lock.
+    if (other) {
+      // That process is replacing the lock, which takes it a moment. After that, the lock names the process that has it.
+      if (Date.now() < until) continue;
+      return other; // it's stuck: suspended, say
+    }
+    // It's still the lock found above. No other process can replace it now, because that takes `.next`. (Only
+    // herdr-chat's host can: it overwrites a dead process's lock.) Asking again whether the lock's process runs
+    // wouldn't do: that one can let go of the lock and end just before the answer, and a third process can take the
+    // free lock.
     if (readText(path) === found) {
       renameSync(next, path);
       return null;

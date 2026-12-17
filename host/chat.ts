@@ -28,7 +28,6 @@ import type { ImageFile } from "./imagesize.ts";
 import { Renderer, warmRender } from "./render.ts";
 import { PI_THINKING_LEVELS } from "./providers/pi/adapter.ts";
 import type { PiAdapter } from "./providers/pi/adapter.ts";
-import { tilde } from "./providers/pi/sessions.ts";
 import { AgentError } from "./providers/types.ts";
 import type { AdapterHost, NormalizedEvent, EventOf, Ask, AskAnswer, ModelInfo, AgentModel, ForkPoint } from "./providers/types.ts";
 
@@ -195,8 +194,6 @@ export class Chat {
   private statsBusy = false;
   private statsAgain = false;
   private lockedFile: string | null = null;
-  /** Why the session's lock could not be written, until the chat has said so. */
-  private lockError: string | null = null;
   private files: FileIndex;
   private git: GitWatch;
   private catalog: SessionCatalog;
@@ -355,7 +352,7 @@ export class Chat {
     };
   }
 
-  /** Starts the agent on `sessionFile`, unless another live process holds its lock (phase "conflict"). */
+  /** Starts the agent on `sessionFile`, unless the chat can't have that session (`refuse`). */
   start(sessionFile: string | null = this.state.sessionFile): void {
     const gen = ++this.generation;
     this.git.refresh();
@@ -363,17 +360,25 @@ export class Chat {
     this.runActive = false;
     this.expectRun = 0;
     this.ready = new Promise((r) => (this.readyResolve = r));
-    const conflict = this.setLock(sessionFile); // before the agent opens the session: another chat may start on it right now
-    if (conflict) {
-      this.enterConflict(sessionFile!, conflict);
-      return;
-    }
+    const refusal = this.setLock(sessionFile); // before the agent opens the session: another chat may start on it right now
+    if (refusal) return this.refuse(sessionFile!, refusal);
     this.set({ phase: "starting", error: null, sessionFile, conflict: null, historyPending: sessionFile !== null });
     this.warm = warmRender().catch((e) => this.opts.log(`render warm-up failed: ${errText(e)}`)); // while the agent starts
     void this.boot(gen, sessionFile);
   }
 
   // ---------------------------------------------------------------- one writer per session
+
+  /** The chat can't have the session `file`. Its phase becomes "conflict" if another live process holds the lock, and "error" if the lock can't be taken. No agent may still run. */
+  private refuse(file: string, why: Conflict | Error): void {
+    if (!(why instanceof Error)) return this.enterConflict(file, why);
+    this.opts.log(why.message);
+    if (file !== this.state.sessionFile) this.replaceTimeline(this.newTimeline());
+    this.set({ sessionFile: file, conflict: null });
+    this.fatal(why.message);
+    this.onTerminalState("error", why.message);
+    this.readyResolve?.();
+  }
 
   private enterConflict(file: string, c: Conflict): void {
     for (const t of this.startupTimers) clearTimeout(t);
@@ -490,7 +495,6 @@ export class Chat {
         this.notice("warning", `Could not load the session history: ${errText(e)}`);
       }
     } else if (this.state.historyPending) this.set({ historyPending: false });
-    this.warnIfUnlocked();
     if (info.streaming && !this.runActive) {
       this.runActive = true;
       this.adapter.watchRun();
@@ -516,34 +520,28 @@ export class Chat {
     this.replaceTimeline(t, { historyPending: false });
   }
 
-  /** Takes the session's lock, unless another live process holds it: returns that one. */
+  /** Takes the session's lock, unless another live process holds it: returns that one. Throws if the lock can't be taken. */
   private takeLock(file: string): Conflict | null {
-    this.lockError = null;
     try {
       return conflictWith(takeLock(file, this.opts.chat));
     } catch (e) {
-      this.lockError = errText(e);
-      return null;
+      throw new Error(`Can't open this session, because the chat can't lock it: ${errText(e)}`, { cause: e });
     }
   }
 
-  /**
-   * The chat goes on if it can't write its session's lock. It says so once the session's messages are there,
-   * because they replace what the chat said before.
-   */
-  private warnIfUnlocked(): void {
-    if (this.lockError) this.notice("warning", `Could not lock this session: ${this.lockError}. Another Pi can open it too, and two writers can corrupt it.`);
-    this.lockError = null;
-  }
-
-  /** The chat goes on to `file`: lets go of its last session's lock and takes this one's. Returns the other live process that holds it, if any. */
-  private setLock(file: string | null): Conflict | null {
+  /** The chat goes on to `file`: lets go of its last session's lock and takes this one's. Returns what is in the way: the other live process that holds the lock, or the error. */
+  private setLock(file: string | null): Conflict | Error | null {
     if (file === this.lockedFile) return null;
-    if (this.lockedFile) releaseLock(this.lockedFile);
-    this.lockedFile = file;
-    const other = file ? this.takeLock(file) : null;
+    this.releaseLock();
     this.opts.onSessionFile?.(file);
-    return other;
+    if (!file) return null;
+    try {
+      const other = this.takeLock(file);
+      if (!other) this.lockedFile = file;
+      return other;
+    } catch (e) {
+      return e as Error;
+    }
   }
 
   releaseLock(): void {
@@ -585,13 +583,13 @@ export class Chat {
   async stopAgent(): Promise<void> {
     if (!this.adapter.alive) return;
     this.stopping = true;
-    this.generation++;
+    const gen = ++this.generation;
     await this.adapter.dispose();
     this.runActive = false;
     this.expectRun = 0;
     this.clearDialogs(false);
     this.timeline.closeOpen("aborted");
-    this.releaseLock();
+    if (gen === this.generation) this.releaseLock(); // else another agent has started meanwhile, and needs it
     this.dropQueue();
   }
 
@@ -669,13 +667,16 @@ export class Chat {
         this.set({ editorText: ev.text });
         return;
       case "session": {
-        const patch: Partial<ChatState> = {};
-        if (ev.name !== undefined) patch.sessionName = ev.name;
-        if (ev.file !== undefined) patch.sessionFile = ev.file;
-        this.set(patch);
-        // Too late to refuse a session that Pi opened by itself (an extension's command can switch it): only a warning.
-        const other = ev.file !== undefined ? this.setLock(ev.file) : null;
-        if (other) this.notice("warning", `${this.conflictText(other)} Two writers can corrupt it.`);
+        if (ev.name !== undefined) this.set({ sessionName: ev.name });
+        if (ev.file === undefined) return;
+        const refusal = this.setLock(ev.file);
+        if (!refusal) return this.set({ sessionFile: ev.file });
+        // Pi opened this session by itself: an extension's command or the user's Pi arguments (`--continue`) made it do so.
+        const stopped = this.stopAgent();
+        const gen = this.generation;
+        void stopped.then(() => {
+          if (gen === this.generation) this.refuse(ev.file!, refusal); // else another agent has started meanwhile (`resume`)
+        });
         return;
       }
       case "model":
@@ -1292,7 +1293,6 @@ export class Chat {
     t.load(this.historyWithSkills(events));
     // Extension statuses and widgets are UI state; they survive a session change like in the TUI.
     this.replaceTimeline(t);
-    this.warnIfUnlocked();
     this.set({ usage: null, editorText: null, phase: "idle" });
     // Another session: the last one's "done" (or error) isn't this one's.
     this.terminalState("idle");
@@ -1305,6 +1305,8 @@ export class Chat {
       this.replaceTimeline(this.newTimeline());
       this.start(null);
       await this.whenReady(30_000);
+      const phase = this.state.phase as Phase; // start() changed it
+      if (phase === "conflict") throw new Error("Pi opened a session that another Pi has open, instead of a new one. The arguments in `pi.args` make it do so.");
       return;
     }
     const agent = this.requireAgent();
@@ -1314,27 +1316,27 @@ export class Chat {
   }
 
   async switchSession(path: string): Promise<void> {
-    if (!path) throw new Error("switch_session needs `path`");
-    const file = resolve(this.opts.cwd, tilde(path)); // as Pi resolves it: the lock goes beside that file
+    // The lock goes beside this file, so Pi must not read the path as another one (a relative path, `~` or a `file:` URL).
+    if (resolve(path) !== path) throw new Error(`switch_session needs \`path\`, the session's absolute path, not "${path}"`);
     if (this.state.phase === "conflict") {
-      if (file !== this.state.sessionFile) this.replaceTimeline(this.newTimeline());
-      this.start(file);
+      if (path !== this.state.sessionFile) this.replaceTimeline(this.newTimeline());
+      this.start(path);
       await this.whenReady(30_000);
       return;
     }
     const agent = this.requireAgent();
-    const conflict = file === this.state.sessionFile ? null : this.takeLock(file); // before Pi opens it, as in start()
+    const conflict = this.takeLock(path); // before Pi opens it, as in start()
     if (conflict) {
       if (this.runActive) await this.abort();
       await this.stopAgent();
-      this.enterConflict(file, conflict);
+      this.enterConflict(path, conflict);
       return;
     }
     try {
       if (this.runActive) await this.abort();
-      await agent.switchSession(file);
+      await agent.switchSession(path);
     } finally {
-      if (file !== this.lockedFile) releaseLock(file); // Pi didn't open it
+      if (path !== this.lockedFile) releaseLock(path); // Pi didn't open it
     }
     await this.afterSessionChange();
   }
