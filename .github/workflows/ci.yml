@@ -1,6 +1,7 @@
 name: ci
 on:
   pull_request:
+  merge_group:
   push:
     branches: [main]
 
@@ -10,8 +11,7 @@ permissions:
 jobs:
   test:
     # Linux only: the goal is a host on a Linux server. No job runs the host's macOS code, which
-    # reads the clipboard and shrinks images. The tests of the chat view (tests/e2e, tests/box)
-    # need the Herdr app and don't run here.
+    # reads the clipboard and shrinks images.
     runs-on: ubuntu-latest
     timeout-minutes: 10 # a run takes about 3; GitHub's own limit is 6 hours
     steps:
@@ -25,3 +25,76 @@ jobs:
       - run: npm test
       - name: node --check the mods
         run: for f in herdr-app/mods/*/*.js; do node --check "$f"; done
+
+  app-tests-linux:
+    # The tests of the chat view (tests/e2e) in the test box (tests/box), each job with its part of the flows.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30 # the flows have a limit of their own, so that a run cut short still keeps its artifact
+    strategy:
+      fail-fast: false # a failed part must not hide the others
+      matrix:
+        part: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts # (the box has no network)
+      - run: tests/box/box up ci . # (builds the image first)
+      - run: tests/box/each.sh ci --part ${{ matrix.part }}/${{ strategy.job-total }}
+        timeout-minutes: 20
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-tests-linux-${{ matrix.part }}-attempt-${{ github.run_attempt }}
+          path: ~/.cache/herdr-chat-box
+
+  app-tests-macos:
+    # The same tests on macOS, in the merge queue only: GitHub runs at most five macOS jobs at a time.
+    if: github.event_name == 'merge_group'
+    runs-on: macos-15
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: install Herdr, in the versions of the test box
+        run: |
+          version() { sed -n "s/^ARG $1=//p" tests/box/Dockerfile; }
+          mkdir -p ~/.local/bin ~/herdr-core
+          curl -fsSL -o "$RUNNER_TEMP/app.tar.gz" "https://releases.herdr.dev/app/$(version HERDR_APP)/herdr-app-macos-aarch64.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/core.tar.gz" "https://releases.herdr.dev/core/$(version HERDR_CORE)/herdr-core-macos-aarch64.tar.gz"
+          tar xzf "$RUNNER_TEMP/app.tar.gz" -C /Applications
+          tar xzf "$RUNNER_TEMP/core.tar.gz" -C ~/herdr-core
+          ln -s /Applications/Herdr.app/Contents/MacOS/Herdr ~/.local/bin/herdr-app
+          ln -s ~/herdr-core/herdr-core ~/.local/bin/herdr-core
+          ln -s ~/herdr-core/herdr-core ~/.local/bin/hc
+          ln -s "$(command -v node)" ~/.local/bin/node # (the tests would take Homebrew's, which is older)
+      - run: tests/box/each.sh --no-box --part ${{ matrix.part }}/${{ strategy.job-total }}
+        timeout-minutes: 20
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-tests-macos-${{ matrix.part }}-attempt-${{ github.run_attempt }}
+          path: ~/.cache/herdr-chat-box
+
+  all-passed:
+    # The one check that the rule for main requires. The parts above can't be required one by one:
+    # GitHub reports a skipped job with a matrix as one check, not as one check a part.
+    if: always()
+    needs: [test, app-tests-linux, app-tests-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - if: >-
+          needs.test.result != 'success' ||
+          needs.app-tests-linux.result != 'success' ||
+          needs.app-tests-macos.result != (github.event_name == 'merge_group' && 'success' || 'skipped')
+        run: exit 1

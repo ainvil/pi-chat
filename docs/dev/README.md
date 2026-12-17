@@ -22,7 +22,8 @@ For the ways in which the host can fail, and which of them a test catches, see [
 
 There are two ways to run these tests, on a Mac and in Docker.
 Both run the same flows, with the fake pi.
-CI doesn't run them, because they need the Herdr app.
+CI runs them in Docker for every pull request, and on a Mac in the merge queue.
+If a flow fails there, the run keeps its screenshots and logs as an artifact.
 
 - **On a Mac:** `tests/e2e/run.sh [artifacts dir] [flows…]` starts a private Herdr app with its own app home and its own herdr-core session, and installs the mods there.
   The private app stays hidden, and your own app, its data and your keyboard focus stay as they are.
