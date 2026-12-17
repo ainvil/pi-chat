@@ -38,7 +38,6 @@ The [README](README.md) says what the code can do today and what is missing.
 ```sh
 npm run typecheck
 npm test
-for f in herdr-app/mods/*/*.js; do node --check "$f"; done
 ```
 
 - None of these shows how the chat looks.
