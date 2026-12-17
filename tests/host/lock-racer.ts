@@ -12,7 +12,7 @@ for await (const line of createInterface({ input: process.stdin })) {
   else {
     const at = Number(line);
     while (Date.now() < at) {} // a busy wait: the contenders take the lock within a millisecond or so of each other
-    holder = takeLock(session, { chat: `c-${process.pid}`, terminal: null })?.pid ?? null;
+    holder = takeLock(session, `c-${process.pid}`)?.pid ?? null;
   }
   process.stdout.write(`${holder}\n`);
 }

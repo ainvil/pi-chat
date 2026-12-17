@@ -37,7 +37,7 @@ const MAX_SNAPSHOT_BYTES = 6 * 1024 * 1024;
 const SEND_REPLY_WAIT_MS = 1500;
 const STARTUP_DIALOG_HINT_MS = 10_000;
 const STARTUP_TIMEOUT_MS = 45_000;
-/** How long `resume` waits for the TUI to end. A terminal that Herdr closes is gone after about a second, whatever runs in it. */
+/** How long `resume` waits for the TUI to end. Herdr ends the program of a terminal that it closes within about a second. */
 const TUI_END_MS = 3000;
 const COMMAND_HINT_MS = 10_000;
 // A chat host's own command line (bin/herdr-chat-host, or host/main.ts run by node): not a TUI.
@@ -115,7 +115,6 @@ export type ChatOptions = {
   cwd: string;
   session: string | null;
   adapter: PiAdapter;
-  terminal: string | null;
   /** Where images from tool results and user messages are saved (<stateDir>/images/<chat>). */
   imageDir?: string | null;
   /** The composer's pasted and dropped images (<stateDir>/attachments/<chat>). The folder outlives this host: main.ts removes it once the chat's pane is gone. */
@@ -392,7 +391,7 @@ export class Chat {
   private conflictText(c: Conflict): string {
     if (c.chat === this.opts.chat) return `This session is open in a second host of this chat (pid ${c.pid}).`;
     if (c.chat) return `This session is open in another chat${c.terminal ? ` (terminal ${c.terminal})` : ""}.`;
-    return `This session is open in Pi outside a chat (pid ${c.pid}).`;
+    return `This session is open in Pi outside a chat (${c.terminal ? `terminal ${c.terminal}, ` : ""}pid ${c.pid}).`;
   }
 
   private conflictWayOut(c: Conflict): string {
@@ -411,10 +410,9 @@ export class Chat {
     }
     this.set({ conflict: null });
     this.start(file);
-    await this.whenReady(30_000);
+    await this.started();
     const phase = this.state.phase as Phase; // start() changed it
     if (phase === "conflict" && this.state.conflict) throw new Error(this.conflictText(this.state.conflict));
-    if (phase === "error") throw new Error(this.state.error ?? "Pi failed to start");
   }
 
   private async closeOtherChat(c: Conflict): Promise<void> {
@@ -522,7 +520,7 @@ export class Chat {
   private takeLock(file: string): Conflict | null {
     this.lockError = null;
     try {
-      return conflictWith(takeLock(file, { chat: this.opts.chat, terminal: this.opts.terminal }));
+      return conflictWith(takeLock(file, this.opts.chat));
     } catch (e) {
       this.lockError = errText(e);
       return null;
@@ -1501,7 +1499,7 @@ export class Chat {
     return this.processHolder(this.state.handoff?.argv ?? []);
   }
 
-  /** Waits until no TUI process is left, for up to TUI_END_MS. Returns the pid of one that still runs then. */
+  /** Waits until `tuiHolder` finds no TUI process, for up to TUI_END_MS. Returns the pid of one that still runs then. */
   private async waitForTuiEnd(): Promise<number | null> {
     const t0 = Date.now();
     for (;;) {
@@ -1564,7 +1562,8 @@ export class Chat {
    * Restarts the agent on the session. After a hand-off: on the session the
    * TUI ended on (a fork or /resume there), when it reported one. `auto`: the
    * hand-off watch saw the TUI end. Without it, the TUI may be ending just now:
-   * "Return to chat" closes its terminal and resumes at the same moment.
+   * "Return to chat" closes its terminal and resumes at the same moment. If the
+   * TUI runs on and holds the session's lock, the hand-off goes on too.
    */
   async resume(opts: { auto?: boolean } = {}): Promise<void> {
     this.stopHandoffWatch();
@@ -1574,16 +1573,21 @@ export class Chat {
       const tui = opts.auto ? null : await this.waitForTuiEnd();
       if (this.state.handoff?.since !== handoff.since) return this.started(); // meanwhile, another resume ended the hand-off
       const r = this.readHandoffFile();
+      const last = typeof r?.sessionFile === "string" && existsSync(r.sessionFile) ? r.sessionFile : file;
+      if (tui && last && lockHolder(last, this.opts.chat)?.pid === tui) {
+        this.watchHandoff();
+        throw new Error(`Pi still has this session open in the terminal UI${handoff.terminal ? ` (terminal ${handoff.terminal})` : ""}. Quit it there to come back.`);
+      }
       const hf = this.handoffPath();
       if (hf) rmSync(hf, { force: true });
-      if (typeof r?.sessionFile === "string" && r.sessionFile !== file && existsSync(r.sessionFile)) {
-        file = r.sessionFile;
+      if (last !== file) {
+        file = last;
         this.set({ sessionFile: file });
         this.opts.onSessionFile?.(file);
         this.notice("info", "Continuing on the session the terminal UI ended on.");
       }
-      // A TUI with the lock extension holds the session's lock: then start() refuses the session, and says so.
-      if (tui && !(file && lockHolder(file, this.opts.chat))) this.notice("warning", `Pi's terminal UI is still running (pid ${tui}). Quit it there: two Pi processes writing one session corrupt it.`);
+      // It doesn't have the session's lock: it may run without the lock extension.
+      if (tui) this.notice("warning", `Pi's terminal UI is still running (pid ${tui}). Quit it there: two Pi processes writing one session corrupt it.`);
       this.set({ handoff: null });
     }
     if (this.adapter.alive) await this.stopAgent();
@@ -1591,7 +1595,7 @@ export class Chat {
     await this.started();
   }
 
-  /** Waits for a start to end. Throws when Pi failed to start. */
+  /** Waits for a start to end, for up to 30 s. Throws if Pi failed to start. */
   private async started(): Promise<void> {
     await this.whenReady(30_000);
     if (this.state.phase === "error") throw new Error(this.state.error ?? "Pi failed to start");

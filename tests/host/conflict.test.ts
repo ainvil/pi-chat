@@ -126,7 +126,8 @@ test("conflict: Pi in a terminal has the session open: the chat says so and does
   try {
     const c = h.client;
     await c.waitFor((x) => x.state.phase === "conflict", 10_000, "conflict");
-    assert.deepEqual(c.state.conflict, { chat: null, terminal: null, pid: tui.proc.pid });
+    assert.deepEqual(c.state.conflict, { chat: null, terminal: "t-pi", pid: tui.pi.pid });
+    await assert.rejects(c.req("send", { text: "hi" }), new RegExp(`open in Pi outside a chat \\(terminal t-pi, pid ${tui.pi.pid}\\)\\. Quit it there`));
     await tui.prompt("second in the TUI");
     await tui.quit();
     await c.req("resume");

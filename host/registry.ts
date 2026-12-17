@@ -44,8 +44,9 @@ export function readRegistry(stateDir: string, chat: string): RegistryEntry | nu
 }
 
 /**
- * The `chat` is null when Pi has the session open outside a chat (extension/herdr-chat-lock.ts). The `stamp` is the
- * holder's processStamp: null when `ps` couldn't say, and absent in a lock that herdr-chat wrote before its 0.6.
+ * The `chat` is null when Pi has the session open outside a chat (extension/herdr-chat-lock.ts). The `terminal` is the
+ * holder's, or null if it runs outside Herdr. The `stamp` is the holder's processStamp: null when `ps` couldn't say, and
+ * absent in a lock that herdr-chat wrote before its 0.6.
  */
 export type LockInfo = { pid: number; chat: string | null; terminal: string | null; startedAt: number; stamp?: string | null };
 
@@ -129,19 +130,20 @@ export function lockHolder(sessionFile: string, chat: string | null): LockInfo |
  * Of several processes that take a lock at the same moment, exactly one gets it, if the file system has hard links.
  * Throws if the lock can't be written.
  */
-export function takeLock(sessionFile: string, by: Pick<LockInfo, "chat" | "terminal">): LockInfo | null {
+export function takeLock(sessionFile: string, chat: string | null): LockInfo | null {
   const path = lockPath(sessionFile);
   const stamp = processStamp(process.pid);
-  const info: LockInfo = { pid: process.pid, ...by, startedAt: Date.now(), stamp: stamp === "gone" ? null : stamp };
+  const terminal = process.env.HC_TERMINAL_ID ?? null;
+  const info: LockInfo = { pid: process.pid, chat, terminal, startedAt: Date.now(), stamp: stamp === "gone" ? null : stamp };
   const text = JSON.stringify(info) + "\n";
   const mine = `${path}.${process.pid}.mine`;
   try {
     atomicWrite(mine, text, 0o644);
-    return linkLock(path, mine, by.chat);
+    return linkLock(path, mine, chat);
   } catch {
     // The file system has no hard links, or this process can't write here. Without links, two processes that look at
     // the same moment can both find the lock free and take it.
-    const other = lockHolder(sessionFile, by.chat);
+    const other = lockHolder(sessionFile, chat);
     if (!other) atomicWrite(path, text, 0o644);
     return other;
   } finally {

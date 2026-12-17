@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync, rmSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { startHost, startTerminalPi, idle, sleep, ROOT, FAKE_PI } from "./harness.ts";
 import type { Host } from "./harness.ts";
-import { readLock } from "../../host/registry.ts";
+import { lockPath, readLock } from "../../host/registry.ts";
 
 const FAKE_HC = join(ROOT, "tests", "fake-hc", "hc.mjs");
 
@@ -54,8 +54,8 @@ test("hand-off: the TUI forks and exits; the host resumes by itself on the sessi
     await c.waitFor((x) => x.state.handoff?.terminal === "t-tui", 2000);
 
     const tui = await startTerminalPi(h, argv);
-    assert.equal(readLock(original)?.pid, tui.proc.pid, "the TUI holds it now");
-    tui.send({ type: "new_session" });
+    assert.equal(readLock(original)?.pid, tui.pi.pid, "the TUI holds it now");
+    await tui.pi.request("new_session");
     await tui.prompt("typed in the new session");
     assert.equal(readLock(original), null, "the TUI has left the session");
     await tui.quit();
@@ -93,9 +93,9 @@ test("hand-off: the TUI's terminal is killed; the host waits for the TUI process
     setTerminal(hc, "t-k", null); // the terminal is gone (hc: not_found)…
     await sleep(600);
     assert.equal(c.state.phase, "handoff", "…but its Pi still runs (the pid it reported): don't open a second writer");
-    tui.proc.kill("SIGKILL");
-    await tui.exited;
-    assert.equal(readLock(file)?.pid, tui.proc.pid, "a killed Pi leaves its lock");
+    tui.pi.child.kill("SIGKILL");
+    await tui.pi.waitExit();
+    assert.equal(readLock(file)?.pid, tui.pi.pid, "a killed Pi leaves its lock");
     await c.waitFor((x) => idle(x) && x.items.some((i) => i.text === "said in the TUI"), 10_000, "resumed after the TUI died");
     assert.equal(c.state.sessionFile, file);
     assert.equal(readLock(file)?.pid, h.proc.pid);
@@ -136,7 +136,7 @@ test("hand-off: the mod goes away before reporting a terminal; the host watches 
   }
 });
 
-test("hand-off: a reloaded mod sees the hand-off, ops name the way out, resume refuses the session while the TUI has it open", async () => {
+test("hand-off: a reloaded mod sees the hand-off, ops name the way out, resume fails while the TUI has the session open, and the host still resumes by itself", async () => {
   const { h, hc } = await handoffHost("ho-reload");
   try {
     const first = h.client;
@@ -156,15 +156,14 @@ test("hand-off: a reloaded mod sees the hand-off, ops name the way out, resume r
     await assert.rejects(c.req("models"), /use resume/);
 
     const tui = await startTerminalPi(h, argv);
-    await c.req("resume");
-    assert.equal(c.state.phase, "conflict");
-    assert.deepEqual(c.state.conflict, { chat: null, terminal: null, pid: tui.proc.pid });
-    assert.equal(c.state.handoff, null);
-    assert.deepEqual(warnings(h), [`This session is open in Pi outside a chat (pid ${tui.proc.pid}). Quit it there, then use resume.`]);
-    await assert.rejects(c.req("handoff_started", { terminal: "t-r" }), /not open in its terminal UI/);
+    await assert.rejects(c.req("resume"), /still has this session open in the terminal UI \(terminal t-r\)\. Quit it there to come back\./);
+    assert.equal(c.state.phase, "handoff");
+    assert.equal(c.state.handoff.terminal, "t-r");
     await tui.quit();
-    await c.req("resume");
-    await c.waitFor(idle, 10_000);
+    setTerminal(hc, "t-r", "finished");
+    await c.waitFor(idle, 10_000, "resumed by the host");
+    assert.deepEqual(warnings(h), []);
+    await assert.rejects(c.req("handoff_started", { terminal: "t-r" }), /not open in its terminal UI/);
     h.artifact("handoff-mod-reloaded");
   } finally {
     await h.stop();
@@ -182,7 +181,7 @@ test("hand-off: Return to chat closes the TUI and resumes at once; the host wait
     const back = Promise.all([c.req("resume"), c.req("resume")]); // twice: a second click
     await sleep(500);
     assert.equal(c.state.phase, "handoff", "the TUI still runs");
-    tui.proc.kill("SIGTERM");
+    tui.pi.child.kill("SIGTERM");
     await back;
     assert.equal(c.state.phase, "idle");
     assert.deepEqual(users(h), ["said in the TUI"]);
@@ -194,17 +193,22 @@ test("hand-off: Return to chat closes the TUI and resumes at once; the host wait
   }
 });
 
-test("hand-off: a TUI without the lock extension that runs on after Return to chat: the chat opens the session with a warning", async () => {
+test("hand-off: a TUI without the lock extension that runs on after Return to chat: the chat warns of it, and opens the session unless somebody else holds it", async () => {
   const { h } = await handoffHost("ho-no-extension");
   try {
     const c = h.client;
     await c.waitFor(idle, 10_000);
     const { argv } = await c.req("handoff");
     const tui = await startTerminalPi(h, argv, { extension: false });
+    const stillRuns = `Pi's terminal UI is still running (pid ${tui.pi.pid}). Quit it there: two Pi processes writing one session corrupt it.`;
     await c.req("resume");
     await c.waitFor(idle, 10_000);
-    assert.equal(warnings(h).length, 1);
-    assert.match(warnings(h)[0]!, new RegExp(`terminal UI is still running \\(pid ${tui.proc.pid}\\)`));
+    assert.deepEqual(warnings(h), [stillRuns]);
+    const { sessionFile } = await c.req("handoff");
+    writeFileSync(lockPath(sessionFile), JSON.stringify({ pid: process.pid, chat: "c-other", terminal: null, startedAt: 1 }));
+    await c.req("resume");
+    assert.equal(c.state.conflict.chat, "c-other");
+    assert.equal(warnings(h).filter((w) => w === stillRuns).length, 2);
     h.artifact("handoff-no-extension");
   } finally {
     await h.stop();

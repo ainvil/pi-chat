@@ -101,7 +101,7 @@ async function serve(a: Args): Promise<void> {
   const attachments = new Attachments(join(stateDir, "attachments", chatId));
   const term = new Terminal(process.stdout, process.stdin);
   const chat = new Chat({
-    chat: chatId, cwd, session, adapter, terminal: terminalId, log,
+    chat: chatId, cwd, session, adapter, log,
     imageDir: join(stateDir, "images", chatId),
     attachments,
     stateDir,

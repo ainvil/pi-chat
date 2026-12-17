@@ -74,9 +74,8 @@ test("session lock: of contenders at the same instant, exactly one gets it, what
 
 test("session lock: on a file system without hard links, a free lock and a dead process's are taken, and a live one's stays", () => {
   const session = join(realpathSync(mkdtempSync(join(tmpdir(), "pich-lock-nolinks-"))), "chat.jsonl");
-  const me = { chat: "c-mine", terminal: "t1" };
-  const mine = { ...me, pid: process.pid, stamp: processStamp(process.pid) };
-  const held = () => {
+  const mine = { chat: "c-mine", terminal: process.env.HC_TERMINAL_ID ?? null, pid: process.pid, stamp: processStamp(process.pid) };
+  const lockWithoutTime = () => {
     const { startedAt, ...lock } = readLock(session)!;
     return lock;
   };
@@ -86,14 +85,14 @@ test("session lock: on a file system without hard links, a free lock and a dead 
   });
   syncBuiltinESMExports(); // registry.ts imports it by name
   try {
-    assert.equal(takeLock(session, me), null);
-    assert.deepEqual(held(), mine, "a free lock");
+    assert.equal(takeLock(session, "c-mine"), null);
+    assert.deepEqual(lockWithoutTime(), mine, "a free lock");
     writeFileSync(lockPath(session), JSON.stringify({ ...mine, pid: spawnSync("true").pid, chat: "c-dead" }));
-    assert.equal(takeLock(session, me), null);
-    assert.deepEqual(held(), mine, "a dead process's lock");
+    assert.equal(takeLock(session, "c-mine"), null);
+    assert.deepEqual(lockWithoutTime(), mine, "a dead process's lock");
     const other: LockInfo = { pid: living.pid!, chat: "c-other", terminal: "t9", startedAt: 1 };
     writeFileSync(lockPath(session), JSON.stringify(other));
-    assert.deepEqual(takeLock(session, me), other);
+    assert.deepEqual(takeLock(session, "c-mine"), other);
     assert.deepEqual(readLock(session), other, "a live process's lock");
     assert.equal(link.mock.callCount(), 3, "each time, a hard link was tried first");
   } finally {
