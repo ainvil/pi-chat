@@ -30,6 +30,9 @@ The goal is a host on a server, with the mods in the app on a Mac.
   Mermaid turned into a self-contained SVG, diffs and tool output as lines.
 - Reports Herdr status with OSC 7501, turns `hc send` input on its stdin
   into messages, and prints a plain transcript for `hc read` (`terminal.ts`).
+- Starts with `start.js`, which loads `main.ts`.
+  Since `start.js` is plain JavaScript, it runs even if Node can't load TypeScript or one of the host's packages.
+  If the host can't start, it prints the reason last, after `herdr-chat-host: `, and the chat shows that reason.
 - Claims its chat first: one host process per chat, a second one refuses
   (`claim.ts`; protocol.md "One host per chat"). So two starts at once (a restart's
   two paths, two windows, a stale terminal list) give one host and one Pi on the session.
@@ -46,7 +49,7 @@ The goal is a host on a server, with the mods in the app on a Mac.
 
 The chat takes its host's terminal from the registry's `terminal` (`connection.js` `registeredHost`), never from the first terminal that carries the chat's label.
 The chat acts on that terminal when it hides the pane, sets the labels, marks the chat as seen or restarts the host.
-If a host that the chat started ends before the chat has connected to it, the chat shows the host's exit code and the last lines that it printed (`connection.js` `checkStart`).
+If a host that the chat started ends before the chat has connected to it, the chat shows why (`connection.js` `checkStart`).
 It also shows an error if the host isn't in the registry after 60 s.
 Either way, the chat doesn't start another host until the user clicks Retry.
 Every 30 s, each open chat looks for leftover host terminals and ends them (`main.js` `sweepOrphans`): a host whose chat has no pane any more, a second host of a chat, and a shell that herdr-core started in place of a host.

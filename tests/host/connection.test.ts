@@ -1,5 +1,6 @@
-// How a chat starts its host, and what it shows if that fails (herdr-app/mods/chat/connection.js). The hosts are real,
-// with the fake pi. The Herdr app and herdr-core are stand-ins, and so is the clock that the chat reads.
+// How a chat starts its host, and what it shows if that fails (herdr-app/mods/chat/connection.js). The host is the real
+// one, with the fake pi, unless a test gives a shell script to run in its place. The Herdr app and herdr-core are
+// stand-ins, and so is the clock that the chat reads.
 import { test } from "node:test";
 import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
@@ -66,27 +67,21 @@ type Terminal = {
   proc: ChildProcess;
 };
 
-async function until(what: string, done: () => boolean): Promise<void> {
-  for (const t0 = performance.now(); !done(); await sleep(10)) if (performance.now() - t0 > 30_000) throw new Error(`not within 30 s: ${what}`);
-}
-
 /** The Herdr app and herdr-core. A test can give a shell script to run in place of the host. */
 class App {
   home = realpathSync(mkdtempSync(join(tmpdir(), "pich-start-")));
   stateDir = join(this.home, "data", "pi-chat");
   terminals: Terminal[] = [];
-  /** Why hc itself doesn't run, if it doesn't. */
-  noHc: string | null = null;
-  /** A command of hc that fails because it doesn't reach the core. */
-  failing: string | null = null;
+  /** The commands of hc that fail: each with what hc prints, or with the app's error if hc itself doesn't run. */
+  failing: Record<string, string | Error> = {};
+  private t: TestContext;
   private chats: Connection[] = [];
-  private clock: TestContext["mock"]["timers"];
   private rounds = 0;
 
   constructor(t: TestContext, host?: string) {
     current = this;
-    this.clock = t.mock.timers;
-    this.clock.enable({ apis: ["Date"], now: Date.now() });
+    this.t = t;
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
     for (const dir of ["mods/pi-chat", "data/pi-chat"]) mkdirSync(join(this.home, dir), { recursive: true });
     if (host !== undefined) writeFileSync(join(this.home, "herdr-chat-host"), `#!/bin/sh\n${host}\n`, { mode: 0o755 });
     writeFileSync(join(this.home, "mods/pi-chat/config.json"), JSON.stringify({ host: host === undefined ? HOST : join(this.home, "herdr-chat-host"), node: process.execPath, pi: FAKE_PI }));
@@ -115,16 +110,22 @@ class App {
     return { conn, seen };
   }
 
-  /** Lets this much time pass for the chat, and then lets it look for its host some times. */
+  /** Waits until the check doesn't throw any more. */
+  until(check: () => void): Promise<void> {
+    return this.t.waitFor(check, { interval: 10, timeout: 30_000 });
+  }
+
+  /** Lets this much time pass for the chat, and then lets the chat look for its host a few times. */
   async pass(ms: number): Promise<void> {
-    this.clock.tick(ms);
+    this.t.mock.timers.tick(ms);
     const from = this.rounds;
-    await until("the chat looked for its host again", () => this.rounds > from + 10);
+    await this.until(() => assert.ok(this.rounds > from + 10));
   }
 
   async hc([command, ...args]: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
-    if (this.noHc) throw new Error(this.noHc);
-    if (command === this.failing) return { code: 1, stdout: "", stderr: "no core" };
+    const failure = this.failing[command!];
+    if (failure instanceof Error) throw failure;
+    if (failure !== undefined) return { code: 1, stdout: "", stderr: failure };
     if (command === "run") return { code: 0, stdout: JSON.stringify({ address: this.run(args).address }), stderr: "" };
     const { proc, printed, listed, ...fields } = this.terminals.find((x) => x.address === args[0])!;
     return { code: 0, stdout: command === "get" ? JSON.stringify(fields) : printed, stderr: "" };
@@ -144,22 +145,23 @@ class App {
     setTimeout(() => (terminal.listed = true), 100).unref(); // the app learns of a new terminal a moment late
     for (const out of [proc.stdout, proc.stderr]) out.on("data", (d) => (terminal.printed += d));
     proc.on("close", (code, signal) => {
-      // The core starts a shell in the terminal of a program that was killed.
-      if (signal) Object.assign(terminal, { argv: ["/bin/bash"], printed: "$ " });
-      else Object.assign(terminal, { state: "finished", exit_code: code });
+      // If a signal from outside ends the program, the core starts a shell in its terminal. After `hc kill`, for which
+      // SIGHUP stands here, the terminal is finished.
+      if (signal && signal !== "SIGHUP") Object.assign(terminal, { argv: ["/bin/bash"], printed: "$ " });
+      else Object.assign(terminal, { state: "finished", exit_code: code, signal: signal && 1 });
     });
     return terminal;
   }
 }
 
-const becomes = (conn: Connection, status: string) => until(`the chat is ${status}`, () => conn.status === status);
+const becomes = (conn: Connection, status: string) => current.until(() => assert.equal(conn.status, status));
 
 test("a host that can't start: the chat says why, and starts no other host until Retry", async (t) => {
   const app = new App(t);
   app.env({ NODE_OPTIONS: "--no-experimental-strip-types" }); // a Node that doesn't run TypeScript, like Node 20
   const { conn } = app.open();
   await becomes(conn, "failed");
-  assert.match(conn.error, /^The chat's host failed to start \(code 1\): TypeError \[ERR_UNKNOWN_FILE_EXTENSION\]: Unknown file extension "\.ts" for \S+main\.ts\nNode\.js v\S+$/);
+  assert.match(conn.error, /^The chat's host failed to start \(code 1\): .*host\/main\.ts.* \(Node v[\d.]+\)$/);
   await app.pass(600_000);
   assert.equal(conn.status, "failed");
   assert.equal(app.terminals.length, 1);
@@ -169,22 +171,21 @@ test("a host that can't start: the chat says why, and starts no other host until
   assert.equal(app.terminals.length, 2);
 });
 
-test("a host that ends without a word, or is killed, while it starts: the chat says that it failed", async (t) => {
-  const app = new App(t, '[ "$3" != c-hangs ] || exec sleep 600; exit 4');
-  const { conn } = app.open("c-ends");
-  await becomes(conn, "failed");
-  assert.equal(conn.error, "The chat's host failed to start (code 4)");
-  const { conn: killed } = app.open("c-hangs");
-  await until("its host runs", () => app.terminals.length === 2);
-  app.terminals[1]!.proc.kill("SIGKILL");
-  await becomes(killed, "failed");
-  assert.equal(killed.error, "The chat's host failed to start");
+test("a host that is killed while it starts: the chat says so", async (t) => {
+  const app = new App(t, "exec sleep 600");
+  for (const [i, signal] of (["SIGKILL", "SIGHUP"] as const).entries()) {
+    const { conn } = app.open(`c-${i}`);
+    await app.until(() => assert.equal(app.terminals.length, i + 1));
+    app.terminals[i]!.proc.kill(signal);
+    await becomes(conn, "failed");
+    assert.equal(conn.error, "The chat's host was killed while it started", signal);
+  }
 });
 
 test("a host that doesn't register: the chat says so after 60 s, and connects if it does later", async (t) => {
   const app = new App(t, `until [ -e go ]; do sleep 0.05; done; exec "${HOST}" "$@"`);
   const { conn } = app.open();
-  await until("its host runs", () => app.terminals.length === 1);
+  await app.until(() => assert.equal(app.terminals.length, 1));
   await app.pass(59_000);
   assert.equal(conn.status, "starting");
   await app.pass(2000);
@@ -219,22 +220,22 @@ test("two windows open a chat at once: both connect to its one host, and neither
   const app = new App(t);
   const windows = [app.open(), app.open()];
   for (const { conn } of windows) await becomes(conn, "connected");
-  await until("the second host is refused", () => app.terminals.some((x) => x.exit_code === 3));
+  await app.until(() => assert.ok(app.terminals.some((x) => x.exit_code === 3))); // the second host is refused
   assert.deepEqual(windows.map((w) => w.seen), [["starting", "connected"], ["starting", "connected"]]);
   assert.equal(app.terminals.length, 2);
 });
 
-test("another host has the chat but doesn't register: the chat waits 8 s for it, then says who has the chat", async (t) => {
+test("another host has the chat but doesn't register: the chat waits 8 s for it, then says which host to end", async (t) => {
   const app = new App(t);
   const other = claimChat(app.stateDir, "c-test", "t9");
   assert.ok(other.ok);
   const { conn } = app.open();
-  await until("the chat's own host is refused", () => app.terminals[0]?.exit_code === 3);
+  await app.until(() => assert.equal(app.terminals[0]?.exit_code, 3)); // the chat's own host is refused
   await app.pass(7000);
   assert.equal(conn.status, "starting");
   await app.pass(1000);
   assert.equal(conn.status, "failed");
-  assert.equal(conn.error, `The chat's host failed to start (code 3): herdr-chat-host: chat c-test already has a host (pid ${process.pid}, terminal t9): not starting a second one`);
+  assert.equal(conn.error, `Another host has this chat but doesn't answer. End that host, then click Retry.\nchat c-test already has a host (pid ${process.pid}, terminal t9): not starting a second one`);
   assert.equal(app.terminals.length, 1);
   other.release();
   conn.restart();
@@ -253,66 +254,60 @@ test("a host that ends just after the chat connected: the chat says that it stop
   await becomes(conn, "connected");
 });
 
-test("hc doesn't run: the chat says so, and starts its host on Retry", async (t) => {
+test("hc doesn't start the host: the chat says why, and starts its host on Retry", async (t) => {
   const app = new App(t);
-  app.noHc = "hc run: timed out after 30 s";
   const { conn } = app.open();
-  await becomes(conn, "failed");
-  assert.equal(conn.error, "couldn't start the host: hc run: timed out after 30 s");
-  app.noHc = null;
+  const causes: [failure: string | Error, shown: string][] = [
+    [new Error("cannot run hc: No such file or directory (os error 2)"), "couldn't start the host: cannot run hc: No such file or directory (os error 2)"],
+    ["error: unexpected argument '--keep' found", "couldn't start the host: error: unexpected argument '--keep' found"],
+    ['{"error":{"kind":"spawn_failed","message":"cannot start \\"/usr/bin/env\\": No such file or directory (os error 2)"}}',
+      `The chat's folder ${app.home} doesn't exist (a deleted worktree?). Open the chat in a space whose folder exists.`],
+  ];
+  for (const [failure, shown] of causes) {
+    app.failing = { run: failure };
+    conn.restart();
+    await app.until(() => assert.deepEqual([conn.status, conn.error], ["failed", shown]));
+  }
+  app.failing = {};
   conn.restart();
   await becomes(conn, "connected");
   assert.equal(app.terminals.length, 1);
 });
 
-test("hc fails just after the host ended: the chat shows hc's error, asks again, and still says why the host ended", async (t) => {
+test("hc fails after the host ended: the chat asks it again, for 60 s at most", async (t) => {
   const app = new App(t, "echo the reason; exit 1");
-  app.failing = "get";
+  const failure = '{"error":{"kind":"unreachable","message":"no core"}}';
+  app.failing = { get: failure };
   const { conn } = app.open();
-  await until("its host ended", () => app.terminals[0]?.state === "finished");
+  await app.until(() => assert.equal(app.terminals[0]?.state, "finished"));
   for (const command of ["get", "read"]) {
-    app.failing = command;
+    app.failing = { [command]: failure };
     await app.pass(0);
-    assert.deepEqual([conn.status, conn.error], ["connecting", "no core"]);
+    assert.equal(conn.status, "starting");
   }
-  app.failing = null;
+  app.failing = {};
   await becomes(conn, "failed");
   assert.equal(conn.error, "The chat's host failed to start (code 1): the reason");
+  app.failing = { get: failure };
+  conn.restart();
+  await app.until(() => assert.equal(app.terminals[1]?.state, "finished"));
+  await app.pass(61_000);
+  assert.deepEqual([conn.status, conn.error], ["failed", "The chat can't find out what happened to its host: no core"]);
 });
 
-test("the error has what the host said, without the stack and the fields that Node prints around it", async (t) => {
-  const node = (line: string, error: string, fields = "") => `node:internal/modules/esm/get_format:189
-  ${line}
-        ^
-
-${error}
-    at Object.getFileProtocolModuleFormat [as file:] (node:internal/modules/esm/get_format:189:9)
-    at async ModuleJob._link (node:internal/modules/esm/module_job:110:19)${fields}
-
-Node.js v20.19.0
-`;
-  const said: Record<string, [printed: string, shown: string]> = {
-    "Node 20": [
-      node("throw new ERR_UNKNOWN_FILE_EXTENSION(ext, filepath);", 'TypeError [ERR_UNKNOWN_FILE_EXTENSION]: Unknown file extension ".ts" for /pi-chat/host/main.ts', " {\n  code: 'ERR_UNKNOWN_FILE_EXTENSION'\n}"),
-      'TypeError [ERR_UNKNOWN_FILE_EXTENSION]: Unknown file extension ".ts" for /pi-chat/host/main.ts\nNode.js v20.19.0',
-    ],
-    "an error of several lines": [
-      node("throw err;", "Error: Cannot find module './buffer-util'\nRequire stack:\n- /pi-chat/node_modules/ws/lib/receiver.js\n- /pi-chat/node_modules/ws/lib/websocket.js", " {\n  code: 'MODULE_NOT_FOUND',\n  requireStack: [\n    '/pi-chat/node_modules/ws/lib/receiver.js'\n  ]\n}"),
-      "Error: Cannot find module './buffer-util'\nRequire stack:\n- /pi-chat/node_modules/ws/lib/receiver.js\n- /pi-chat/node_modules/ws/lib/websocket.js\nNode.js v20.19.0",
-    ],
-    "the host's own error, after a warning of Node's": [
-      "(node:4121) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\nherdr-chat-host: EACCES: permission denied, mkdir '/pi-chat/logs'\n",
-      "herdr-chat-host: EACCES: permission denied, mkdir '/pi-chat/logs'",
-    ],
-    "no Node": ["/pi-chat/bin/herdr-chat-host: 12: exec: /nope/node: not found\n", "/pi-chat/bin/herdr-chat-host: 12: exec: /nope/node: not found"],
-    "many lines": ["1\n2\n3\n4\n5\n6\n7\n8\n", "3\n4\n5\n6\n7\n8"],
-  };
-  const app = new App(t, 'cat "$3"; exit 1'); // (its third argument is the chat)
-  for (const [i, [what, [printed, shown]]] of Object.entries(said).entries()) {
-    writeFileSync(join(app.home, `c-${i}`), printed);
+test("the error is what the host said about it, or else the last lines that it printed", async (t) => {
+  const printed: [text: string, shown: string][] = [
+    ["(node:4121) ExperimentalWarning: Type Stripping is an experimental feature\nError: no\n    at main.ts:1:1\n\nherdr-chat-host: Cannot find module 'x'\nRequire stack:\n- y.js", ": Cannot find module 'x'\nRequire stack:\n- y.js"],
+    ["/pi-chat/bin/herdr-chat-host: 12: exec: /nope/node: not found\n", ": /pi-chat/bin/herdr-chat-host: 12: exec: /nope/node: not found"],
+    ["1\n2\n3\n4\n5\n6\n7\n8\n", ": 3\n4\n5\n6\n7\n8"],
+    ["", ""],
+  ];
+  const app = new App(t, 'cat "$3"; exit 4'); // (its third argument is the chat)
+  for (const [i, [text, shown]] of printed.entries()) {
+    writeFileSync(join(app.home, `c-${i}`), text);
     const { conn } = app.open(`c-${i}`);
     await becomes(conn, "failed");
-    assert.equal(conn.error, `The chat's host failed to start (code 1): ${shown}`, what);
+    assert.equal(conn.error, `The chat's host failed to start (code 4)${shown}`);
   }
 });
 

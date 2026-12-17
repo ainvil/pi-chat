@@ -2,7 +2,7 @@
 
 import { div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { appHome, settings } from "herdr";
+import { appHome, hc, settings } from "herdr";
 
 export const MOD = "pi-chat"; // the folder: mods/pi-chat (also the pane title)
 export const icon = (name, size = 14) => svg(`mods/${MOD}/icons/${name}.svg`).size(size).flex_none();
@@ -211,6 +211,18 @@ export function typedText(it, text = it?.text ?? "") {
 
 export function message(e) {
   return String(e?.message ?? e ?? "error");
+}
+
+/** What an hc command prints. If the command fails, this throws the error that hc reports: its message, and its `kind`. */
+export async function hcOutput(...args) {
+  const r = await hc(args);
+  if (r.code === 0) return r.stdout;
+  const text = (r.stderr || r.stdout).trim();
+  let error = null;
+  try {
+    error = JSON.parse(text).error;
+  } catch {}
+  throw Object.assign(new Error(error?.message ?? (text || `hc ${args[0]}: exit ${r.code}`)), { kind: error?.kind });
 }
 
 // A one-line label button.
