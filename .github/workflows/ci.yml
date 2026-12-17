@@ -49,8 +49,24 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --ignore-scripts # (the box has no network)
+      # Building the test box's image downloads 200 MB from Ubuntu's package server, which can take over 10 minutes.
+      # So the image stays in GitHub's cache until one of its files changes.
+      - name: make the cache's key from the image's files
+        id: image
+        if: matrix.os == 'Linux'
+        # (hashFiles() doesn't notice if a file only gets a new name)
+        run: echo "key=box-image-$(git rev-parse HEAD:tests/box/Dockerfile HEAD:tests/box/image | git hash-object --stdin)" >>"$GITHUB_OUTPUT"
       - if: matrix.os == 'Linux'
-        run: tests/box/box up ci . # (builds the image first)
+        uses: actions/cache@v6
+        with:
+          path: ~/box-image.tar
+          key: ${{ steps.image.outputs.key }}
+      - name: start the test box
+        if: matrix.os == 'Linux'
+        run: |
+          docker load -i ~/box-image.tar || echo "The cache doesn't have the image."
+          tests/box/box up ci . # (builds the image if docker doesn't have it)
+          [ -f ~/box-image.tar ] || docker save -o ~/box-image.tar herdr-chat-box
       - name: install Herdr, in the versions of the test box
         if: matrix.os == 'macOS'
         run: |
