@@ -467,15 +467,16 @@ if want narrow; then
   CHAT=$(open_chat narrow)
   ready
   do_ layout.toggle --id sidebar
-  resize() { osascript -e "tell application \"System Events\" to tell (first process whose unix id is $APP_PID) to set size of window 1 to {$1, 820}" >/dev/null 2>&1; }
-  if needs_frames "the footer's size steps (measured while drawing)" && resize 900; then
+  if ! resize 900 820; then
+    skip "the footer's size steps (the window can't be resized)"
+  elif needs_frames "the footer's size steps (measured while drawing)"; then
     for spec in 262:xs 342:sm 442:md 622:md 1280:full; do
       W=${spec%%:*}; T=${spec##*:}
-      resize "$W"; sleep 1.2; cmd hover:; draw
+      resize "$W" 820; sleep 1.2; cmd hover:; draw
       expect '[ "$(d "d[\"footerTier\"]")" = "$T" ]' "a $((W - 18)) px chat: footer \"$T\" (width $(d 'd["width"]'))" 8
       case $T in xs|sm) expect '[ "$(d "d[\"footerStatuses\"][\"shown\"]")" = "[]" ] && [ "$(d "d[\"footerStatuses\"][\"extra\"]")" -ge 2 ]' "every status is in \"+N\" ($(d 'd["footerStatuses"]'))" 5 ;; esac
       shot "fix1-16-footer-$W" 0.4
     done
   fi
-  resize 1280 || true; do_ layout.toggle --id sidebar # (a minimized window has nothing to resize)
+  resize 1280 820 || true; do_ layout.toggle --id sidebar # (a minimized window has nothing to resize)
 fi
