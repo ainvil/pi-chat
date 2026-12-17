@@ -21,7 +21,7 @@ FAKE_PI_SCENARIO=tests/fake-pi/scenarios/tools.json \
 - `FAKE_PI_REPLAY=<fixture.jsonl>`: replay a recorded real session instead (see "Replay mode").
 - `FAKE_PI_SPEED=<n>`: divides every wait by `n`, including the `timeout` a dialog advertises. Scenarios are written at real speed; tests use 1–5.
 - `HERDR_CHAT_HANDOFF=<file>` (outside the host, without `HERDR_CHAT_HOST=1`): like the herdr-chat-lock extension in a hand-off TUI, it writes `{sessionFile, pid, at}` there whenever it opens a session (start, `new_session`, `switch_session`).
-- `FAKE_PI_LOG=<file>`: appends every command fake-pi receives, one JSON per line, after a first `{"type":"_start", pid, ppid, argv, env: {HERDR_CHAT_HOST, HC_TERMINAL_ID}, cwd}` line (`ppid`: the host that started it). Use it to assert what the host sent, such as `clear_queue` before `abort`.
+- `FAKE_PI_LOG=<file>`: appends every command fake-pi receives, one JSON per line, after a first `{"type":"_start", pid, ppid, argv, env: {HERDR_CHAT_HOST, HC_TERMINAL_ID}, cwd}` line (`ppid`: the host that started it). Unless a signal kills it, it appends a last `{"type":"_exit", pid}` line as it exits. Use the log to assert what the host sent, such as `clear_queue` before `abort`.
 
 Like Pi, fake-pi persists messages to its session file (a session header,
 then `message` entries, plus `session_info`, `model_change` and
@@ -66,6 +66,7 @@ Behaviour that mirrors Pi 1.5:
   "startup": [Step, ...],                   // runs at start
   "startupBlocksStdin": false,              // true: stdin is read only after "startup" ends (Pi runs session_start first)
   "historyDelayMs": 0,                      // get_messages answers after this long (not scaled): a long session being read
+  "exitDelayMs": 0,                         // fake-pi exits this long after its stdin closes (not scaled), as when an extension's session_shutdown handler is slow
   "timers": [{"after": 300, "steps": [Step, ...]}],  // after startup; use {"run": [...]} for an autonomous run
   "prompts": [{"match": "regex", "once": true, "steps": [Step, ...]}],  // the first unused match runs
   "default": [Step, ...],                   // when no prompt matches

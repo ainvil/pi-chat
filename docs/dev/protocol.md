@@ -438,6 +438,18 @@ queue: { steering: string[]; followUp: string[];
 | `new_session` | | `{}` | in `conflict`: leaves it and starts a new session |
 | `switch_session` | `path` | `{}` | a path another chat holds → stops the agent, phase `conflict` on that path (timeline emptied). In `conflict`: tries `path` |
 
+## Requests that overlap a restart
+
+A stopped Pi takes up to 2.5 s to exit.
+The host starts the next Pi only after that, so that two never write one session.
+From the request to the end of the start, the phase is `starting`.
+If other requests come in that time, the newest one decides what runs:
+
+- `resume`, `/reload` and `take_over` are answered once the Pi that runs in the end is ready, whichever request started it.
+  If a later `handoff` wins, they are answered without an error, and the phase is `handoff`.
+- `send` waits for that Pi too.
+- `handoff`, and a `switch_session` into a session that another chat holds, fail if another request overtakes them: "Another request changed the chat while Pi was stopping. Try again."
+
 ## Hand-off watch (host)
 
 - `terminal` reported: `hc` says `finished` or `not_found` → wait until the TUI pid (from the hand-off file) and any process on the session are gone → resume by itself. `hc` errors 5x in a row → falls back to the process watch below.

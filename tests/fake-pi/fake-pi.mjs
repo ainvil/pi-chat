@@ -46,6 +46,7 @@ function log(rec) {
 }
 // The first log line records how fake-pi was started (argv and the env a host sets).
 log({ type: "_start", pid: process.pid, ppid: process.ppid, argv, env: { HERDR_CHAT_HOST: process.env.HERDR_CHAT_HOST ?? null, HC_TERMINAL_ID: process.env.HC_TERMINAL_ID ?? null }, cwd: process.cwd() });
+process.on("exit", () => log({ type: "_exit", pid: process.pid }));
 
 // ---------- stdin framing (LF only, never U+2028) ----------
 let stdinBuf = Buffer.alloc(0);
@@ -74,7 +75,8 @@ function startReading() {
       }
     }
   });
-  process.stdin.on("end", () => process.exit(0));
+  // Pi waits for its extensions' session_shutdown handlers before it exits (exitDelayMs).
+  process.stdin.on("end", () => setTimeout(() => process.exit(0), scenario.exitDelayMs ?? 0));
 }
 
 // Like Pi, stay alive until stdin closes, even while nothing is scheduled.

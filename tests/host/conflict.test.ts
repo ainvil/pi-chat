@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, writeFileSync, rmSync, realpathSync, mkdtempSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { startHost, idle, sleep, Host } from "./harness.ts";
 import { readLock, lockPath } from "../../host/registry.ts";
@@ -45,6 +45,53 @@ test("conflict: a second chat on a session is refused; take_over closes the firs
   } finally {
     await b?.stop();
     await a.stop();
+  }
+});
+
+test("conflict: take_over twice: one Pi opens the session, after the first chat's Pi has exited", async () => {
+  const a = await startHost({ name: "cf-twice-a", chat: "c-a", speed: 4, scenario: { exitDelayMs: 100 } });
+  let b: Host | null = null;
+  try {
+    await a.client.waitFor(idle, 10_000);
+    const file = a.client.state.sessionFile;
+    b = await new Host({ name: "cf-twice-b", dir: a.dir, chat: "c-b", session: file, speed: 4 }).start();
+    const c = b.client;
+    await c.waitFor((x) => x.state.phase === "conflict", 10_000, "conflict");
+    await Promise.all([c.req("take_over"), c.req("take_over")]);
+    assert.equal(c.state.phase, "idle");
+    assert.equal(c.state.sessionFile, file);
+    assert.deepEqual(b.piLives, ["_start", "_exit", "_start"], "chat A's Pi, then chat B's (the two share a log)");
+    b.artifact("conflict-take-over-twice");
+  } finally {
+    await b?.stop();
+    await a.stop();
+  }
+});
+
+test("conflict: /reload or /tui right after switch_session into a held session: one of the two wins, and the other says so", async () => {
+  const h = await startHost({ name: "cf-reload", speed: 4, scenario: { exitDelayMs: 100 } });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    const own = c.state.sessionFile;
+    const held = join(dirname(own), "held.jsonl");
+    writeFileSync(lockPath(held), JSON.stringify({ pid: process.pid, chat: "c-other", terminal: "t9", startedAt: 1 }));
+    const overtaken = /Another request changed the chat while Pi was stopping/;
+    await Promise.all([assert.rejects(c.req("switch_session", { path: held }), overtaken), c.req("send", { text: "/reload" })]);
+    assert.equal(c.state.phase, "idle");
+    assert.equal(c.state.sessionFile, own);
+    assert.equal(readLock(own)!.chat, "c-test");
+    assert.deepEqual(h.piLives, ["_start", "_exit", "_start"]);
+
+    await Promise.all([c.req("switch_session", { path: held }), assert.rejects(c.req("handoff"), overtaken)]);
+    assert.equal(c.state.phase, "conflict");
+    assert.equal(c.state.sessionFile, held);
+    assert.equal(c.state.handoff, null);
+    assert.equal(readLock(own), null, "its own session is free");
+    assert.deepEqual(h.piLives, ["_start", "_exit", "_start", "_exit"]);
+    h.artifact("conflict-switch-overlap");
+  } finally {
+    await h.stop();
   }
 });
 

@@ -166,6 +166,20 @@ export class Host {
     return readFileSync(this.piLog, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
   }
 
+  /** The fake Pis' starts (`_start`) and exits (`_exit`), in order. They alternate if no two ran at once. */
+  get piLives(): string[] {
+    return this.piCommands().map((x) => x.type).filter((t) => t === "_start" || t === "_exit");
+  }
+
+  /** Waits until fake-pi's log has `n` records of this type. */
+  async waitPi(type: string, n: number, timeoutMs = 10_000): Promise<void> {
+    const t0 = Date.now();
+    while (this.piCommands().filter((x) => x.type === type).length < n) {
+      if (Date.now() - t0 > timeoutMs) throw new Error(`fake-pi never logged ${type} ${n}x: ${this.piCommands().map((x) => x.type).join(", ")}`);
+      await sleep(20);
+    }
+  }
+
   /** Waits until the transcript matches (stdout can trail the TCP stream). */
   async waitTranscript(re: RegExp, timeoutMs = 5000): Promise<void> {
     const t0 = Date.now();

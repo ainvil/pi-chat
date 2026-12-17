@@ -151,6 +151,8 @@ export class PiAdapter {
   private host: AdapterHost | null = null;
   private activity = 0;
   private probeTimer: NodeJS.Timeout | null = null;
+  /** Resolves once the Pi that `dispose` stopped last is gone. */
+  private stopped: Promise<void> = Promise.resolve();
   /**
    * The host's messages Pi hasn't echoed yet, oldest first. Pi has no message
    * ids, so its echoes are matched in the order it delivers them: a prompt at
@@ -248,14 +250,16 @@ export class PiAdapter {
     } catch {}
   }
 
-  /** Close stdin, wait, then kill the process tree. No `exited` event follows. */
+  /** Close stdin, wait, then kill the process tree. No `exited` event follows. Waits too for a Pi that an earlier call stopped. */
   async dispose(): Promise<void> {
     const pi = this.proc;
-    if (!pi) return;
-    this.proc = null;
-    if (this.probeTimer) clearTimeout(this.probeTimer);
-    this.probeTimer = null;
-    await pi.stop();
+    if (pi) {
+      this.proc = null;
+      if (this.probeTimer) clearTimeout(this.probeTimer);
+      this.probeTimer = null;
+      this.stopped = pi.stop();
+    }
+    await this.stopped;
   }
 
   /** Synchronous last resort (process exit handlers). */
