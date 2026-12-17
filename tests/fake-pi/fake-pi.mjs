@@ -48,6 +48,20 @@ function log(rec) {
 log({ type: "_start", pid: process.pid, ppid: process.ppid, argv, env: { HERDR_CHAT_HOST: process.env.HERDR_CHAT_HOST ?? null, HC_TERMINAL_ID: process.env.HC_TERMINAL_ID ?? null }, cwd: process.cwd() });
 process.on("exit", () => log({ type: "_exit", pid: process.pid }));
 
+// ---------- a model's thinking levels, by Pi's rule ----------
+const LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+function levelsOf(model) {
+  if (!model.reasoning) return ["off"];
+  const map = model.thinkingLevelMap ?? {};
+  return LEVELS.filter((l) => map[l] !== null && (map[l] !== undefined || (l !== "xhigh" && l !== "max")));
+}
+// The level that Pi uses when asked for `level`: the next higher one that the model has, else the next lower one.
+function clampLevel(model, level) {
+  const has = (l) => levelsOf(model).includes(l);
+  const i = LEVELS.indexOf(level);
+  return LEVELS.slice(i).find(has) ?? LEVELS.slice(0, i).findLast(has);
+}
+
 // ---------- stdin framing (LF only, never U+2028) ----------
 let stdinBuf = Buffer.alloc(0);
 let onCommand = () => {};
@@ -97,8 +111,8 @@ if (replayPath) {
 function runScenario() {
   const DEFAULT_MODELS = [
     model("anthropic", "claude-haiku-4-5", "Claude Haiku 4.5", true, 200000),
-    model("anthropic", "claude-sonnet-5", "Claude Sonnet 5", true, 1000000),
-    model("openai-codex", "gpt-5.6-luna", "GPT-5.6 Luna", true, 400000),
+    { ...model("anthropic", "claude-sonnet-5", "Claude Sonnet 5", true, 1000000), thinkingLevelMap: { xhigh: "xhigh", max: "max" } },
+    { ...model("openai-codex", "gpt-5.6-luna", "GPT-5.6 Luna", true, 400000), thinkingLevelMap: { off: "none", minimal: null, low: "low", medium: "medium", high: "high", xhigh: "xhigh", max: "max" } },
     model("local", "tiny", "Tiny (no reasoning)", false, 8000, ["text"]),
   ];
   const models = scenario.models ?? DEFAULT_MODELS;
@@ -121,9 +135,10 @@ function runScenario() {
   // As Pi: <agent dir>/sessions/--<cwd>--/ ($PI_CODING_AGENT_DIR, as the E2E sets it; else a temp dir, never ~/.pi).
   const sessionDir = flag("--session-dir") ?? join(process.env.PI_CODING_AGENT_DIR ? join(process.env.PI_CODING_AGENT_DIR, "sessions") : join(tmpdir(), "fake-pi-sessions"), "--" + cwd.replace(/^\//, "").replace(/[/\\:]/g, "-") + "--");
 
+  const startModel = findModel(flag("--model")) ?? findModel(scenario.model) ?? models[0];
   const S = {
-    model: findModel(flag("--model")) ?? findModel(scenario.model) ?? models[0],
-    thinkingLevel: flag("--thinking") ?? scenario.thinkingLevel ?? "low",
+    model: startModel,
+    thinkingLevel: clampLevel(startModel, flag("--thinking") ?? scenario.thinkingLevel ?? "low"),
     sessionFile: null,
     sessionId: randomUUID(),
     sessionName: flag("--name") ?? scenario.sessionName ?? null,
@@ -160,7 +175,11 @@ function runScenario() {
       if (e.type === "message" && e.message) msgs.push(e.message);
       else if (e.type === "custom_message") msgs.push({ role: "custom", customType: e.customType, content: e.content, display: e.display, timestamp: Date.parse(e.timestamp) || Date.now() });
       else if (e.type === "session_info") name = e.name ?? null;
+      // As Pi: a session brings back its level, and its model if the command line names none.
+      else if (e.type === "model_change" && !flag("--model")) S.model = findModel(`${e.provider}/${e.modelId}`) ?? S.model;
+      else if (e.type === "thinking_level_change") S.thinkingLevel = e.thinkingLevel;
     }
+    S.thinkingLevel = clampLevel(S.model, S.thinkingLevel);
     S.lastEntryId = last;
     S.headerWritten = true;
     return { msgs, name };
@@ -567,6 +586,15 @@ function runScenario() {
     emitQueue();
   }
 
+  // As Pi: the level is fitted to the model, and only a change is written and announced.
+  function setLevel(asked) {
+    const level = clampLevel(S.model, asked);
+    if (level === S.thinkingLevel) return;
+    S.thinkingLevel = level;
+    persistEntry({ type: "thinking_level_change", thinkingLevel: level });
+    out({ type: "thinking_level_changed", level });
+  }
+
   function getState() {
     return {
       ...(S.model ? { model: S.model } : {}),
@@ -666,18 +694,18 @@ function runScenario() {
     },
     get_commands(rec) { respond(rec.id, "get_commands", { commands: scenario.commands ?? DEFAULT_COMMANDS }); },
     get_available_models(rec) { respond(rec.id, "get_available_models", { models }); },
-    set_model(rec) {
+    async set_model(rec) {
       const m = models.find((x) => x.provider === rec.provider && x.id === rec.modelId);
       if (!m) return respond(rec.id, "set_model", undefined, `Model not found: ${rec.provider}/${rec.modelId}`);
+      await sleepRaw(20); // As Pi, which first checks the login: until then it answers about the old model.
       S.model = m;
       persistEntry({ type: "model_change", provider: m.provider, modelId: m.id });
+      setLevel(S.thinkingLevel);
       respond(rec.id, "set_model", m);
     },
+    get_available_thinking_levels(rec) { respond(rec.id, "get_available_thinking_levels", { levels: levelsOf(S.model) }); },
     set_thinking_level(rec) {
-      const levels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
-      if (!levels.includes(rec.level)) return respond(rec.id, "set_thinking_level", undefined, `Invalid thinking level: ${rec.level}`);
-      S.thinkingLevel = S.model?.reasoning === false ? "off" : rec.level;
-      persistEntry({ type: "thinking_level_change", thinkingLevel: S.thinkingLevel });
+      setLevel(rec.level);
       respond(rec.id, "set_thinking_level");
     },
     get_session_stats(rec) { respond(rec.id, "get_session_stats", stats()); },
@@ -850,6 +878,8 @@ function runReplay(path) {
       return;
     }
     const list = answers.get(rec.type);
+    // A recording made before the host asked for the thinking levels: they follow from its model.
+    if (!list && rec.type === "get_available_thinking_levels") return respond(rec.id, rec.type, { levels: levelsOf(answers.get("get_state")[0].rec.data.model) });
     if (!list || !list.length) return respond(rec.id, rec.type, undefined, `fake-pi replay: no recorded ${rec.type}`);
     // The latest recorded answer at or before the playback position, else the first.
     let pick = list[0];

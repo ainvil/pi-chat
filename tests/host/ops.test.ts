@@ -28,10 +28,10 @@ test("models, model and thinking pickers, built-ins: /model, /thinking, /name, /
     await c.waitFor((x) => x.state.thinking === "high", 2000);
 
     // Built-ins typed in the composer (or sent by hc send).
+    assert.equal((await c.req("send", { text: "/thinking max" })).disposition, "handled");
+    await c.waitFor((x) => x.state.thinking === "max", 2000, "/thinking");
     assert.equal((await c.req("send", { text: "/model local/tiny" })).disposition, "handled");
     await c.waitFor((x) => x.state.model.id === "tiny", 2000, "/model");
-    assert.equal((await c.req("send", { text: "/thinking low" })).disposition, "handled");
-    await c.waitFor((x) => x.state.thinking === "off", 2000, "/thinking on a model without reasoning stays off");
     await c.req("send", { text: "/name Refactor auth" });
     await c.waitFor((x) => x.state.sessionName === "Refactor auth", 2000, "/name");
     await c.req("send", { text: "/model" });
@@ -55,6 +55,65 @@ test("models, model and thinking pickers, built-ins: /model, /thinking, /name, /
     assert.ok(!existsSync(lockPath(oldFile)), "old lock released");
     assert.ok(existsSync(lockPath(c.state.sessionFile)), "new lock taken");
     h.artifact("builtins-and-pickers");
+  } finally {
+    await h.stop();
+  }
+});
+
+test("thinking levels: those of Pi's model, from the start and after each change of the model or the session", async () => {
+  const h = await startHost({ name: "levels", speed: 4 });
+  try {
+    const c = h.client;
+    const haiku = ["off", "minimal", "low", "medium", "high"];
+    const luna = ["off", "low", "medium", "high", "xhigh", "max"];
+    await c.waitFor(idle, 10_000);
+    assert.deepEqual(c.state.thinkingLevels, haiku);
+
+    await c.req("send", { text: "hello" }); // the session's file exists from here on, and takes the change of model
+    await c.waitFor((x) => idle(x) && x.items.length === 2, 5000);
+    const first = c.state.sessionFile;
+    await c.req("set_model", { model: "openai-codex/gpt-5.6-luna" });
+    assert.deepEqual(c.state.thinkingLevels, luna);
+    await c.req("new_session");
+    await c.req("set_model", { model: "local/tiny" });
+    assert.deepEqual(c.state.thinkingLevels, [], "a model without reasoning");
+    await c.req("switch_session", { path: first });
+    assert.equal(c.state.model.id, "gpt-5.6-luna");
+    assert.deepEqual(c.state.thinkingLevels, luna);
+    h.artifact("thinking-levels");
+  } finally {
+    await h.stop();
+  }
+});
+
+test("a thinking level that the model lacks is refused with the ones it has, and Pi keeps its level", async () => {
+  const h = await startHost({ name: "level-refused", speed: 4 });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    await assert.rejects(c.req("set_thinking", { level: "xhigh" }), /Pi has no thinking level "xhigh" for this model, only off, minimal, low, medium, high$/);
+    await assert.rejects(c.req("send", { text: "/thinking High" }), /Pi has no thinking level "High" for this model/);
+    assert.equal(c.state.thinking, "low");
+    await c.req("set_model", { model: "local/tiny" });
+    await assert.rejects(c.req("send", { text: "/thinking low" }), /Pi has no thinking levels for this model$/);
+    assert.deepEqual(h.piCommands().filter((x) => x.type === "set_thinking_level" || x.type === "prompt"), [], "Pi got neither a level nor the text as a prompt");
+  } finally {
+    await h.stop();
+  }
+});
+
+test("a thinking level sent right behind a change of the model is checked against the new model", async () => {
+  const h = await startHost({ name: "level-after-model", speed: 4 });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    await Promise.all([c.req("set_model", { model: "openai-codex/gpt-5.6-luna" }), c.req("set_thinking", { level: "max" })]);
+    assert.equal(c.state.thinking, "max", "the old model has no max");
+    await Promise.all([
+      c.req("set_model", { model: "anthropic/claude-haiku-4-5" }),
+      assert.rejects(c.req("set_thinking", { level: "max" }), /Pi has no thinking level "max" for this model/),
+    ]);
+    assert.equal(c.state.thinking, "high");
   } finally {
     await h.stop();
   }

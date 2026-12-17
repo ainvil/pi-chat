@@ -110,6 +110,30 @@ test("hand-off: the TUI forks and exits; the host resumes by itself on the sessi
   }
 });
 
+test("hand-off: the host watches the next one too, if it begins before pi has started after the last one", async () => {
+  const slowStart = { startup: [{ wait: 1200 }], startupBlocksStdin: true };
+  const { h, hc } = await handoffHost("ho-next", undefined, slowStart);
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    const tuiQuits = async (terminal: string) => {
+      await c.req("handoff");
+      setTerminal(hc, terminal, "live");
+      await c.req("handoff_started", { terminal });
+      setTerminal(hc, terminal, "finished");
+      await c.waitFor((x) => x.state.phase === "starting", 10_000, `${terminal} ended: the host resumes by itself`);
+    };
+    await tuiQuits("t-1");
+    await tuiQuits("t-2"); // /tui again, while pi starts
+    await c.req("resume"); // "Return to chat" closed the TUI, and the host saw that before this request came
+    await tuiQuits("t-3");
+    await c.waitFor(idle, 10_000);
+    h.artifact("handoff-next");
+  } finally {
+    await h.stop();
+  }
+});
+
 test("hand-off: the TUI's terminal is killed; the host waits for the TUI process, then resumes the same session", async () => {
   const { h, hc } = await handoffHost("ho-killed");
   try {

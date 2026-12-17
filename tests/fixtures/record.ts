@@ -87,6 +87,7 @@ class Recording {
 
   async startup(): Promise<Rec> {
     const st = await this.request({ type: "get_state" });
+    await this.request({ type: "get_available_thinking_levels" });
     await this.request({ type: "get_commands" });
     await this.request({ type: "get_session_stats" });
     await this.request({ type: "get_available_models" });
