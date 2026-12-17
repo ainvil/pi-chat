@@ -163,7 +163,7 @@ type ChatState = {
   model: { provider: string; id: string; name: string; reasoning: boolean; contextWindow: number | null;
            input: string[] } | null;
   thinking: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | null;
-  thinkingLevels: string[];      // the levels to choose from; [] = no picker and no /thinking
+  thinkingLevels: string[];      // the model's levels, lowest first; [] = it has none, or Pi hasn't answered yet: no thinking chip
   usage: { contextTokens: number | null; contextWindow: number | null; percent: number | null;
            cost: number | null } | null;
   queue: { steering: string[]; followUp: string[] };
@@ -309,7 +309,7 @@ type ToolDetail =
 | `ack_editor_text` | | `{}` | clears `state.editorText` |
 | `models` | | `{models: {provider,id,name,reasoning,enabled}[]}` | `enabled` = in the user's `enabledModels` |
 | `set_model` | `provider`, `modelId` (or `model: "provider/id"`) | `{}` | not `id`: that is the request's own id |
-| `set_thinking` | `level` | `{}` | |
+| `set_thinking` | `level` | `{}` | an error if the model lacks the level, which names those it has |
 | `compact` | `instructions?` | `{}` | |
 | `new_session` | | `{}` | then a new snapshot |
 | `set_name` | `name` | `{}` | |
@@ -394,7 +394,9 @@ Chat props are `{chat, cwd}`, plus `session` for a chat that opens on a saved se
 
 ### What decides the built-in commands
 
-- **`/thinking`** is offered only when `thinkingLevels` has levels. Without levels, the host sends it to Pi as text.
+- **`/thinking`** is in the menu for every model, as in Pi's own TUI.
+  If the model has no levels, the chat says so.
+  The host can't send the command to Pi as text: Pi's RPC mode would give it to the model as a prompt.
 - **`/tui`** runs the argv that the adapter gives: `pi --session <file>`.
 - **Terminal utilities** (`login`, `settings`, `scoped-models`) run `pi --no-session`.
   The menu entry carries this argv as `Command.argv`.
