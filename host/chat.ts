@@ -547,9 +547,20 @@ export class Chat {
     this.notice("error", msg);
   }
 
+  /**
+   * The agent ended, so its extensions' statuses, widgets and title go.
+   * The next agent doesn't know of them, so it would never clear them.
+   */
+  private clearExtensionUi(): void {
+    this.statusMap.clear();
+    this.widgetMap.clear();
+    this.set({ statuses: [], widgets: [], title: null });
+  }
+
   private onExit(ev: EventOf<"exited">): void {
     for (const t of this.startupTimers) clearTimeout(t);
     this.clearDialogs(false);
+    this.clearExtensionUi();
     const wasStarting = this.state.phase === "starting";
     this.runActive = false;
     this.expectRun = 0;
@@ -581,6 +592,7 @@ export class Chat {
     this.runActive = false;
     this.expectRun = 0;
     this.clearDialogs(false);
+    this.clearExtensionUi();
     this.timeline.closeOpen("aborted");
     this.releaseLock();
     this.dropQueue();
