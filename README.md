@@ -90,3 +90,4 @@ If a fix also changes a part that we removed, the cherry-pick stops with a confl
 
 [MIT](LICENSE), with herdr-chat's copyright notice next to ours.
 Most of the icons come from [Lucide](https://lucide.dev), and [their licence](herdr-app/mods/chat/icons/LICENSE) is next to them.
+The types in `herdr-app/types/` come from [Herdr](https://github.com/herdrdev/herdr-app), and so does [their licence](herdr-app/types/LICENSE).

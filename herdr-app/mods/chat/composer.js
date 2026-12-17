@@ -80,6 +80,7 @@ export class Composer {
     this.chips = []; // {path (null: a paste still being saved), size, label, pending}: `size` as the host reads it (protocol.md v3.7), else null
     this.drawn = []; // debug only: what each chip was last drawn as ("spinner", "thumbnail", "file"): the dump's chipsDrawn
     this.menu = null; // {kind: "slash"|"files", query, items, sel, start}
+    this.dialogKeys = false; // a select or confirm dialog is open (main.js): ↑ ↓ Enter are its own while nothing is typed
     this.history = null; // {list, i, text}
     this.focused = false;
     this.ta.on("change", (_e, cx) => {

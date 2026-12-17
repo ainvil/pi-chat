@@ -10,7 +10,7 @@
   },
   "scripts": {
     "test": "node --test --test-concurrency=4 'tests/host/*.test.ts'",
-    "typecheck": "tsc --noEmit -p .",
+    "typecheck": "tsc --noEmit -p . && tsc -p herdr-app",
     "e2e": "tests/e2e/run.sh"
   },
   "devDependencies": {

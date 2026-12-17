@@ -72,7 +72,7 @@ function images(paths, sizes, owner, c) {
 
 // Under a message: when it was, copy, and edit and resend (the person's own messages only:
 // not a report card, another agent's). Fades in on hover; the run's footer, when given, stays.
-function actions(it, footer, c, { align = "start", text } = {}) {
+function actions(it, footer, c, { align = "start", text = null } = {}) {
   const t = c.t;
   const on = it && c.hover === it.id;
   const editable = it?.kind === "user" && !it.from;

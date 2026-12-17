@@ -227,7 +227,7 @@ export async function hcOutput(...args) {
 }
 
 // A one-line label button.
-export function pill(id, label, t, { onClick, active = false, title } = {}) {
+export function pill(id, label, t, { onClick = null, active = false, title = null } = {}) {
   let el = h_flex().id(id).h(22).px(8).gap(5).items_center().rounded(6).text_size(12)
     .text_color(active ? t.foreground : t.muted).cursor_pointer()
     .hover((s) => s.bg(t.hover).text_color(t.foreground));

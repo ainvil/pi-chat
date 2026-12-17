@@ -11,6 +11,7 @@ The [README](README.md) says what the code can do today and what is missing.
 - `herdr-app/mods/`: the mods for the Herdr app (JavaScript, GPUI).
   The folder `chat` is the chat view, and `new-chat` is the command that opens a chat.
   In the app, these mods are called `pi-chat` and `new-pi-chat`.
+- `herdr-app/types/`: Herdr's own types, for the type check of the mods.
 - `bin/herdr-chat-host`: the script that starts the host.
 - `extension/`: the extension that makes pi's own terminal UI respect a chat's lock on a session.
 - `tests/host/`: `npm test`, the real host with a fake pi (`tests/fake-pi/`) and recorded sessions (`tests/fixtures/`).

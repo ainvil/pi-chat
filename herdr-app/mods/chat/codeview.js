@@ -89,7 +89,7 @@ export class OutputView extends View {
   }
 
   render() {
-    const p = this.p, t = theme();
+    const p = this.p, t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
     const owner = () => owners.get(p.owner);
     const { shown, from, gutterW } = outputLines(p.lines ?? [], p.first, OUT_CAP);
     const color = t[p.color] ?? t.muted;
