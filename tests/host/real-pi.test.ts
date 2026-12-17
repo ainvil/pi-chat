@@ -327,7 +327,7 @@ test("real pi: a compaction, the user's or pi's own, shows while it runs and rep
   const h = await start("compact", { "settings.json": JSON.stringify({ compaction: { keepRecentTokens: 1 } }) });
   try {
     const c = h.client;
-    for (const text of ["one", "two", "three"]) await ask(h, text);
+    for (const text of ["one", "two"]) await ask(h, text);
     // The test's extension asks before each compaction, so the compaction waits here for the answer.
     const compaction = async (text: string, notice: string, confirmed: boolean) => {
       await c.req("send", { text });
@@ -341,6 +341,10 @@ test("real pi: a compaction, the user's or pi's own, shows while it runs and rep
     const compact = "/compact keep the numbers";
     assert.equal(await compaction(compact, "Compacting the conversation…", false), "keep the numbers");
     assert.equal(notices(h)[0].text, "Compaction cancelled."); // the notice after it calls this an error (ainvil/pi-chat#50)
+    // The next compaction has to wait: pi's error for the cancelled one comes a few milliseconds late,
+    // and the host would take it for an error of the new one (also ainvil/pi-chat#50).
+    await ask(h, "three");
+    assert.deepEqual(sentToModel(h), ["one", "two", "three"]);
     await compaction(compact, "Compacting the conversation…", true);
     assert.match(notices(h).at(-1).text, /^Compacted the conversation: 12k → [1-9]\d*k tokens\.$/);
     await ask(h, "go on");
