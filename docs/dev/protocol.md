@@ -99,6 +99,23 @@ images, the agent), `serve` claims the chat (`host/claim.ts`):
   the registry. A restart (the old host shuts down, then the mod starts a new
   one) is unaffected.
 
+### One chat per session (the session lock)
+
+Two Pi processes that write one session file corrupt it, and Pi doesn't lock the file.
+So the host writes a lock beside it, `<session>.herdr-chat.lock` (`host/registry.ts` `takeLock`): `{pid, chat, terminal, startedAt, stamp}`.
+The `stamp` is the process's start time, like a claim's `started`.
+
+- A host takes the lock before its Pi opens the session, both when it starts Pi and at `switch_session`.
+  It removes the lock once its Pi has ended or has left the session.
+- If another live process has the lock, the host doesn't open the session (phase `conflict`, see v3.1).
+- Of several hosts that take the lock at the same moment, exactly one gets it.
+  It creates the lock with an exclusive link of a file that it wrote first, as it does for a claim.
+  A dead process's lock is in the way of that link, and only the host that has `<session>.herdr-chat.lock.next` may replace it.
+  A host takes that file in the same way, and then renames it over the lock.
+  On a file system without hard links, two hosts can still both take the lock.
+- Pi can also open a session by itself, through an extension's command or a `--session` in the user's Pi arguments.
+  If another process has the lock of that session, the chat only warns, and the lock stays as it is.
+
 ## Records: client → host
 
 ```jsonc

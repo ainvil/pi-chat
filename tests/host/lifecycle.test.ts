@@ -85,12 +85,14 @@ test("Pi doesn't start, or is killed: the chat says why, and /reload starts it",
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-start-fails-")));
   const pi = join(dir, "pi");
   writeFileSync(pi, "#!/bin/sh\necho 'Error: Unknown option: --modle' >&2\nexit 2\n", { mode: 0o755 });
-  const h = await startHost({ name: "start-fails", dir, pi });
+  const session = join(dir, "sessions", "chat.jsonl");
+  const h = await startHost({ name: "start-fails", dir, pi, session });
   try {
     const c = h.client;
     await c.waitFor((x) => x.state.phase === "error", 10_000, "the error");
     assert.equal(c.state.error, "Pi failed to start (code 2): Error: Unknown option: --modle");
     assert.match(c.items.at(-1).text, /Send a message or use \/reload to restart Pi/);
+    assert.ok(!existsSync(lockPath(session)), "the session is free for another chat");
     writeFileSync(pi, `#!/bin/sh\nexec "${FAKE_PI}" "$@"\n`);
     await c.req("send", { text: "/reload" });
     await c.waitFor(idle, 10_000, "started");

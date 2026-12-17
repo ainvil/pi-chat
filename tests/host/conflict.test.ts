@@ -4,13 +4,20 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, writeFileSync, rmSync, realpathSync, mkdtempSync } from "node:fs";
-import { join } from "node:path";
+import { copyFileSync, mkdirSync, writeFileSync, rmSync, realpathSync, mkdtempSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 import { tmpdir } from "node:os";
 import { startHost, idle, sleep, Host } from "./harness.ts";
 import { readLock, lockPath } from "../../host/registry.ts";
 
 const answered = (text: string) => (x: any) => idle(x) && x.items.some((i: any) => i.kind === "assistant" && i.text === `ok: ${text}`);
+
+/** Of two chats that went for one session at the same moment: the one that opened it, and the one that was refused. */
+function openedAndRefused(hosts: Host[]): [Host, Host] {
+  const phases = hosts.map((h) => h.client.state.phase);
+  assert.deepEqual([...phases].sort(), ["conflict", "idle"], "one chat opened the session, the other one was refused");
+  return phases[0] === "idle" ? [hosts[0]!, hosts[1]!] : [hosts[1]!, hosts[0]!];
+}
 
 test("conflict: a second chat on a session is refused; take_over closes the first chat and opens it", async () => {
   const a = await startHost({ name: "cf-a", chat: "c-a", speed: 4 });
@@ -135,5 +142,119 @@ test("conflict: a lock that doesn't name a chat is held outside any chat: take_o
   } finally {
     holder.kill("SIGKILL");
     await h.stop();
+  }
+});
+
+test("conflict: two chats' hosts start on one session at the same moment, as after a restart of the server: one opens it, the other is refused", async () => {
+  const before = await startHost({ name: "cf-race", chat: "c-a", speed: 4 });
+  await before.client.waitFor(idle, 10_000);
+  await before.client.req("send", { text: "before the restart" });
+  await before.client.waitFor(answered("before the restart"), 5000);
+  const file = before.client.state.sessionFile;
+  let hosts = [before];
+  try {
+    for (const delay of [0, 100, 300]) {
+      for (const h of hosts) h.proc.kill("SIGKILL"); // the server goes down: the session's lock stays
+      await Promise.all(hosts.map((h) => h.exited));
+      assert.ok(readLock(file), "the lock of a host that is gone");
+      const started = before.piCommands().length;
+      hosts = ["c-a", "c-b"].map((chat) => new Host({ name: "cf-race", dir: before.dir, chat, session: file, speed: 4 }));
+      hosts[0]!.spawn();
+      await sleep(delay);
+      hosts[1]!.spawn();
+      for (const h of hosts) {
+        await h.registered();
+        h.client = await h.connect();
+        await h.client.waitFor((x) => idle(x) || x.state.phase === "conflict", 10_000);
+      }
+      const [a, b] = openedAndRefused(hosts);
+      assert.deepEqual(b.client.state.conflict, { chat: a.chat, terminal: null, pid: a.proc.pid });
+      assert.equal(readLock(file)!.pid, a.proc.pid);
+      const pis = before.piCommands().slice(started).filter((x) => x.type === "_start");
+      assert.deepEqual(pis.map((x) => x.ppid), [a.proc.pid], `one Pi, the second host ${delay} ms after the first`);
+      await a.client.waitFor(answered("before the restart"), 5000);
+      a.artifact(`conflict-start-race-${delay}`, { refused: b.client.state });
+    }
+  } finally {
+    for (const h of hosts) await h.stop();
+  }
+});
+
+test("conflict: two chats switch to one session at the same moment: one opens it, the other is refused", async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-cf-sw-race-")));
+  const session = join(dir, "sessions", "chat.jsonl");
+  mkdirSync(dirname(session));
+  writeFileSync(session, JSON.stringify({ type: "session", version: 3, id: "s", timestamp: new Date().toISOString(), cwd: dir }) + "\n");
+  const hosts = ["c-a", "c-b"].map((chat) => new Host({ name: "cf-sw-race", dir, chat, speed: 4 }));
+  try {
+    await Promise.all(hosts.map(async (h) => (await h.start()).client.waitFor(idle, 10_000)));
+    for (let round = 0; round < 5; round++) {
+      const before = hosts[0]!.piCommands().length;
+      await Promise.all(hosts.map((h) => h.client.req("switch_session", { path: session })));
+      const [a, b] = openedAndRefused(hosts);
+      assert.equal(a.client.state.sessionFile, session);
+      assert.deepEqual(b.client.state.conflict, { chat: a.chat, terminal: null, pid: a.proc.pid });
+      assert.equal(readLock(session)!.pid, a.proc.pid);
+      assert.equal(hosts[0]!.piCommands().slice(before).filter((x) => x.type === "switch_session").length, 1, "one Pi opened it");
+      await Promise.all(hosts.map(async (h) => {
+        await h.client.req("new_session");
+        await h.client.waitFor(idle, 10_000);
+      }));
+      assert.equal(readLock(session), null, "both have left it");
+    }
+    hosts[0]!.artifact("conflict-switch-race");
+  } finally {
+    for (const h of hosts) await h.stop();
+  }
+});
+
+test("switch_session: the chat holds the lock of the session that Pi is on, and no other: after a switch, and after one that fails", async () => {
+  const h = await startHost({ name: "sw-lock", speed: 4 });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    await c.req("send", { text: "hi" });
+    await c.waitFor(answered("hi"), 5000);
+    const first = c.state.sessionFile;
+    const gone = join(dirname(first), "gone.jsonl");
+    await assert.rejects(c.req("switch_session", { path: gone }), /Session not found/);
+    assert.equal(c.state.sessionFile, first);
+    assert.equal(readLock(gone), null, "Pi didn't open it");
+    assert.equal(readLock(first)!.pid, h.proc.pid);
+    // Pi resolves a relative path in the chat's folder. The second time, the chat is on that session already.
+    const second = join(dirname(first), "second.jsonl");
+    copyFileSync(first, second);
+    for (const path of [relative(h.cwd, second), relative(h.cwd, second)]) {
+      await c.req("switch_session", { path });
+      assert.equal(c.state.sessionFile, second);
+      assert.equal(readLock(second)!.pid, h.proc.pid);
+      assert.equal(readLock(first), null, "the chat has left it");
+    }
+    h.artifact("switch-session-lock");
+  } finally {
+    await h.stop();
+  }
+});
+
+test("conflict: Pi itself opens a session that another chat has (a `--session` in the user's Pi arguments): the chat warns, and the other one keeps the lock", async () => {
+  const a = await startHost({ name: "cf-own-a", chat: "c-a", speed: 4 });
+  let b: Host | null = null;
+  try {
+    await a.client.waitFor(idle, 10_000);
+    await a.client.req("send", { text: "hi" });
+    await a.client.waitFor(answered("hi"), 5000);
+    const file = a.client.state.sessionFile;
+    b = await startHost({ name: "cf-own-b", dir: a.dir, chat: "c-b", piArgs: ["--session", file], speed: 4 });
+    await b.client.waitFor(idle, 10_000);
+    assert.equal(b.client.state.sessionFile, file);
+    const warning = new RegExp(`This session is also open in another chat \\(pid ${a.proc.pid}\\)`);
+    assert.equal(b.items("notice").filter((i) => i.level === "warning" && warning.test(i.text)).length, 1);
+    assert.equal(readLock(file)!.chat, "c-a");
+    await b.stop();
+    assert.equal(readLock(file)!.chat, "c-a", "also once the other chat has closed");
+    b.artifact("conflict-pi-opens-it");
+  } finally {
+    await b?.stop();
+    await a.stop();
   }
 });
