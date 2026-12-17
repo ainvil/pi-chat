@@ -496,6 +496,9 @@ EOF
   cmd "type:what is in this picture"
   cmd "drop:$PROJ/thumb.png"
   cmd click:send
+  # The mod can handle a command after `herdr-app do` has returned.
+  # So wait until the mod has sent the message. Otherwise, the host could make the copy first.
+  until_ '[ "$(d "d[\"ops\"][-1][\"op\"]")" = send ]' 5 || { kill -CONT "$HPID"; fail "the chat didn't send the message while the host was stopped"; }
   kill -CONT "$HPID"
   expect '[ "$(phase)" = idle ] && [ "$(count_kind assistant)" -ge 1 ]' "answered" 15
   host >"$ART/thumb-quick-host.json"
