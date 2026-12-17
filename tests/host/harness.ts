@@ -166,7 +166,7 @@ export class Host {
     return readFileSync(this.piLog, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
   }
 
-  /** The fake Pis' starts (`_start`) and exits (`_exit`), in order. They alternate if no two ran at once. */
+  /** The fake Pis' starts (`_start`) and exits (`_exit`), in order. They alternate if each Pi exited by itself before the next one started. */
   get piLives(): string[] {
     return this.piCommands().map((x) => x.type).filter((t) => t === "_start" || t === "_exit");
   }
@@ -180,7 +180,7 @@ export class Host {
     }
   }
 
-  /** The requests that `send` makes reach the host in one packet. Otherwise, the second one can come 40 ms after the first. */
+  /** Runs `send`, and sends all its requests to the host in one packet. Otherwise, the second one can come 40 ms after the first. */
   atOnce<T>(send: () => T): T {
     this.client.socket.cork();
     try {

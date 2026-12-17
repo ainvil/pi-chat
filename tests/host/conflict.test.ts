@@ -68,7 +68,7 @@ test("conflict: take_over twice: one Pi opens the session, after the first chat'
   }
 });
 
-test("conflict: take_over, then on to another held session: the chat stays there, and a take_over there is for that session", async () => {
+test("conflict: take_over, then switch_session into another held session: the chat stays on that session, and the next take_over is for it", async () => {
   const a = await startHost({ name: "cf-moved-a", chat: "c-a", speed: 4 });
   let b: Host | null = null;
   try {
@@ -101,7 +101,7 @@ test("conflict: take_over from a host that is ending already: Pi opens the sessi
   piSession(session, join(dir, "cwd"), "2026-01-01T00:00:00.000Z", [text("user", "from the other chat")]);
   const other = spawn("sleep", ["60"]);
   writeFileSync(lockPath(session), JSON.stringify({ pid: other.pid, chat: "c-other", terminal: "t9", startedAt: 1 }));
-  // As a host leaves its entry on the way out.
+  // The entry as a host leaves it when it ends: without pid and port.
   writeRegistry(join(dir, "state"), { v: 1, chat: "c-other", pid: null, port: null, wsPort: null, token: "x", cwd: dir, sessionFile: session, terminal: "t9", agentVersion: null });
   const h = await startHost({ name: "cf-ending", dir, session });
   try {
@@ -120,7 +120,7 @@ test("conflict: take_over from a host that is ending already: Pi opens the sessi
   }
 });
 
-test("conflict: Pi doesn't start on new_session, or on switch_session into a free session: the request says why", async () => {
+test("conflict: Pi doesn't start on new_session, or on switch_session into a free session: the request fails with the reason", async () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-cf-start-")));
   const held = join(dir, "held.jsonl");
   writeFileSync(lockPath(held), JSON.stringify({ pid: process.pid, chat: "c-other", terminal: "t9", startedAt: 1 }));
@@ -137,7 +137,7 @@ test("conflict: Pi doesn't start on new_session, or on switch_session into a fre
   }
 });
 
-test("conflict: /reload or /tui right after switch_session into a held session: the later request wins, and the first one says so", async () => {
+test("conflict: /reload or /tui right after switch_session into a held session: the later request wins, and the first one fails with a message that says so", async () => {
   const h = await startHost({ name: "cf-reload", speed: 4, scenario: { exitDelayMs: 100 } });
   try {
     const c = h.client;

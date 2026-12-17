@@ -36,7 +36,7 @@ const SEND_REPLY_WAIT_MS = 1500;
 const STARTUP_DIALOG_HINT_MS = 10_000;
 const STARTUP_TIMEOUT_MS = 45_000;
 const COMMAND_HINT_MS = 10_000;
-/** For a request that stopped the agent, if another one started or stopped it before it was gone. */
+/** The error for a request that stops the agent, if another request starts or stops an agent before the old one is gone. */
 const REPLACED = "Another request replaced this one while Pi was stopping.";
 // A chat host's own command line (bin/herdr-chat-host, or host/main.ts run by node): not a TUI.
 const CHAT_HOST = /herdr-chat-host$|host\/main\.ts$/;
@@ -194,7 +194,7 @@ export class Chat {
   private files: FileIndex;
   private git: GitWatch;
   private catalog: SessionCatalog;
-  /** Every start and stop of the agent raises it. An event or a wait from under an older number is out of date. */
+  /** Goes up each time the host starts or stops the agent. An event or a wait that began with a lower number is out of date. */
   private generation = 0;
 
   constructor(opts: ChatOptions) {
@@ -358,7 +358,7 @@ export class Chat {
     const stopped = this.stopAgent();
     const gen = ++this.generation; // once more, so that stopAgent() doesn't let go of the lock
     this.git.refresh();
-    // Whoever waits for an agent that never got ready waits for this one instead.
+    // A request that still waits for an agent that never got ready waits for this one instead.
     if (!this.readyResolve) {
       this.ready = new Promise((r) => (this.readyResolve = () => {
         this.readyResolve = null;
@@ -438,7 +438,7 @@ export class Chat {
   private async closeOtherChat(c: Conflict): Promise<void> {
     const where = c.terminal ? `terminal ${c.terminal}` : c.chat;
     const reg = this.opts.stateDir && c.chat ? readRegistry(this.opts.stateDir, c.chat) : null;
-    // A host that is ending already has cleared its entry, or may not answer any more. Its pid says when it's gone.
+    // A host that is already ending has cleared its entry, or may not answer any more. So wait until its process is gone.
     if (reg?.port && reg.pid === c.pid) {
       ChatClient.connect(reg.port, reg.token, "host", 5000)
         .then((client) => client.req("shutdown", {}, 5000).finally(() => client.close()))
@@ -592,7 +592,7 @@ export class Chat {
 
   /**
    * Waits until the agent is gone, then lets go of the session's lock. False if another request has
-   * started or stopped the agent meanwhile: that one decides what runs, and about the lock.
+   * started or stopped the agent meanwhile: the agent and the lock are then up to that request.
    */
   async stopAgent(): Promise<boolean> {
     const gen = ++this.generation;
@@ -618,7 +618,10 @@ export class Chat {
     return Promise.race([this.ready, new Promise<void>((r) => setTimeout(r, timeoutMs))]);
   }
 
-  /** Waits for the agent that is starting. Throws if it fails to. */
+  /**
+   * Waits until the agent is ready or has failed to start, for 30 s at most. Throws if it failed
+   * (phase "error"), but not if it needs longer, or if the chat is in a conflict or a hand-off instead.
+   */
   private async whenStarted(): Promise<void> {
     await this.whenReady(30_000);
     if (this.state.phase === "error") throw new Error(this.state.error ?? "Pi failed to start");
@@ -1312,7 +1315,7 @@ export class Chat {
     t.load(this.historyWithSkills(events));
     // Extension statuses and widgets are UI state; they survive a session change like in the TUI.
     this.replaceTimeline(t);
-    if (!this.adapter.alive) return; // the agent was stopped or exited meanwhile, and the phase is set
+    if (!this.adapter.alive) return; // onExit(), or the request that stopped the agent, sets the phase
     this.set({ usage: null, editorText: null, phase: "idle" });
     this.refreshCommands();
     this.refreshStats();
@@ -1572,7 +1575,7 @@ export class Chat {
     if (fromHandoff) {
       const since = this.state.handoff?.since;
       const holder = opts.auto ? null : await this.tuiHolder();
-      // Another request has ended this hand-off meanwhile, such as a second click: wait for the agent that it started.
+      // Another request, such as a second click, has ended this hand-off meanwhile: wait for the agent that it started.
       if (this.state.handoff?.since !== since) return this.whenStarted();
       const r = this.readHandoffFile();
       const hf = this.handoffPath();

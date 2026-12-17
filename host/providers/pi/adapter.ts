@@ -151,7 +151,7 @@ export class PiAdapter {
   private host: AdapterHost | null = null;
   private activity = 0;
   private probeTimer: NodeJS.Timeout | null = null;
-  /** Resolves once the Pi that `dispose` stopped last is gone. */
+  /** Resolves once the last Pi that `dispose` stopped is gone. */
   private stopped: Promise<void> = Promise.resolve();
   /**
    * The host's messages Pi hasn't echoed yet, oldest first. Pi has no message

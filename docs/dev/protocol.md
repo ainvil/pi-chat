@@ -434,24 +434,28 @@ queue: { steering: string[]; followUp: string[];
 | `handoff` | | `{sessionFile, argv}` | as before, plus: `state.handoff` is set and the host watches the hand-off. Pi's argv is now `["env", "HERDR_CHAT_HANDOFF=<stateDir>/handoff/<chat>.json", "pi", "--session", <file>]`. Asking again during a hand-off returns the same argv. Refused in `conflict` |
 | `handoff_started` | `terminal` (the TUI terminal's hc address) | `{}` | from then on the host polls `hc get <terminal> --json` every 2 s. Idempotent: a reloaded mod can send it again. Error if not in a hand-off |
 | `resume` | | `{}` | works at any time. From a hand-off: reads `<stateDir>/handoff/<chat>.json`; if its `sessionFile` differs and exists, resumes that one (registry updated, an info notice). If the TUI still runs, resumes anyway with a warning notice. In `conflict`: re-checks, stays in conflict (no error) if still held |
-| `take_over` | | `{}` | in `conflict` with another chat: connects to it through its registry, sends `shutdown` (unless that host is ending already), waits for its pid to exit (15 s), then opens the session. Errors: "…outside a chat (pid N). Quit it there, then use resume." when `conflict.chat` is null; "Can't reach the other chat…" / "…did not close…" |
+| `take_over` | | `{}` | in `conflict` with another chat: connects to it through its registry, sends `shutdown` (unless that host is already ending), waits for its pid to exit (15 s), then opens the session. Errors: "…outside a chat (pid N). Quit it there, then use resume." when `conflict.chat` is null; "Can't reach the other chat…" / "…did not close…" |
 | `new_session` | | `{}` | in `conflict`: leaves it and starts a new session |
 | `switch_session` | `path` | `{}` | a path another chat holds → stops the agent, phase `conflict` on that path (timeline emptied). In `conflict`: tries `path` |
 
 ## Requests that overlap a restart
 
-A stopped Pi takes up to 2.5 s to exit.
-The host starts the next Pi only after that, so that two never write one session.
-From the request to the end of the start, the phase is `starting`.
-If other requests come in that time, the last one to start or stop Pi decides what runs:
+Pi takes up to 2.5 s to exit after the host stops it.
+The host starts the next Pi only once the old one has exited, so that two never write one session.
+The phase is `starting` from the moment the host stops the old Pi until the new one is ready or has failed to start.
+If other requests come in that time, what runs in the end depends on the last one that starts or stops Pi.
+The host answers the requests like this:
 
-- `resume`, `/reload` and `take_over` are answered once the Pi that runs in the end is ready, whichever request started it.
-  So are `new_session` and `switch_session` if they leave a conflict.
-  If a later `handoff` wins, all of these are answered without an error, and the phase is `handoff`.
-- `send` waits for that Pi too.
-- All of them fail if that Pi fails to start.
-- `take_over` also fails if a `switch_session` moves the chat to another session while the other chat closes.
-- `handoff`, and a `switch_session` into a session that another chat holds, fail if another request starts or stops Pi before they have stopped it: "Another request replaced this one while Pi was stopping."
+- The requests `resume`, `/reload` and `take_over` are answered once the last Pi is ready, even if another request started it.
+  After 30 s, the host answers them anyway.
+  The same holds for `new_session` and `switch_session` if the chat was in `conflict`.
+- If a later `handoff` wins, the host answers all of these without an error, and the phase is `handoff`.
+- A `send` waits for the last Pi too.
+  A built-in command such as `/name` doesn't wait, and fails while the old Pi is still exiting.
+- All the requests above fail if the last Pi fails to start.
+- A `take_over` also fails if a `switch_session` moves the chat to another session while the other chat closes.
+- A `handoff` stops Pi, and so does a `switch_session` if another chat holds the session.
+  If another request starts or stops Pi in the meantime, they fail with "Another request replaced this one while Pi was stopping."
 
 ## Hand-off watch (host)
 
