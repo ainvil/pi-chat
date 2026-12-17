@@ -36,8 +36,8 @@ const SEND_REPLY_WAIT_MS = 1500;
 const STARTUP_DIALOG_HINT_MS = 10_000;
 const STARTUP_TIMEOUT_MS = 45_000;
 const COMMAND_HINT_MS = 10_000;
-/** A request stopped the agent, but another one restarted it, or moved the chat into a conflict, before it was gone. */
-const OVERTAKEN = "Another request changed the chat while Pi was stopping. Try again.";
+/** For a request that stopped the agent, if another one started or stopped it before it was gone. */
+const REPLACED = "Another request replaced this one while Pi was stopping.";
 // A chat host's own command line (bin/herdr-chat-host, or host/main.ts run by node): not a TUI.
 const CHAT_HOST = /herdr-chat-host$|host\/main\.ts$/;
 
@@ -185,8 +185,6 @@ export class Chat {
   private onceRun = new Map<string, number>(); // notice key -> the run it was shown in
   private runSeq = 0;
   private lastRunError: string | null = null;
-  /** The agent was stopped, and no request has started it again since. */
-  private stopping = false;
   private ready: Promise<void> = Promise.resolve();
   /** Resolves `ready`; null once it has. */
   private readyResolve: (() => void) | null = null;
@@ -198,6 +196,7 @@ export class Chat {
   private files: FileIndex;
   private git: GitWatch;
   private catalog: SessionCatalog;
+  /** Every start and stop of the agent raises it. An event or a wait from under an older number is out of date. */
   private generation = 0;
 
   constructor(opts: ChatOptions) {
@@ -355,13 +354,12 @@ export class Chat {
 
   /**
    * Starts the agent on `sessionFile`, unless another live process holds its lock (phase "conflict").
-   * An agent that still runs, or still exits, goes first: two would write the same session.
+   * The new agent starts only once the last one is gone, because two would write the same session.
    */
   start(sessionFile: string | null = this.state.sessionFile): void {
     const stopped = this.stopAgent();
-    const gen = ++this.generation;
+    const gen = ++this.generation; // once more, so that stopAgent() doesn't let go of the lock
     this.git.refresh();
-    this.stopping = false;
     // Whoever waits for an agent that never got ready waits for this one instead.
     if (!this.readyResolve) {
       this.ready = new Promise((r) => (this.readyResolve = () => {
@@ -420,18 +418,8 @@ export class Chat {
     return c.chat ? "Go to that chat, or use take_over to move it here." : "Quit it there, then use resume.";
   }
 
-  private takingOver: Promise<void> | null = null;
-
-  /**
-   * take_over: close the other chat's host (through its registry), then open the session here.
-   * A second request joins the first: while that host shuts down, it may not answer another one.
-   */
-  takeOver(): Promise<void> {
-    this.takingOver ??= this.closeAndOpen().finally(() => (this.takingOver = null));
-    return this.takingOver;
-  }
-
-  private async closeAndOpen(): Promise<void> {
+  /** take_over: close the other chat's host (through its registry), then open the session here. */
+  async takeOver(): Promise<void> {
     const file = this.state.sessionFile;
     if (this.state.phase !== "conflict" || !file) throw new Error("Nothing to take over: no other chat has this session.");
     const c = this.lockHolder(file) ?? this.state.conflict;
@@ -439,26 +427,25 @@ export class Chat {
       if (!c.chat) throw new Error(`${this.conflictText(c)} Quit it there, then use resume.`);
       await this.closeOtherChat(c);
     }
-    // Unless another request has opened the session meanwhile, or moved the chat to another one.
-    if (this.state.phase === "conflict" && this.state.sessionFile === file) {
+    if (this.state.sessionFile !== file) throw new Error("Another request moved this chat to another session while the other chat was closing.");
+    // Unless another request has opened the session meanwhile.
+    if (this.state.phase === "conflict") {
       this.set({ conflict: null });
       this.start(file);
     }
-    await this.started();
-    const phase = this.state.phase as Phase; // start() changed it
-    if (phase === "conflict" && this.state.conflict) throw new Error(this.conflictText(this.state.conflict));
+    await this.whenStarted();
+    if (this.state.phase === "conflict" && this.state.conflict) throw new Error(this.conflictText(this.state.conflict));
   }
 
   private async closeOtherChat(c: Conflict): Promise<void> {
     const where = c.terminal ? `terminal ${c.terminal}` : c.chat;
     const reg = this.opts.stateDir && c.chat ? readRegistry(this.opts.stateDir, c.chat) : null;
-    if (!reg?.port || reg.pid !== c.pid) throw new Error(`Can't reach the other chat (${where}). Close it there, then use resume.`);
-    const client = await ChatClient.connect(reg.port, reg.token, "host", 5000);
-    try {
-      await client.req("shutdown", {}, 5000);
-    } finally {
-      client.close();
-    }
+    // A host that is ending already has cleared its entry, or may not answer any more. Its pid says when it's gone.
+    if (reg?.port && reg.pid === c.pid) {
+      ChatClient.connect(reg.port, reg.token, "host", 5000)
+        .then((client) => client.req("shutdown", {}, 5000).finally(() => client.close()))
+        .catch((e) => this.opts.log(`shutdown of chat ${c.chat} failed: ${errText(e)}`));
+    } else if (!reg || reg.pid !== null) throw new Error(`Can't reach the other chat (${where}). Close it there, then use resume.`);
     const t0 = Date.now();
     while (pidAlive(c.pid)) {
       if (Date.now() - t0 > 15_000) throw new Error(`The other chat (${where}) did not close. Close it there, then use resume.`);
@@ -471,7 +458,7 @@ export class Chat {
     return ["An extension is waiting", "Pi did not answer"];
   }
 
-  private async boot(gen: number, sessionFile: string | null, stopped: Promise<void>): Promise<void> {
+  private async boot(gen: number, sessionFile: string | null, stopped: Promise<unknown>): Promise<void> {
     await stopped;
     if (gen !== this.generation) return;
     for (const t of this.startupTimers) clearTimeout(t);
@@ -597,19 +584,20 @@ export class Chat {
   }
 
   /**
-   * Resolves once the agent is gone. It lets go of the session then, unless another request has
-   * started the agent again meanwhile (`stopping` is false).
+   * Waits until the agent is gone, then lets go of the session's lock. False if another request has
+   * started or stopped the agent meanwhile: that one decides what runs, and about the lock.
    */
-  async stopAgent(): Promise<void> {
-    this.stopping = true;
-    this.generation++;
+  async stopAgent(): Promise<boolean> {
+    const gen = ++this.generation;
     this.runActive = false;
     this.expectRun = 0;
     this.clearDialogs(false);
     this.timeline.closeOpen("aborted");
     this.dropQueue();
     await this.adapter.dispose();
-    if (this.stopping) this.releaseLock();
+    if (gen !== this.generation) return false;
+    this.releaseLock();
+    return true;
   }
 
   /** Synchronous last resort (process exit handlers). */
@@ -620,6 +608,12 @@ export class Chat {
   /** Waits until the agent answered (or exited). */
   whenReady(timeoutMs = 60_000): Promise<void> {
     return Promise.race([this.ready, new Promise<void>((r) => setTimeout(r, timeoutMs))]);
+  }
+
+  /** Waits for the agent that is starting. Throws if it fails to. */
+  private async whenStarted(): Promise<void> {
+    await this.whenReady(30_000);
+    if (this.state.phase === "error") throw new Error(this.state.error ?? "Pi failed to start");
   }
 
   // ---------------------------------------------------------------- events
@@ -1066,11 +1060,8 @@ export class Chat {
       if (builtin.name !== "compact") this.drainHeld();
       return { disposition: "handled" };
     }
-    if (this.state.phase === "exited" || (this.state.phase === "error" && !this.adapter.alive)) {
-      this.start(this.state.sessionFile);
-      await this.whenReady(30_000);
-    }
-    if (this.state.phase === "starting") await this.whenReady(30_000);
+    if (this.state.phase === "exited" || (this.state.phase === "error" && !this.adapter.alive)) this.start();
+    if (this.state.phase === "starting") await this.whenStarted();
     const agent = this.requireAgent();
     let message = text;
     let images: ImageBlock[] = imagePaths.length ? (await loadImages(imagePaths)).map((i) => ({ data: i.data, mimeType: i.mimeType })) : [];
@@ -1309,7 +1300,7 @@ export class Chat {
     t.load(this.historyWithSkills(events));
     // Extension statuses and widgets are UI state; they survive a session change like in the TUI.
     this.replaceTimeline(t);
-    if (!this.adapter.alive) return; // it was stopped or exited meanwhile, and the phase is set
+    if (!this.adapter.alive) return; // the agent was stopped or exited meanwhile, and the phase is set
     this.set({ usage: null, editorText: null, phase: "idle" });
     this.refreshCommands();
     this.refreshStats();
@@ -1319,8 +1310,7 @@ export class Chat {
     if (this.state.phase === "conflict") {
       this.replaceTimeline(this.newTimeline());
       this.start(null);
-      await this.whenReady(30_000);
-      return;
+      return this.whenStarted();
     }
     const agent = this.requireAgent();
     if (this.runActive) await this.abort();
@@ -1333,15 +1323,13 @@ export class Chat {
     if (this.state.phase === "conflict") {
       if (path !== this.state.sessionFile) this.replaceTimeline(this.newTimeline());
       this.start(path);
-      await this.whenReady(30_000);
-      return;
+      return this.whenStarted();
     }
     const agent = this.requireAgent();
     const conflict = path === this.state.sessionFile ? null : this.lockHolder(path);
     if (conflict) {
       if (this.runActive) await this.abort();
-      await this.stopAgent();
-      if (!this.stopping) throw new Error(OVERTAKEN);
+      if (!(await this.stopAgent())) throw new Error(REPLACED);
       this.enterConflict(path, conflict);
       return;
     }
@@ -1551,8 +1539,7 @@ export class Chat {
       const t0 = Date.now();
       while (this.runActive && Date.now() - t0 < 5000) await new Promise((r) => setTimeout(r, 50));
     }
-    await this.stopAgent();
-    if (!this.stopping || this.state.phase === "conflict") throw new Error(OVERTAKEN);
+    if (!(await this.stopAgent())) throw new Error(REPLACED);
     this.set({ phase: "handoff", error: null, handoff: { argv, terminal: null, since: Date.now() } });
     this.readyResolve?.(); // no agent will answer
     this.watchHandoff();
@@ -1574,7 +1561,7 @@ export class Chat {
       const since = this.state.handoff?.since;
       const holder = opts.auto ? null : await this.tuiHolder();
       // Another request has ended this hand-off meanwhile, such as a second click: wait for the agent that it started.
-      if (this.state.handoff?.since !== since) return this.started();
+      if (this.state.handoff?.since !== since) return this.whenStarted();
       const r = this.readHandoffFile();
       const hf = this.handoffPath();
       if (hf) rmSync(hf, { force: true });
@@ -1588,13 +1575,7 @@ export class Chat {
       this.set({ handoff: null });
     }
     this.start(file);
-    return this.started();
-  }
-
-  /** Waits for the agent that is starting. Throws if it fails to. */
-  private async started(): Promise<void> {
-    await this.whenReady(30_000);
-    if (this.state.phase === "error") throw new Error(this.state.error ?? "Pi failed to start");
+    return this.whenStarted();
   }
 
   async shutdown(): Promise<void> {

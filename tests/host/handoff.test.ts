@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { mkdirSync, writeFileSync, rmSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { startHost, idle, sleep, ROOT, FAKE_PI } from "./harness.ts";
+import { startHost, idle, sleep, piSession, text, ROOT, FAKE_PI } from "./harness.ts";
 import type { Host } from "./harness.ts";
 import { readLock } from "../../host/registry.ts";
 import { unwrapEnv } from "../../host/process.ts";
@@ -142,14 +142,13 @@ test("hand-off: a /reload at the same time: the later request wins, and no Pi ru
     const c = h.client;
     await c.waitFor(idle, 10_000);
     const reload = () => c.req("send", { text: "/reload" });
-    const [, { argv }] = await Promise.all([reload(), c.req("handoff")]);
+    const [, { argv }] = await Promise.all(h.atOnce(() => [reload(), c.req("handoff")]));
     assert.equal(c.state.phase, "handoff");
     assert.equal(argv.at(-1), c.state.sessionFile);
     assert.deepEqual(h.piLives, ["_start", "_exit"], "the /reload started no Pi");
 
     await c.req("resume");
-    const refused = assert.rejects(c.req("handoff"), /Another request changed the chat while Pi was stopping/);
-    await Promise.all([refused, reload()]);
+    await Promise.all(h.atOnce(() => [assert.rejects(c.req("handoff"), /Another request replaced this one while Pi was stopping/), reload()]));
     assert.equal(c.state.phase, "idle");
     assert.equal(c.state.handoff, null);
     assert.deepEqual(h.piLives, ["_start", "_exit", "_start", "_exit", "_start"]);
@@ -167,10 +166,10 @@ test("hand-off: Return to chat twice: one Pi, on the session the terminal UI end
     await c.req("handoff");
     const ended = join(h.dir, "sessions", "ended.jsonl");
     mkdirSync(dirname(ended), { recursive: true });
-    writeFileSync(ended, ['{"type":"session","version":3,"id":"s2","timestamp":"2026-01-01T00:00:00.000Z"}', '{"type":"message","id":"e1","message":{"role":"user","content":"said in the terminal UI"}}', ""].join("\n"));
+    piSession(ended, h.cwd, "2026-01-01T00:00:00.000Z", [text("user", "said in the terminal UI")]);
     mkdirSync(join(h.stateDir, "handoff"), { recursive: true });
     writeFileSync(join(h.stateDir, "handoff", "c-test.json"), JSON.stringify({ sessionFile: ended, pid: null, at: Date.now() }));
-    await Promise.all([c.req("resume"), c.req("resume")]);
+    await Promise.all(h.atOnce(() => [c.req("resume"), c.req("resume")]));
     assert.equal(c.state.phase, "idle");
     assert.equal(c.state.sessionFile, ended);
     assert.deepEqual(users(h), ["said in the terminal UI"]);

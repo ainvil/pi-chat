@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { after } from "node:test";
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, realpathSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, realpathSync, utimesSync } from "node:fs";
+import { basename, join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { ChatClient } from "../../host/client.ts";
@@ -180,6 +180,16 @@ export class Host {
     }
   }
 
+  /** The requests that `send` makes reach the host in one packet. Otherwise, the second one can come 40 ms after the first. */
+  atOnce<T>(send: () => T): T {
+    this.client.socket.cork();
+    try {
+      return send();
+    } finally {
+      this.client.socket.uncork();
+    }
+  }
+
   /** Waits until the transcript matches (stdout can trail the TCP stream). */
   async waitTranscript(re: RegExp, timeoutMs = 5000): Promise<void> {
     const t0 = Date.now();
@@ -248,3 +258,12 @@ export async function startHost(opts: HostOptions): Promise<Host> {
 }
 
 export const idle = (c: ChatClient) => c.state.phase === "idle";
+
+/** A Pi session file as Pi writes it (header, then entries), last written at `t`. */
+export function piSession(path: string, cwd: string, t: string, messages: object[]): void {
+  const entries = messages.map((message, i) => ({ type: "message", id: `m${i}`, parentId: i ? `m${i - 1}` : null, timestamp: t, message }));
+  writeFileSync(path, [{ type: "session", version: 3, id: basename(path), timestamp: t, cwd }, ...entries].map((e) => JSON.stringify(e)).join("\n") + "\n");
+  utimesSync(path, new Date(t), new Date(t));
+}
+/** A message for `piSession`. */
+export const text = (role: string, t: string) => ({ role, content: [{ type: "text", text: t }], timestamp: 1 });

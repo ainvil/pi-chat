@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { startHost, idle, FAKE_PI } from "./harness.ts";
+import { startHost, idle, piSession, text, FAKE_PI } from "./harness.ts";
 import { lockPath } from "../../host/registry.ts";
 
 test("Pi crashes mid-run: the run closes, the error shows, the next send restarts Pi on the same session", async () => {
@@ -90,7 +90,7 @@ test("/reload again, and a message, while Pi still exits or starts: one Pi at a 
     await c.waitFor(idle, 10_000);
     await send("hello");
     await c.waitFor((x) => idle(x) && x.items.at(-1)?.text === "ok: hello", 5000, "answered");
-    const requests = [send("/reload"), send("/reload"), send("still there?")]; // the first Pi exits
+    const requests = h.atOnce(() => [send("/reload"), send("/reload"), send("still there?")]); // the first Pi exits
     await h.waitPi("_start", 2);
     requests.push(send("/reload")); // the second one starts
     assert.deepEqual((await Promise.all(requests)).map((r) => r.disposition), ["handled", "handled", "started", "handled"]);
@@ -107,7 +107,7 @@ test("/reload while a session change reads the history: the chat is idle once th
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-reload-change-")));
   const other = join(dir, "sessions", "other.jsonl");
   mkdirSync(dirname(other));
-  writeFileSync(other, ['{"type":"session","version":3,"id":"s2","timestamp":"2026-01-01T00:00:00.000Z"}', '{"type":"message","id":"e1","message":{"role":"user","content":"in the other session"}}', ""].join("\n"));
+  piSession(other, join(dir, "cwd"), "2026-01-01T00:00:00.000Z", [text("user", "in the other session")]);
   const h = await startHost({ name: "reload-change", dir, scenario: { historyDelayMs: 400 } });
   try {
     const c = h.client;
@@ -152,9 +152,12 @@ test("Pi doesn't start, or is killed: the chat says why, and /reload starts it",
     await c.waitFor((x) => x.state.phase === "error", 10_000, "the error");
     assert.equal(c.state.error, "Pi failed to start (code 2): Error: Unknown option: --modle");
     assert.match(c.items.at(-1).text, /Send a message or use \/reload to restart Pi/);
+    await assert.rejects(c.req("send", { text: "hello" }), /^Error: Pi failed to start \(code 2\): Error: Unknown option: --modle$/);
     // One that runs on, but can't say its state.
     writeFileSync(pi, `#!/bin/sh\nread -r line\necho '{"id":"h1","type":"response","command":"get_state","success":false,"error":"no model"}'\nexec cat >&2\n`);
-    await assert.rejects(c.req("send", { text: "/reload" }, 5000), /^Error: Pi failed to start: no model$/);
+    const refused = (text: string) => assert.rejects(c.req("send", { text }, 5000), /^Error: Pi failed to start: no model$/);
+    await Promise.all(h.atOnce(() => [refused("/reload"), refused("hello")]));
+    assert.equal(c.state.phase, "error");
     writeFileSync(pi, `#!/bin/sh\nexec "${FAKE_PI}" "$@"\n`);
     await c.req("send", { text: "/reload" });
     await c.waitFor(idle, 10_000, "started");

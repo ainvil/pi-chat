@@ -106,10 +106,11 @@ All of the Linux rows run on any OS (`HERDR_CHAT_PLATFORM=linux`, stand-ins on P
 | A crash leaves no way back | `lifecycle.test.ts` "Pi crashes mid-run": the next send restarts Pi on the same session |
 | Pi doesn't start (a wrong argument, a broken extension), and the chat doesn't say why | `lifecycle.test.ts` "Pi doesn't start, or is killed": the error has Pi's exit code and what it printed; `/reload` starts Pi once the cause is fixed |
 | A `/reload` while Pi runs leaves the old Pi running beside the new one, or starts an empty session | `lifecycle.test.ts` "/reload while Pi runs": the first Pi is gone, the second has the same session and the conversation |
-| A second request comes while a stopped Pi still exits, or the next one starts: two Pis run on one session, or a request gets no answer | `lifecycle.test.ts` "/reload again, and a message"; `handoff.test.ts` "a /reload at the same time", "Return to chat twice"; `conflict.test.ts` "take_over twice", "/reload or /tui right after switch_session" |
+| A second request comes while a stopped Pi still exits, or the next one starts: two Pis run on one session, or a request gets no answer | `lifecycle.test.ts` "/reload again, and a message"; `handoff.test.ts` "a /reload at the same time", "Return to chat twice"; `conflict.test.ts` "take_over twice", "take_over, then on to another held session", "/reload or /tui right after switch_session" |
 | The host ends while a Pi that it stopped hangs, and that Pi runs on | `lifecycle.test.ts` "the host ends while the Pi that /reload stopped hangs" |
 | A `/reload` during a session change: the chat is `idle` before the new Pi is ready | `lifecycle.test.ts` "/reload while a session change reads the history" |
-| Pi runs, but can't say its state: `/reload` is answered only after 30 s | `lifecycle.test.ts` "Pi doesn't start, or is killed" |
+| Pi doesn't start, or can't say its state, and the request that started it is answered only after 30 s, or without the error | `lifecycle.test.ts` "Pi doesn't start, or is killed"; `conflict.test.ts` "Pi doesn't start on new_session" |
+| `take_over` fails because the other chat's host is ending already | `conflict.test.ts` "take_over from a host that is ending already" |
 | Pi never answers at startup (an extension dialog in `session_start`) | `dialogs.test.ts` "startup dialog" |
 | Pi is slow or silent at startup with no dialog | not covered (the 10 s hint and the 45 s error) |
 | The chat's pane closes, and its host and Pi run on, or the host's hidden pane leaves a black tab | `panewatch.test.ts`: the host has the app close the tab (or only its own pane, if the tab has another one), then ends |
