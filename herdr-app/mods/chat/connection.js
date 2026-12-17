@@ -1,6 +1,6 @@
-import { appHome, hc, readTextFile, terminals } from "herdr";
+import { appHome, readTextFile, terminals } from "herdr";
 import { openLink } from "./transport.js";
-import { MOD, message } from "./util.js";
+import { MOD, hcOutput, message } from "./util.js";
 
 export const stateDir = () => `${appHome()}/data/pi-chat`;
 export const registryPath = (chat) => `${stateDir()}/chats/${chat}.json`;
@@ -47,10 +47,12 @@ export async function readRegistry(chat) {
 
 // Whether a terminal runs a host. After herdr-core restarts, it brings a kept
 // terminal back as a login shell with the same labels: that shell is no host.
+// It also starts such a shell about 2 s after a crash or a signal from outside
+// ended a host. Until then, the terminal has the signal and the host's output.
 const HOST_BIN = /herdr-chat-host\b/;
 
 export function runsHost(t) {
-  return !Array.isArray(t.argv) || t.argv.some((a) => HOST_BIN.test(a));
+  return !t.signal && (!Array.isArray(t.argv) || t.argv.some((a) => HOST_BIN.test(a)));
 }
 
 // The chat's host: the live terminal its registry names (`terminal`), still
@@ -65,20 +67,23 @@ export function registeredHost(entry) {
 // hc run's error, for the person. The host starts as /usr/bin/env, which is
 // always there: "No such file" from the spawn is the folder (a space whose
 // worktree was deleted).
-export function startError(text, cwd) {
-  if (/spawn_failed/.test(text) && /No such file or directory/.test(text)) {
+export function startError(e, cwd) {
+  if (e.kind === "spawn_failed" && /No such file or directory/.test(e.message)) {
     return `The chat's folder ${cwd} doesn't exist (a deleted worktree?). Open the chat in a space whose folder exists.`;
   }
-  return `couldn't start the host: ${text}`;
+  return `couldn't start the host: ${message(e)}`;
 }
 
 const BACKOFF = [250, 500, 1000, 2000, 2000];
-// A host this chat started is pending (none other is started) for START_GRACE after the
-// start whatever happened (terminals() lists a new terminal a moment after hc run returns;
-// a host that dies at once isn't restarted in a loop), then while its terminal runs a host,
-// up to START_MAX: one that never registers (hung) is given up on.
-const START_GRACE = 8000;
+// A host that hasn't registered this long after its start counts as failed. If it registers later, the chat still connects to it.
 const START_MAX = 60000;
+// A host exits with this code if another host has the chat (host/main.ts), as when two windows open it
+// at once. The chat then waits for that other host to register, until TAKEN_GRACE after it started its own.
+const EXIT_CHAT_TAKEN = 3;
+const TAKEN_GRACE = 8000;
+// The chat shows this many of the last lines that a failed host printed. They have to reach back to the reason, which
+// Node prints above its stack and, if a file of a package is missing, above the list of the files that needed it.
+const LAST_LINES = 25;
 
 // A request the host never took: it answered with an error, or it was never sent. (A timeout or a
 // dropped link leaves it unknown: the host may have acted on it.)
@@ -96,7 +101,8 @@ export class Connection {
     this.closed = false;
     this.attempt = 0;
     this.entry = null; // the chat's registry entry as of the last connection attempt (hostTerminal)
-    this.started = null; // {address, at}: the host this connection started last (address null while hc run is out)
+    this.started = null; // {address, at}: the host this connection started, until the chat connects or the start fails
+    this.failure = null; // why that start failed, for the person, until Retry (restart) or until the chat connects
     this.welcome = null;
     this.connects = 0;
     // Start a host when none runs: on open, and after Restart. Once a host
@@ -105,9 +111,9 @@ export class Connection {
   }
 
   // Start a host when none runs (after Restart, or the old host of a replacement ended).
-  // A start already under way is not reset: it stays pending (startPending).
+  // A start already under way is not reset: no second host starts beside it.
   restart() {
-    this.startFailed = false;
+    this.failure = null;
     this.autoStart = true;
     this.attempt = 0;
   }
@@ -117,14 +123,40 @@ export class Connection {
     return registeredHost(this.entry);
   }
 
-  /** Whether a host this connection started may still become the chat's (not in the registry or terminals() yet). */
-  startPending() {
-    const s = this.started;
-    if (!s) return false;
-    const age = Date.now() - s.at;
-    if (age < START_GRACE) return true;
-    const runs = !s.address || terminals().some((t) => t.address === s.address && t.state === "live" && runsHost(t));
-    return runs && age < START_MAX;
+  /** Why the start counts as failed, for the person; null while the chat waits for this host, or for another one that has the chat. */
+  async checkStart() {
+    const { address, at } = this.started;
+    const age = Date.now() - at;
+    const runs = (t) => t?.state === "live" && runsHost(t);
+    let t = terminals().find((x) => x.address === address);
+    let out = "";
+    if (!runs(t)) {
+      // The app lists a new terminal a moment late, and doesn't list one that ended: hc tells the two apart.
+      try {
+        t = JSON.parse(await hcOutput("get", address, "--json"));
+        // Without --lines, hc gives only what the terminal's screen shows, and that can be a few rows.
+        if (t.state !== "live" || t.signal) out = (await hcOutput("read", address, "--lines", String(LAST_LINES))).trim();
+      } catch (e) {
+        if (age <= START_MAX) return null; // the next attempt asks hc again
+        return `The chat can't find out what happened to its host: ${message(e)}`;
+      }
+    }
+    if (runs(t)) return age > START_MAX ? `The chat's host didn't start in ${START_MAX / 1000} s` : null;
+    if (t.exit_code === EXIT_CHAT_TAKEN && age < TAKEN_GRACE) return null;
+    let how = `code ${t.exit_code}`;
+    if (t.signal) how = `signal ${t.signal}`;
+    else if (t.state === "live") how = "crashed or killed"; // a shell is there already (runsHost)
+    if (t.reason === "killed") how = "killed"; // by `hc kill`, after which the exit code can be 0
+    this.o.log?.(`host ${address} ended before the chat connected (${how}): ${out}`);
+    const printed = out.split("\n").slice(-LAST_LINES).join("\n");
+    if (t.exit_code === EXIT_CHAT_TAKEN) return `Another host has this chat but doesn't answer. End that host, then click Retry.\n${printed}`;
+    return `The chat's host failed to start (${how})${printed && `:\n${printed}`}`;
+  }
+
+  failStart(error, cx) {
+    this.started = null;
+    this.failure = error;
+    this.set("failed", error, cx);
   }
 
   set(status, error, cx) {
@@ -165,7 +197,7 @@ export class Connection {
   startingUp() {
     if (this.connects || this.closed) return false;
     if (this.started) return Date.now() - this.started.at < 4000;
-    return this.autoStart && !this.startFailed && !this.o.place?.();
+    return this.autoStart && !this.failure && !this.o.place?.();
   }
 
   // One connection attempt and, when it works, its whole read loop.
@@ -203,6 +235,8 @@ export class Connection {
             this.connects++;
             this.attempt = 0;
             this.autoStart = false;
+            this.started = null;
+            this.failure = null; // (another window's host can register after this one's start failed)
             this.set("connected", null, cx);
           } else if (rec.t === "res") {
             const p = this.pending.get(rec.id);
@@ -232,13 +266,16 @@ export class Connection {
   // Two starts at once can still happen (two windows on one core): the host
   // refuses to be a chat's second (host/claim.ts), so this only saves a process.
   async ensureHost(cx, entry) {
-    // A start that failed stays failed (its error shown) until Retry (restart).
-    if (this.startFailed) return;
-    if (this.hostTerminal() || this.startPending()) {
+    // A start that failed stays failed (its error shown) until Retry (restart) or until the chat connects.
+    const error = this.failure ?? (this.started && !this.hostTerminal() ? await this.checkStart() : null);
+    if (error) {
+      this.failStart(error, cx);
+      return;
+    }
+    if (this.hostTerminal() || this.started) {
       this.set(this.connects ? "reconnecting" : "starting", null, cx);
       return;
     }
-    this.started = null;
     if (!this.autoStart) {
       this.set("stopped", "The chat's host stopped", cx);
       return;
@@ -248,14 +285,11 @@ export class Connection {
       this.set("connecting", "waiting for the chat's tab", cx);
       return;
     }
-    const started = (this.started = { address: null, at: Date.now() });
     this.set("starting", null, cx);
     const cfg = await readConfig();
     const { host, pi } = cfg;
     if (!host) {
-      this.started = null;
-      this.startFailed = true;
-      this.set("failed", `mods/${MOD}/config.json has no "host"`, cx);
+      this.failStart(`mods/${MOD}/config.json has no "host"`, cx);
       return;
     }
     const env = { ...pi.env, ...(this.o.hostEnv ?? {}) };
@@ -275,18 +309,16 @@ export class Connection {
       ...(pi.command ? ["--pi", pi.command] : []),
       ...(pi.args.length ? ["--", ...pi.args] : []),
     ];
-    const r = await hc(args);
-    this.o.log?.(`hc run host: code ${r.code} ${r.stdout.trim()} ${r.stderr.trim()}`);
-    if (r.code !== 0) {
-      if (this.started === started) this.started = null;
-      this.startFailed = true;
-      this.set("failed", startError((r.stderr || r.stdout).trim(), this.o.cwd), cx);
+    let address;
+    try {
+      address = JSON.parse(await hcOutput(...args)).address;
+    } catch (e) {
+      this.o.log?.(`hc run host: ${message(e)}`);
+      this.failStart(startError(e, this.o.cwd), cx);
       return;
     }
-    try {
-      started.address = JSON.parse(r.stdout).address ?? null;
-    } catch {}
-    if (!started.address) started.at = Date.now(); // no address to watch: the grace from now
+    this.o.log?.(`hc run host: ${address}`);
+    this.started = { address, at: Date.now() };
   }
 
   req(op, args = {}, { timeout = 30000 } = {}) {

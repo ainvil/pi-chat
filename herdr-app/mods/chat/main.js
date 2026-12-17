@@ -51,7 +51,7 @@ import { Updater, quiet } from "./update.js";
 import { CodeView, OutputView, owners } from "./codeview.js";
 import { Viewer, readSvgSize } from "./viewer.js";
 import { TermBar } from "./termbar.js";
-import { MOD, alpha, baseName, homeRel, icon, message, monoFont, plural, relTime, spansText, skillsOf, uiScale, spinner, tildePath, typedText } from "./util.js";
+import { MOD, alpha, baseName, hcOutput, homeRel, icon, message, monoFont, plural, relTime, spansText, skillsOf, uiScale, spinner, tildePath, typedText } from "./util.js";
 
 const COL_MAX = 800;
 const TIMELINE_MIN = 120; // px of chat a tall dialog card leaves on screen (its list scrolls instead)
@@ -1795,10 +1795,9 @@ export default class HerdrChat extends View {
           argv = prog ? withProgram(d.argv, prog) : [...d.argv];
         } else argv = prog ? withProgram(utilityArgv, prog) : [...utilityArgv];
         // No herdr.space/tab labels: no pane, so the layout and the chat's tab stay as they are.
-        const r = await hc(["run", "--bg", "--json", "--no-parent", "--name", `chat-tui-${this.chat}`, "--cwd", this.cwd ?? this.store.state.cwd ?? "/",
-          "--label", `pi-chat.tui=${this.chat}`, "--", ...argv]);
-        if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim() || "hc run failed");
-        this.handoff.terminal = JSON.parse(r.stdout).address;
+        const out = await hcOutput("run", "--bg", "--json", "--no-parent", "--name", `chat-tui-${this.chat}`, "--cwd", this.cwd ?? this.store.state.cwd ?? "/",
+          "--label", `pi-chat.tui=${this.chat}`, "--", ...argv);
+        this.handoff.terminal = JSON.parse(out).address;
         this.handoff.argv = argv;
         this.log(`handoff ${name}: ${argv.join(" ")} in ${this.handoff.terminal}`);
         this.openTermDialog();
@@ -1991,10 +1990,11 @@ export default class HerdrChat extends View {
   banner(t) {
     const c = this.conn;
     const s = this.store.state;
-    // buttons: [[id, label, control]] (the first is the main one)
+    // buttons: [[id, label, control]] (the first is the main one). A long text scrolls, so
+    // the composer stays on screen in a chat that is at least about 490 px high.
     const row = (color, iconEl, text, buttons = []) => h_flex().w_full().px(12).py(8).gap(10).items_center().rounded(10).border_1()
       .border_color(alpha(color, 0.35)).bg(alpha(color, 0.08)).text_size(12.5).text_color(t.foreground)
-      .child(iconEl.text_color(color)).child(div().flex_1().min_w(0).child(text))
+      .child(iconEl.text_color(color)).child(div().id("banner-text").flex_1().min_w(0).max_h(240).overflow_y_scroll().child(text))
       .children(buttons.map(([id, label, what], i) => h_flex().id(id).flex_none().h(26).px(10).items_center().rounded(6).cursor_pointer()
         .bg(i === 0 ? t.solid : t.raised).text_color(i === 0 ? t.solid_foreground : t.foreground)
         .border_1().border_color(i === 0 ? t.solid : t.input).text_size(12).hover((x) => x.opacity(0.85))

@@ -46,6 +46,10 @@ The goal is a host on a server, with the mods in the app on a Mac.
 
 The chat takes its host's terminal from the registry's `terminal` (`connection.js` `registeredHost`), never from the first terminal that carries the chat's label.
 The chat acts on that terminal when it hides the pane, sets the labels, marks the chat as seen or restarts the host.
+If a host that the chat started ends before the chat has connected to it, the chat shows the last lines that the host printed (`connection.js` `checkStart`).
+After a crash, the chat can read these lines for about 2 s, until herdr-core starts a shell in the host's terminal.
+It also shows an error if the host isn't in the registry after 60 s.
+Either way, the chat doesn't start another host until the user clicks Retry.
 Every 30 s, each open chat looks for leftover host terminals and ends them (`main.js` `sweepOrphans`): a host whose chat has no pane any more, a second host of a chat, and a shell that herdr-core started in place of a host.
 
 ## The SSH forward to a server

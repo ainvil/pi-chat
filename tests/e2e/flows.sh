@@ -628,22 +628,45 @@ EOF2
   fi
 fi
 
-# --- flow: a chat whose folder is gone (a space on a deleted worktree) ------------------------
+# --- flow: a chat whose host can't start: its folder is gone (a space on a deleted worktree), or it ends at once
 if want folder; then
+  # Whether the chat stays failed for 12 s, and doesn't go back to "Starting Pi…" by itself.
+  stays_failed() { ! until_ '[ "$(d "d[\"connection\"][\"status\"]")" != failed ]' 12; }
   step "folder: a chat in a folder that doesn't exist says so, and starts on Retry once it does"
   GONE="$BASE/deleted-worktree"
   CHAT="c-$(openssl rand -hex 4)"
   do_ tab.new "{\"name\":\"gone\",\"space\":\"$SPACE\",\"mod\":\"pi-chat\",\"props\":{\"chat\":\"$CHAT\",\"cwd\":\"$GONE\"}}"
   expect '[ "$(d "d[\"connection\"][\"status\"]")" = failed ]' "the start fails" 15
   d 'd["connection"]["error"]' | grep -qF "folder $GONE doesn't exist" && ok "the error names the missing folder" || fail "error: $(d 'd["connection"]["error"]')"
-  # It used to retry every ~10 s, back to "Starting Pi…" each time.
-  T=$SECONDS; steady=1
-  while [ $((SECONDS - T)) -lt 12 ]; do [ "$(d 'd["connection"]["status"]')" = failed ] || steady=0; sleep 0.5; done
-  [ "$steady" = 1 ] && ok "it stays failed, no retry loop (12 s)" || fail "it went back to starting"
+  stays_failed && ok "it stays failed, no retry loop (12 s)" || fail "it went back to starting"
+  VIEWH_SHORT=
+  needs_frames "the timeline's height with a short error" && VIEWH_SHORT=$(d 'd["viewH"]')
   shot folder-1-missing 0.3
   mkdir -p "$GONE"
   cmd click:restart
   expect connected "Retry, once the folder exists: connected" 25
+
+  step "folder: a chat whose host ends at once says why, and starts no other host until Retry"
+  cp "$STATE/settings.json" "$BASE/settings.saved.json"
+  # With this option Node can't load the host's TypeScript, like Node 20.
+  python3 -c 'import json, sys; p = sys.argv[1]; s = json.load(open(p)); s["env"] = {**s.get("env", {}), "NODE_OPTIONS": "--no-experimental-strip-types"}; json.dump(s, open(p, "w"), indent=1)' "$STATE/settings.json"
+  CHAT=$(open_chat no-start)
+  expect '[ "$(d "d[\"connection\"][\"status\"]")" = failed ]' "the start fails" 15
+  d 'd["connection"]["error"]' | grep -q 'Unknown file extension ".ts" for .*/host/main\.ts' && ok "the error has what Node printed" || fail "error: $(d 'd["connection"]["error"]')"
+  stays_failed && ok "it stays failed (12 s)" || fail "it went back to starting"
+  [ "$(hosts_of "$CHAT" | wc -l)" -eq 1 ] && ok "the chat started one host" || fail "the chat started these hosts: $(hosts_of "$CHAT" | tr '\n' ' ')"
+  shot folder-2-no-start 0.3
+  # Node's error has about 20 lines of 20 px each, but its box is at most 240 px high. The row of a short error is at
+  # least as high as the Retry button (26 px). So the timeline loses at most 214 px more to the long error.
+  if [ -n "$VIEWH_SHORT" ] && needs_frames "the timeline's height with a long error"; then
+    VIEWH_LONG=$(d 'd["viewH"]')
+    python3 -c 'import sys; viewh_short, viewh_long = map(float, sys.argv[1:]); sys.exit(0 if 100 < viewh_short - viewh_long < 215 else 1)' "$VIEWH_SHORT" "$VIEWH_LONG" \
+      && ok "the long error leaves the timeline $VIEWH_LONG px, the short one $VIEWH_SHORT px" \
+      || fail "the long error leaves the timeline $VIEWH_LONG px, the short one $VIEWH_SHORT px"
+  fi
+  mv "$BASE/settings.saved.json" "$STATE/settings.json"
+  cmd click:restart
+  expect connected "Retry, once Node runs the host: connected" 25
 fi
 
 # --- flow: the branch under the composer -------------------------------------------------------

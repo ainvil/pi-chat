@@ -190,6 +190,8 @@ label() {
 }
 # The app process's CPU time so far, in seconds (for cost over a window of time).
 cpu_secs() { ps -o cputime= -p "$APP_PID" | awk -F'[:.]' '{ if (NF==4) print $1*3600+$2*60+$3+$4/100; else print $1*60+$2+$3/100 }'; }
+# Every host terminal of chat $1 that the core knows (live or finished): address, state.
+hosts_of() { hc ls --all --json --label "pi-chat.chat=$1" | python3 -c 'import json,sys; [print(t["address"], t["state"]) for t in json.load(sys.stdin)["terminals"]]'; }
 terms() { hc ls --json | python3 -c 'import json,sys; [print(t["address"], t.get("agent") or "-", t.get("parent") or "-", t.get("name") or "-") for t in json.load(sys.stdin)["terminals"]]'; }
 term_json() { hc get "$1" --json; }
 # No mod errors: none in the app's status, and no chat's last render threw (renderError in
