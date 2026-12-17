@@ -1,6 +1,6 @@
 // An SSH forward to a chat's host on a server. The host listens on 127.0.0.1 of the server, so the chat view
-// can only reach it through a port of this computer. No other file knows how a server is reached, so a forward
-// of Herdr's own could replace this one without a change to the chat view.
+// can only reach it through a port of this computer that leads there. No other file knows how to reach a server.
+// So if Herdr gets a forward of its own, that can replace this file without a change to the chat view.
 //
 // All chats on a server share one connection: an `ssh` in the background that listens on a socket in the data
 // folder (a ControlMaster). An `ssh -O …` doesn't connect to the server. It asks that `ssh` for something and ends.
@@ -9,30 +9,50 @@ import { exec, hc } from "herdr";
 import * as fs from "fs/promises";
 import { stateDir } from "./connection.js";
 
-const CONNECTION = [
-  "-N", // no shell on the server
-  "-o", "ControlMaster=auto", // with `yes`, ssh would give up on a socket that a killed ssh left behind
-  "-o", "ControlPersist=600", // it ends by itself ten minutes after the last chat on the server has closed
+// For each ssh that logs in. The ssh that logs in to a jump host doesn't get these options, only ~/.ssh/config.
+const LOGIN = [
   "-o", "BatchMode=yes", // ssh fails instead of asking for a password, which nobody could type in
-  // As in Herdr's own connection: ten seconds to connect, and the end after 75 seconds without an answer.
+  // As in Herdr's own connection, ssh tries each address of the server for ten seconds, and gives up after 75 seconds
+  // without an answer.
   "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4",
-  // Don't open the forwards of ~/.ssh/config: the person's own ssh needs their ports, and a taken one can stop ours.
+  // Don't open the forwards of ~/.ssh/config. The person's own ssh needs those ports, and ours can fail if one is taken.
   "-o", "ClearAllForwardings=yes",
   "-o", "LogLevel=INFO", // ssh says why it fails, also with QUIET in ~/.ssh/config
 ];
 
+// For the ssh that all chats on a server share.
+const SHARED = [
+  "-N", // no shell on the server
+  "-o", "ControlMaster=auto", // with `yes`, ssh would give up on a socket that a killed ssh left behind
+  "-o", "ControlPersist=600", // it ends by itself ten minutes after the last chat on the server has closed
+  // If a host hangs, each try to connect to it leaves a connection behind, and the ssh would never end. So the ssh
+  // closes a connection after ten minutes without data. An open chat sends a request every 30 seconds (main.js
+  // sweepOrphans). After a longer pause, as when the computer has slept, the chat connects again by itself.
+  // An ssh older than 9.6 doesn't know ChannelTimeout, and starts without it.
+  "-o", "IgnoreUnknown=*", "-o", "ChannelTimeout=direct-tcpip=600",
+];
+
 // The path of the socket is relative to the data folder, because macOS allows only 104 bytes, and ssh adds 17.
-const ssh = (server, args) => exec("ssh", ["-S", `ssh-${server.id}`, ...args, server.target], { cwd: stateDir() });
+const ssh = (server, args, ...command) =>
+  exec("ssh", ["-S", `ssh-${server.id}`, ...args, server.target, ...command], { cwd: stateDir(), timeout: 30_000 });
 
 // Without `-F none`, a `forward` would also add the forwards that the person has in ~/.ssh/config.
-const ask = (server, command, ...args) => ssh(server, ["-F", "none", "-O", command, ...args]);
+const askSsh = (server, command, ...args) => ssh(server, ["-F", "none", "-O", command, ...args]);
 
-const said = (r, command) => (r.stderr || r.stdout).replace(/\r/g, "").trim() || `${command} failed with exit code ${r.code}`;
+/** What a program said when it failed. With --json, hc says it in an object. */
+function errorText(r, command) {
+  const text = (r.stderr || r.stdout).replace(/\r/g, "").trim();
+  try {
+    return JSON.parse(text).error.message;
+  } catch {
+    return text || `${command} failed with exit code ${r.code}`;
+  }
+}
 
 /** The server as `hc machine ls` lists it ({id, target, …}). Throws if Herdr doesn't reach it over SSH. */
 async function findServer(name) {
   const r = await hc(["machine", "ls", "--json"]);
-  if (r.code !== 0) throw new Error(said(r, "hc machine ls"));
+  if (r.code !== 0) throw new Error(`Herdr can't list its servers: ${errorText(r, "hc machine ls")}`);
   const server = JSON.parse(r.stdout).machines.find((m) => m.name === name);
   if (!server) throw new Error(`Herdr has no server named ${name}.`);
   if (server.via) {
@@ -46,35 +66,43 @@ async function findServer(name) {
 }
 
 async function checkOrOpen(server) {
-  if ((await ask(server, "check")).code === 0) return;
-  const r = await ssh(server, CONNECTION);
-  if (r.code !== 0) throw new Error(said(r, "ssh"));
+  // Without this check, ssh would start a shell on the server if the connection is open already, even with -N.
+  if ((await askSsh(server, "check")).code === 0) return;
+  let r = await ssh(server, [...LOGIN, ...SHARED]);
+  if (r.code === 0) return;
+  // For ssh, a server behind a jump host or a ProxyCommand is "UNKNOWN port 65535". With ControlPersist, ssh
+  // doesn't pass on what those two say. So log in again without it, to learn why they failed.
+  if (r.stderr.includes("UNKNOWN port 65535")) {
+    const again = await ssh(server, [...LOGIN, "-S", "none", "-o", "RemoteCommand=none"], "true");
+    if (again.code !== 0) r = again;
+  }
+  throw new Error(errorText(r, "ssh"));
 }
 
-// Server id → the check or the start of its ssh that is under way. Chats that connect at the same moment wait
-// for the same one: a second ssh would find the socket taken, and hang until exec() stops it after 30 s.
-const connecting = new Map();
+// Server id → the promise of a connection that is being opened. Chats that connect at the same moment wait for
+// the same promise: a second ssh would find the socket taken, and hang until its time limit.
+const openings = new Map();
 
 /** Opens the connection to the server, unless it's open already. */
 function openConnection(server) {
-  let opened = connecting.get(server.id);
-  if (!opened) {
-    opened = checkOrOpen(server).finally(() => connecting.delete(server.id));
-    connecting.set(server.id, opened);
+  let opening = openings.get(server.id);
+  if (!opening) {
+    opening = checkOrOpen(server).finally(() => openings.delete(server.id));
+    openings.set(server.id, opening);
   }
-  return opened;
+  return opening;
 }
 
 /** Opens a forward to the host's port from a free port of this computer, on 127.0.0.1 only: {port, spec}. */
 async function openForward(server, hostPort) {
   for (let tries = 5; ; tries--) {
     await openConnection(server); // before each try, because the ssh can end at any time
-    const port = 49152 + Math.floor(Math.random() * 16384); // up to 65535: the ports that belong to no service
+    const port = 49152 + Math.floor(Math.random() * 16384); // to 65535: the ports that aren't assigned to a service
     const spec = `127.0.0.1:${port}:127.0.0.1:${hostPort}`;
-    const r = await ask(server, "forward", "-L", spec);
+    const r = await askSsh(server, "forward", "-L", spec);
     if (r.code === 0) return { port, spec };
-    // The ssh doesn't say whether the port was taken, so any failure gets another try with another port.
-    if (tries === 1) throw new Error(said(r, "ssh -O forward"));
+    // The ssh doesn't say whether the port was taken, so try another port after any failure.
+    if (tries === 1) throw new Error(`The SSH connection to ${server.name} can't open a forward: ${errorText(r, "ssh -O forward")}`);
   }
 }
 
@@ -82,8 +110,8 @@ async function openForward(server, hostPort) {
  * Connects to a chat's host on a server. The `name` is the server's name in Herdr, and `hostPort` is the host's
  * port there. Calls `connect` with the port of this computer that leads to the host, and returns its result.
  *
- * The forward ends once `connect` has settled, and a connection that `connect` opened stays open. So a closed
- * chat leaves nothing behind in the shared ssh, which would run out of open files in the end.
+ * The forward ends once `connect` has settled, but a connection that `connect` opened stays open. If the forwards
+ * of closed chats stayed too, the shared ssh would run out of open files in the end.
  */
 export async function withForward(name, hostPort, connect) {
   const server = await findServer(name);
@@ -92,7 +120,7 @@ export async function withForward(name, hostPort, connect) {
   try {
     return await connect(port);
   } finally {
-    // If this fails, the forward ends with the connection.
-    await ask(server, "cancel", "-L", spec).catch(() => {});
+    // If this fails, the forward stays until the ssh ends. The chat doesn't need to know.
+    await askSsh(server, "cancel", "-L", spec).catch(() => {});
   }
 }

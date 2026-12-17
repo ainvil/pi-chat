@@ -3,7 +3,7 @@
 import { after, before, test } from "node:test";
 import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { execFile, execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { createServer } from "node:net";
@@ -22,6 +22,7 @@ const stateDir = at(`${"a long path ".repeat(9)}/data/pi-chat`);
 const machines = [
   { name: "box", target: "box", id: "b".repeat(32) },
   { name: "locked", target: "locked", id: "c".repeat(32) },
+  { name: "proxied", target: "proxied", id: "a".repeat(32) },
   { name: "busy", target: "busy", id: "d".repeat(32) },
   { name: "wrapped", target: "ssh -i key user@host", via: true, id: "e".repeat(32) },
   { name: "member", target: "net:abc", network: true, id: "f".repeat(32) },
@@ -29,26 +30,34 @@ const machines = [
 
 type Ran = { code: number; stdout: string; stderr: string };
 
-let persist = 600; // seconds that an unused connection stays open
+let idle = 600; // seconds without use until a connection ends
+let listed: Ran = { code: 0, stdout: JSON.stringify({ machines }), stderr: "" };
 
 /**
- * Runs a program as the Herdr app's `exec()` does: it waits for the program and for the end of its output, so a
- * program that kept the output open in the background would block it. An `ssh` gets this test's config in place of
- * ~/.ssh/config.
+ * Runs a program as the Herdr app's `exec()` does. At its time limit, it stops the program and fails. Once the
+ * program has ended, it waits for the end of the output without a limit, so a program that kept the output open in
+ * the background would block it. An `ssh` gets this test's config in place of ~/.ssh/config.
  */
-function exec(command: string, args: string[], { cwd = dir } = {}): Promise<Ran> {
-  if (command === "ssh") args = ["-F", at("ssh_config"), ...args.map((a) => a.replace(/^ControlPersist=600$/, `ControlPersist=${persist}`))];
+function exec(command: string, args: string[], { cwd = dir, timeout = 30_000 } = {}): Promise<Ran> {
+  if (command === "ssh") args = ["-F", at("ssh_config"), ...args.map((a) => a.replace(/=600$/, `=${idle}`))];
   return new Promise((resolve, reject) => {
-    execFile(command, args, { cwd, timeout: 30_000 }, (error, stdout, stderr) => {
-      if (error && typeof error.code !== "number") reject(error); // not started, or stopped after the timeout
-      else resolve({ code: Number(error?.code ?? 0), stdout, stderr });
-    });
+    const ran: Ran = { code: -1, stdout: "", stderr: "" };
+    const child = spawn(command, args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
+    child.stdout.on("data", (text) => (ran.stdout += text));
+    child.stderr.on("data", (text) => (ran.stderr += text));
+    const limit = setTimeout(() => {
+      child.kill("SIGKILL");
+      reject(new Error(`${command} took longer than ${timeout / 1000} s and was stopped`));
+    }, timeout);
+    child.once("error", reject); // it didn't start
+    child.once("exit", () => clearTimeout(limit));
+    child.once("close", (code) => resolve({ ...ran, code: code ?? -1 }));
   });
 }
 
 const hc = async (args: string[]): Promise<Ran> => {
   assert.deepEqual(args, ["machine", "ls", "--json"]);
-  return { code: 0, stdout: JSON.stringify({ machines }), stderr: "" };
+  return listed;
 };
 
 // What the mod takes from the app, and from connection.js, which itself needs much more of the app.
@@ -61,20 +70,22 @@ registerHooks({
 });
 const { withForward } = await import("../../herdr-app/mods/chat/forward.js");
 
-/** Asks the background ssh that holds the connection to a server. */
+/** The socket of the background ssh that holds the connection to a server. */
+const socket = (name: string) => `ssh-${machines.find((m) => m.name === name)!.id}`;
+
 function askSsh(name: string, command: "check" | "exit"): Promise<Ran> {
-  return exec("ssh", ["-S", `ssh-${machines.find((m) => m.name === name)!.id}`, "-O", command, name], { cwd: stateDir });
+  return exec("ssh", ["-S", socket(name), "-O", command, name], { cwd: stateDir });
 }
 
-/** The process id of that ssh, or null if there is no connection. */
+/** The process id of that background ssh, or null if there is no connection. */
 async function sshPid(name: string): Promise<number | null> {
   return Number(/pid=(\d+)/.exec((await askSsh(name, "check")).stderr)?.[1] ?? 0) || null;
 }
 
 const logins = () => readFileSync(at("sshd.log"), "utf8").split("Accepted publickey").length - 1;
 
-/** A stand-in for a chat's host: a WebSocket server that puts its name before each message and sends it back. */
-async function startHost(t: TestContext, name: string): Promise<number> {
+/** In place of a chat's host: a WebSocket server that puts its name before each message and sends it back. */
+async function startFakeHost(t: TestContext, name: string): Promise<number> {
   const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
   server.on("connection", (ws) => ws.on("message", (text) => ws.send(`${name}: ${text}`)));
   await new Promise((r) => server.once("listening", r));
@@ -91,6 +102,12 @@ function connect(port: number, address = "127.0.0.1"): Promise<WebSocket> {
     ws.once("open", () => resolve(ws));
     ws.once("error", reject);
   });
+}
+
+/** Tries for half a second to connect to a host that never answers. */
+async function giveUp(port: number): Promise<never> {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/`, { handshakeTimeout: 500 });
+  return new Promise((_, reject) => ws.once("error", reject));
 }
 
 function say(ws: WebSocket, text: string): Promise<string> {
@@ -118,7 +135,7 @@ const sshConfig = (name: string, key: string, ...more: string[]) => [
   ...more, "",
 ].join("\n");
 
-// In CI, a missing sshd fails the tests instead of skipping them.
+// Without an sshd, the tests are skipped, but in CI they fail.
 const options = { timeout: 60_000, skip: existsSync(SSHD) || process.env.CI ? false : `${SSHD} isn't installed here` };
 
 if (!options.skip) before(() => {
@@ -126,7 +143,7 @@ if (!options.skip) before(() => {
   writeFileSync(at("sshd.log"), "");
   writeFileSync(at("sshd_config"), [
     `HostKey "${at("server_key")}"`, `AuthorizedKeysFile "${at("user_key.pub")}"`, "StrictModes no", // the folder is in /tmp
-    "UsePAM no", "PasswordAuthentication no", "KbdInteractiveAuthentication no",
+    "UsePAM no", "ForceCommand exit 1", // so an ssh that starts a shell on the server fails
   ].join("\n"));
   writeFileSync(at("known_hosts"), `* ${readFileSync(at("server_key.pub"), "utf8")}`);
   writeFileSync(at("ssh_config"), sshConfig("box", "user_key"));
@@ -139,7 +156,7 @@ after(async () => {
 
 test("two chats on a server reach their hosts over one SSH connection", options, async (t) => {
   const before = logins();
-  const ports = [await startHost(t, "one"), await startHost(t, "two")];
+  const ports = [await startFakeHost(t, "one"), await startFakeHost(t, "two")];
   const [one, two] = await Promise.all(ports.map((port) => withForward("box", port, connect)));
   assert.equal(await say(one, "hi"), "one: hi");
   assert.equal(await say(two, "hi"), "two: hi");
@@ -150,26 +167,20 @@ test("two chats on a server reach their hosts over one SSH connection", options,
 
 test("the forward ends once the chat is connected, and the chat stays connected", options, async (t) => {
   let port = 0;
-  const chat = await withForward("box", await startHost(t, "host"), (p: number) => connect((port = p)));
+  const chat = await withForward("box", await startFakeHost(t, "host"), (p: number) => connect((port = p)));
   await assert.rejects(connect(port), /ECONNREFUSED/);
   assert.equal(await say(chat, "hi"), "host: hi");
 });
 
-test("a host that is gone: the chat gets the error of its own connection, and the forward ends", options, async (t) => {
+test("a host that hangs: the chat gets the error of its own connection, and the forward ends", options, async (t) => {
   let port = 0;
-  const nobody = await hold(t, 0);
-  const connectOnce = async (p: number) => {
-    port = p;
-    const ws = new WebSocket(`ws://127.0.0.1:${p}/`, { handshakeTimeout: 500 });
-    await new Promise((_, reject) => ws.once("error", reject));
-  };
-  await assert.rejects(withForward("box", nobody!, connectOnce), /Opening handshake has timed out/);
+  await assert.rejects(withForward("box", (await hold(t, 0))!, (p: number) => giveUp((port = p))), /Opening handshake has timed out/);
   await assert.rejects(connect(port), /ECONNREFUSED/);
 });
 
 for (const signal of ["SIGTERM", "SIGKILL"] as const) {
   test(`chats that connect again after ${signal} ended their ssh share a new one`, options, async (t) => {
-    const port = await startHost(t, "host");
+    const port = await startFakeHost(t, "host");
     const chat: WebSocket = await withForward("box", port, connect);
     const [pid, before] = [await sshPid("box"), logins()];
     const gone = new Promise((r) => chat.once("close", r));
@@ -183,7 +194,7 @@ for (const signal of ["SIGTERM", "SIGKILL"] as const) {
 }
 
 test("an ssh that ends just before the forward: the chat gets a new one", options, async (t) => {
-  const port = await startHost(t, "host");
+  const port = await startFakeHost(t, "host");
   await withForward("box", port, connect);
   const pid = await sshPid("box");
   // The function has checked the ssh when it picks the forward's port.
@@ -194,7 +205,13 @@ test("an ssh that ends just before the forward: the chat gets a new one", option
 
 test("a login that fails: the caller gets what ssh says, also if the ssh config silences it", options, async () => {
   appendFileSync(at("ssh_config"), sshConfig("locked", "other_key", "LogLevel QUIET"));
-  await assert.rejects(withForward("locked", 1, () => assert.fail("connected")), /^Error: \S+@locked: Permission denied \(publickey\)\.$/);
+  await assert.rejects(withForward("locked", 1, () => assert.fail("connected")), /@locked: Permission denied/);
+});
+
+test("a ProxyCommand that fails: the caller gets what it says", options, async () => {
+  appendFileSync(at("ssh_config"), ["Host proxied", "ProxyCommand sh -c 'echo You are signed out. >&2'",
+    "ControlMaster auto", "ControlPersist yes", "RemoteCommand echo hi", ""].join("\n"));
+  await assert.rejects(withForward("proxied", 1, () => assert.fail("connected")), /You are signed out\./);
 });
 
 test("a server that Herdr doesn't reach over SSH: the error says how Herdr reaches it", options, async () => {
@@ -206,14 +223,25 @@ test("a server that Herdr doesn't reach over SSH: the error says how Herdr reach
   for (const [name, message] of Object.entries(refusals)) await assert.rejects(withForward(name, 1, () => assert.fail("connected")), message);
 });
 
-test("a port that another program uses: the forward gets another one", options, async (t) => {
+test("hc fails: the caller gets its message, not the JSON around it", options, async (t) => {
+  const before = listed;
+  t.after(() => (listed = before));
+  listed = { code: 5, stdout: "", stderr: JSON.stringify({ error: { kind: "unavailable", message: "cannot start core", hint: "check the log" } }) };
+  await assert.rejects(withForward("box", 1, () => assert.fail("connected")), /^Error: Herdr can't list its servers: cannot start core$/);
+});
+
+test("a port that another program uses: the forward gets another one, and five such ports are an error", options, async (t) => {
   let used: number | null = null;
   while (!used) used = await hold(t, 49152 + Math.floor(Math.random() * 16384));
-  t.mock.method(Math, "random", () => (used - 49152) / 16384, { times: 1 });
+  const useTaken = (times?: number) => t.mock.method(Math, "random", () => (used - 49152) / 16384, { times });
+  const port = await startFakeHost(t, "host");
+  useTaken(1);
   const ports: number[] = [];
-  const chat = await withForward("box", await startHost(t, "host"), (p: number) => (ports.push(p), connect(p)));
+  const chat = await withForward("box", port, (p: number) => (ports.push(p), connect(p)));
   assert.equal(await say(chat, "hi"), "host: hi");
   assert.notEqual(ports[0], used);
+  useTaken();
+  await assert.rejects(withForward("box", port, connect), /^Error: The SSH connection to box can't open a forward: .*forwarding/);
 });
 
 test("the person's ssh config: their own forwards don't stop the chat's, and it listens on 127.0.0.1 only", options, async (t) => {
@@ -221,23 +249,26 @@ test("the person's ssh config: their own forwards don't stop the chat's, and it 
   appendFileSync(at("ssh_config"), sshConfig("busy", "user_key", `LocalForward 127.0.0.1:${theirs} 127.0.0.1:9`,
     "ExitOnForwardFailure yes", "GatewayPorts yes", "RemoteCommand echo hi"));
   const others = Object.values(networkInterfaces()).flat().filter((a) => a && a.address !== "127.0.0.1" && !a.scopeid);
-  const chat = await withForward("busy", await startHost(t, "host"), async (port: number) => {
+  const chat = await withForward("busy", await startFakeHost(t, "host"), async (port: number) => {
     for (const a of others) await assert.rejects(connect(port, a!.address), /ECONNREFUSED/, a!.address);
     return connect(port);
   });
   assert.equal(await say(chat, "hi"), "host: hi");
 });
 
-test("the connection stays open as long as a chat uses it, then ends by itself", options, async (t) => {
+test("the ssh stays while a chat is open, and ends by itself after the last one, also if a host hangs", options, async (t) => {
   await askSsh("box", "exit");
-  persist = 1;
-  t.after(() => (persist = 600));
-  const chat = await withForward("box", await startHost(t, "host"), connect);
-  await sleep(3000);
-  assert.equal(await say(chat, "hi"), "host: hi");
+  idle = 2;
+  t.after(() => (idle = 600));
+  const chat = await withForward("box", await startFakeHost(t, "host"), connect);
+  await assert.rejects(withForward("box", (await hold(t, 0))!, giveUp));
+  for (let i = 0; i < 10; i++) {
+    assert.equal(await say(chat, "hi"), "host: hi");
+    await sleep(300);
+  }
   chat.close();
   const t0 = Date.now();
-  while (await sshPid("box")) {
+  while (existsSync(join(stateDir, socket("box")))) { // (an `ssh -O check` would keep the ssh running)
     assert.ok(Date.now() - t0 < 15_000, "the ssh still runs");
     await sleep(100);
   }
