@@ -1,5 +1,5 @@
 // The session lock under contention (host/registry.ts takeLock), with real processes and no host around it.
-// The hosts in conflict.test.ts don't start close enough together to race for the lock itself.
+// The hosts in conflict.test.ts seldom get to the lock at the same moment.
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
@@ -16,6 +16,12 @@ import type { LockInfo } from "../../host/registry.ts";
 const RACER = join(dirname(fileURLToPath(import.meta.url)), "lock-racer.ts");
 const CONTENDERS = 8;
 const ROUNDS = 25;
+
+/** The lock that the process `pid` takes. */
+const lockOf = (pid: number): LockInfo => ({ pid, chat: `c-${pid}`, terminal: "t1", startedAt: 1, stamp: processStamp(pid) });
+/** The lock that an earlier process left, which had the pid `pid` too. */
+const staleLock = (pid: number): LockInfo => ({ ...lockOf(pid), stamp: "Thu Jan  1 00:00:00 1970" });
+const write = (path: string, l: LockInfo) => writeFileSync(path, JSON.stringify(l) + "\n");
 
 /** A contender (lock-racer.ts). Its `ask` sends a line and returns the answer: who has the lock, null if it's this one. */
 function racer(session: string) {
@@ -34,14 +40,13 @@ test("session lock: of contenders at the same instant, exactly one gets it, what
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-lock-")));
   const session = join(dir, "chat.jsonl");
   const lock = lockPath(session);
-  const from = (pid: number) => JSON.stringify({ pid, chat: "c-dead", terminal: null, startedAt: 0, stamp: "Thu Jan  1 00:00:00 1970" }) + "\n";
-  const dead = from(spawnSync("true").pid);
+  const dead = staleLock(spawnSync("true").pid);
   const left: Record<string, () => void> = {
     "nothing": () => {},
-    "the lock of a dead process": () => writeFileSync(lock, dead),
-    "the lock of a dead process whose pid another one has now": () => writeFileSync(lock, from(process.pid)),
+    "the lock of a dead process": () => write(lock, dead),
+    "the lock of a dead process whose pid another one has now": () => write(lock, staleLock(process.pid)),
     "an empty lock": () => writeFileSync(lock, ""), // the server lost power
-    "a dead process's lock, and that of one that died while it replaced it": () => [lock, `${lock}.next`].forEach((p) => writeFileSync(p, dead)),
+    "a dead process's lock, and that of one that died while it replaced it": () => [lock, `${lock}.next`].forEach((p) => write(p, dead)),
   };
   const racers = Array.from({ length: CONTENDERS }, () => racer(session));
   const log: unknown[] = [];
@@ -57,6 +62,7 @@ test("session lock: of contenders at the same instant, exactly one gets it, what
       const winners = racers.filter((_, n) => holders[n] === null);
       assert.equal(winners.length, 1, `${round}: exactly one gets the lock: ${JSON.stringify(holders)}`);
       const winner = winners[0]!;
+      assert.deepEqual(holders, racers.map((r) => (r === winner ? null : winner.pid)), `${round}: the others learn who has it`);
       assert.equal(readLock(session)?.pid, winner.pid, `${round}: the lock names it`);
       // A live process's lock is never taken.
       const late = racers.find((r) => r !== winner)!;
@@ -72,24 +78,37 @@ test("session lock: of contenders at the same instant, exactly one gets it, what
   }
 });
 
+test("session lock: a process that is stuck while it replaces a dead one's lock still keeps the others out, and they don't wait for it forever", () => {
+  const session = join(realpathSync(mkdtempSync(join(tmpdir(), "pich-lock-stuck-"))), "chat.jsonl");
+  const stuck = spawn("sleep", ["60"]);
+  try {
+    const dead = staleLock(spawnSync("true").pid);
+    write(lockPath(session), dead);
+    write(`${lockPath(session)}.next`, lockOf(stuck.pid!));
+    assert.deepEqual(takeLock(session, lockOf(process.pid)), lockOf(stuck.pid!));
+    assert.deepEqual(readLock(session), dead);
+  } finally {
+    stuck.kill("SIGKILL");
+  }
+});
+
 test("session lock: on a file system without hard links, a free lock and a dead process's are taken, and a live one's stays", () => {
   const session = join(realpathSync(mkdtempSync(join(tmpdir(), "pich-lock-nolinks-"))), "chat.jsonl");
-  const mine: LockInfo = { pid: process.pid, chat: "c-mine", terminal: "t1", startedAt: 2, stamp: processStamp(process.pid) };
+  const mine = lockOf(process.pid);
   const living = spawn("sleep", ["60"]);
   const link = mock.method(fs, "linkSync", () => {
-    throw Object.assign(new Error("EPERM: operation not permitted, link"), { code: "EPERM" });
+    throw Object.assign(new Error("EPERM: operation not permitted, link"), { code: "EPERM", syscall: "link" });
   });
   syncBuiltinESMExports(); // registry.ts imports it by name
   try {
     assert.equal(takeLock(session, mine), null);
     assert.deepEqual(readLock(session), mine, "a free lock");
-    writeFileSync(lockPath(session), JSON.stringify({ ...mine, pid: spawnSync("true").pid, chat: "c-dead" }));
+    write(lockPath(session), staleLock(spawnSync("true").pid));
     assert.equal(takeLock(session, mine), null);
     assert.deepEqual(readLock(session), mine, "a dead process's lock");
-    const other: LockInfo = { pid: living.pid!, chat: "c-other", terminal: "t9", startedAt: 1 };
-    writeFileSync(lockPath(session), JSON.stringify(other));
-    assert.deepEqual(takeLock(session, mine), other);
-    assert.deepEqual(readLock(session), other, "a live process's lock");
+    write(lockPath(session), lockOf(living.pid!));
+    assert.deepEqual(takeLock(session, mine), lockOf(living.pid!));
+    assert.deepEqual(readLock(session), lockOf(living.pid!), "a live process's lock");
     assert.equal(link.mock.callCount(), 3, "each time, a hard link was tried first");
   } finally {
     link.mock.restore();

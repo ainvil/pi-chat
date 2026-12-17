@@ -719,18 +719,23 @@ export class PiAdapter {
     await this.require().request("compact", instructions ? { customInstructions: instructions } : {}, 0);
   }
 
+  /**
+   * Neither this request nor new_session, switch_session and fork have a time limit. An extension may ask the person
+   * before Pi changes the session, and the person takes as long as they need. The host locks the session that Pi is
+   * on, so it has to learn which one that is, however late Pi answers.
+   */
   private async afterSessionChange(): Promise<void> {
-    this.applyState((await this.require().request("get_state", {}, 15_000)) as Rec);
+    this.applyState((await this.require().request("get_state", {}, 0)) as Rec);
   }
 
   async newSession(): Promise<void> {
-    const d = (await this.require().request("new_session", {}, 30_000)) as Rec;
+    const d = (await this.require().request("new_session", {}, 0)) as Rec;
     if (d?.cancelled) throw new Error("An extension cancelled the new session");
     await this.afterSessionChange();
   }
 
   async switchSession(path: string): Promise<void> {
-    const d = (await this.require().request("switch_session", { sessionPath: path }, 30_000)) as Rec;
+    const d = (await this.require().request("switch_session", { sessionPath: path }, 0)) as Rec;
     if (d?.cancelled) throw new Error("An extension cancelled the switch");
     await this.afterSessionChange();
   }
@@ -753,7 +758,7 @@ export class PiAdapter {
    * back for the composer.
    */
   async fork(point: string): Promise<{ text: string }> {
-    const d = (await this.require().request("fork", { entryId: point }, 30_000)) as Rec;
+    const d = (await this.require().request("fork", { entryId: point }, 0)) as Rec;
     if (d?.cancelled) throw new Error("An extension cancelled the fork");
     await this.afterSessionChange();
     return { text: typed(String(d?.text ?? "")) };
