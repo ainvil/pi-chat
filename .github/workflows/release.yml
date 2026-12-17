@@ -1,0 +1,81 @@
+name: release
+# Tests the chat view on macOS, then releases the tested commit under the given version.
+# Without a version it only runs the tests, on any branch (docs/dev/README.md, "Releases").
+run-name: ${{ inputs.version && format('release {0}', inputs.version) || format('macOS tests on {0}', github.ref_name) }}
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "The version to release, such as 0.1.0. Without one, only the macOS tests run."
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    # A wrong version or branch fails here, and not only after the tests.
+    runs-on: ubuntu-latest
+    steps:
+      - if: inputs.version
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          stop() { echo "::error::$1"; exit 1; }
+          [ "$GITHUB_REF" = refs/heads/main ] || stop "Start a release on main, not on $GITHUB_REF_NAME."
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || stop "The version must look like 0.1.0, not like $VERSION."
+          ! gh api --silent "repos/$GITHUB_REPOSITORY/git/ref/tags/v$VERSION" 2>/dev/null || stop "The tag v$VERSION exists already."
+
+  e2e:
+    # The tests of the chat view (tests/e2e), one job per suite, as ci.yml runs them on Linux.
+    # If GitHub has no macOS runner for a job within 15 minutes, it cancels the job. Then choose "Re-run failed jobs":
+    # only the jobs that haven't passed run again.
+    name: e2e-${{ matrix.suite }} (macOS)
+    needs: check
+    runs-on: macos-15
+    timeout-minutes: 30 # the flows have a limit of their own, so that a run cut short still keeps its artifact
+    strategy:
+      fail-fast: false # a failed suite must not hide the others
+      matrix:
+        suite: [composer, timeline, menus, host, panes] # (tests/e2e/suites)
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: install Herdr, in the versions of the test box
+        run: |
+          version() { sed -n "s/^ARG $1=//p" tests/box/Dockerfile; }
+          mkdir -p ~/.local/bin ~/herdr-core
+          curl -fsSL -o "$RUNNER_TEMP/app.tar.gz" "https://releases.herdr.dev/app/$(version HERDR_APP)/herdr-app-macos-aarch64.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/core.tar.gz" "https://releases.herdr.dev/core/$(version HERDR_CORE)/herdr-core-macos-aarch64.tar.gz"
+          tar xzf "$RUNNER_TEMP/app.tar.gz" -C /Applications
+          tar xzf "$RUNNER_TEMP/core.tar.gz" -C ~/herdr-core
+          ln -s /Applications/Herdr.app/Contents/MacOS/Herdr ~/.local/bin/herdr-app
+          ln -s ~/herdr-core/herdr-core ~/.local/bin/herdr-core
+          ln -s ~/herdr-core/herdr-core ~/.local/bin/hc
+          ln -s "$(command -v node)" ~/.local/bin/node # (the tests would take Homebrew's, which is older)
+      - run: tests/box/each.sh --no-box --suite ${{ matrix.suite }}
+        timeout-minutes: 20
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-${{ matrix.suite }}-macOS-attempt-${{ github.run_attempt }}
+          path: ~/.cache/herdr-chat-box
+
+  release:
+    needs: e2e
+    if: inputs.version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # for the tag and the release
+    steps:
+      # GitHub refuses this (HTTP 403) if a workflow file has changed on main since the run started. Then start a new run.
+      - run: gh release create "v$VERSION" --target "$GITHUB_SHA" --generate-notes
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

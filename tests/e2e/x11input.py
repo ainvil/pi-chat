@@ -8,14 +8,15 @@ Adapted from herdr-app's scripts/sandbox-input.py (Apache-2.0,
 https://github.com/herdrdev/herdr-app): the same verbs, coordinates and
 `sequence` JSON, so a scene written for Herdr's sandbox plays here too.
 Changes: Xvfb's display (`sequence` still keeps one connection), a scroll verb
-(buttons 4/5), `press`/`lift` take a button, the pointer file is written by
-every verb, the window is found by WM_NAME or _NET_WM_NAME, and `spec` takes
-keys.py's specs so a flow presses the same keys on macOS and Linux.
+(buttons 4/5), a resize verb, `press`/`lift` take a button, the pointer file is
+written by every verb, the window is found by WM_NAME or _NET_WM_NAME, and `spec`
+takes keys.py's specs so a flow presses the same keys on macOS and Linux.
 
   move x0 y0 x1 y1 [steps]   glide the pointer, no buttons
   click x y [button]         button: 1 left (default), 2 middle, 3 right
   drag x0 y0 x1 y1 [steps]   press, glide, release
   scroll x y dy              dy notches: positive up (toward history), negative down
+  resize w h                 the window's size (the display has no window manager to ask)
   hold|release <keysym>...   keep keys down across commands, e.g. `hold Control_L`
   type <text>                type it (keys of the X keymap; shift as needed)
   key <keysym> [mods...]     one key, e.g. `key Return`, `key l Control_L`
@@ -270,6 +271,9 @@ else:
         publish()
     elif cmd == "scroll":
         scroll(*args[:3])
+    elif cmd == "resize":
+        win.configure(width=int(args[0]), height=int(args[1]))
+        d.sync()
     else:
         sys.exit(f"unknown input command {cmd!r}")
 time.sleep(0.1)
