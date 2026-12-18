@@ -112,7 +112,13 @@ export class PiProcess {
       this.pending.delete(r.id);
       if (p.timer) clearTimeout(p.timer);
       if (r.success === true) {
-        p.onReply?.(r.data);
+        try {
+          p.onReply?.(r.data);
+        } catch (e) {
+          // The request settles even so, and its caller sees the error.
+          p.reject(e instanceof Error ? e : new Error(String(e)));
+          return;
+        }
         p.resolve(r.data);
       } else p.reject(new PiRpcError(String(r.command ?? p.command), typeof r.error === "string" ? r.error : `${p.command} failed`));
       return;
