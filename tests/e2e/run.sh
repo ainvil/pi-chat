@@ -250,6 +250,7 @@ fi
 . "$E2E/flows-sockets.sh"
 . "$E2E/flows-stall.sh"
 . "$E2E/flows-onehost.sh"
+. "$E2E/flows-remote.sh"
 . "$E2E/flows-zoom.sh"
 . "$E2E/flows-update.sh" # it moves the chats to changed copies of the host
 . "$E2E/flows-core.sh" # last: it restarts the core

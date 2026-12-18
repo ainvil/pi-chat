@@ -30,7 +30,8 @@ import { fps_monitor } from "gpui-fps";
 import { v_flex, h_flex, Popup } from "gpui-base";
 import { agents, appHome, closeOverlay, readTextFile, focused, hc, home, nextCommand, notify, openOverlay, panes, props, run, settings, setShared, shared, spaces, terminals, theme, updates, window as appWindow } from "herdr";
 import { randomBytes } from "crypto";
-import { modPanes, readDoc } from "./place.js";
+import { modPanes, readDocs } from "./place.js";
+import { bare, machineOf, qualify } from "./machine.js";
 import { getDoc, hideHost, locate } from "./hostpane.js";
 import { SHORTCUTS, actionName, chordOf, errors as keyErrors, keyHint, loadShortcuts, shortcuts, withKey } from "./shortcuts.js";
 import { keepKeys } from "./keymap.js";
@@ -109,7 +110,7 @@ export default class HerdrChat extends View {
     this.widthPt = 0; // the chat's width as reported (window pt); `width` is in layout px
     this.homeDir = home();
     this.prefs = loadPrefs();
-    this.place = null; // {pane, tab, space}: this chat's own pane, from the layout document (place.js)
+    this.place = null; // {pane, tab, space, machine}: this chat's own pane, from the layout document (place.js); `machine`: the server, null for this computer
     this.placeFrom = null; // "doc" | "guess" (no document to read)
     this.hide = null; // the host's pane in the layout document: {terminal, pane, hidden, …} (keepHostHidden)
     this.fallback = null; // {terminal, reason, at}: the hidden flag can't be written, the pane is 0 px instead
@@ -138,7 +139,7 @@ export default class HerdrChat extends View {
     });
     this.conn = new Connection({
       chat: this.chat,
-      cwd: this.cwd ?? home(),
+      cwd: this.cwd, // (none: the home folder of the chat's machine)
       session: p.session ?? null,
       hostEnv: p.hostEnv ?? null,
       place: () => this.findPlace(),
@@ -148,7 +149,7 @@ export default class HerdrChat extends View {
       log: (m) => this.log(m),
     });
     if (!this.cwd) this.cwd = p.cwd ?? null;
-    this.updater = new Updater({ log: (m) => this.log(m) }); // a host older than the install (update.js)
+    this.updater = new Updater({ log: (m) => this.log(m), machine: () => this.place?.machine ?? null }); // a host older than the install (update.js)
     cx.spawn(async (cx) => { await this.updater.load(); this.debug.mark(); cx.notify(); });
     this.conn.start(cx);
     this.commands(cx);
@@ -201,8 +202,8 @@ export default class HerdrChat extends View {
     return this.place;
   }
 
-  // Ask the core's layout document which pane has this chat's props. The
-  // document may lag a new tab by a moment: tick() asks again until it knows.
+  // Ask the layout documents which pane has this chat's props: this computer's, and each server's (place.js).
+  // The document may lag a new tab by a moment: tick() asks again until it knows.
   lookupPlace(cx) {
     if (this.placeLooking || Date.now() - (this.placeTried ?? 0) < (this.place ? 600 : 100)) return;
     if (this.place && this.findPlace()) return;
@@ -210,14 +211,17 @@ export default class HerdrChat extends View {
     this.placeTried = Date.now();
     cx.spawn(async (cx) => {
       try {
-        const doc = await readDoc();
-        this.docPanes = modPanes(doc, MOD);
+        const { docs, errors } = await readDocs();
+        for (const { machine, error } of errors) if (machine) this.log(`layout document of ${machine}: ${message(error)}`);
+        // This computer's document is the one that has to be there (guessPlace without it).
+        if (errors.some((x) => x.machine === null)) throw errors.find((x) => x.machine === null).error;
+        this.docPanes = docs.flatMap(({ machine, doc }) => modPanes(doc, MOD, machine));
         this.docAt = Date.now();
         const live = this.docPanes.filter((x) => x.props?.chat === this.chat).find((x) => panes().some((p) => p.pane === x.pane));
         if (live) {
-          this.place = { pane: live.pane, tab: live.tab, space: live.space };
+          this.place = { pane: live.pane, tab: live.tab, space: live.space, machine: live.machine };
           this.placeFrom = "doc";
-          this.log(`place: pane ${live.pane} in tab ${live.tab} (layout document)`);
+          this.log(`place: pane ${live.pane} in tab ${live.tab}${live.machine ? ` on ${live.machine}` : ""} (layout document)`);
         } else this.placeMisses = (this.placeMisses ?? 0) + 1;
       } catch (e) {
         this.placeError = message(e);
@@ -239,10 +243,10 @@ export default class HerdrChat extends View {
     const mine = panes().filter((p) => p.mod === MOD);
     const hostTab = this.conn.hostTerminal()?.labels?.["herdr.tab"];
     const pane = (hostTab && mine.find((p) => p.tab === hostTab)) || (mine.length === 1 ? mine[0] : null);
-    if (!pane || String(pane.tab).includes("/")) return;
+    if (!pane || machineOf(pane.tab)) return;
     const space = spaces().find((sp) => sp.tabs.some((x) => x.id === pane.tab))?.id;
     if (!space) return;
-    this.place = { pane: pane.pane, tab: pane.tab, space };
+    this.place = { pane: pane.pane, tab: pane.tab, space, machine: null };
     this.placeFrom = "guess";
     this.log(`place guessed: pane ${pane.pane} (${this.placeError})`);
   }
@@ -444,7 +448,8 @@ export default class HerdrChat extends View {
       this.log(`the old host ${hl.terminal} ended: starting its replacement`);
     }
     const term = this.conn.hostTerminal();
-    const label = term?.labels?.["herdr.tab"];
+    // A host on a server has the server's own tab id in its label, without the prefix.
+    const label = qualify(machineOf(term?.address), term?.labels?.["herdr.tab"]);
     const docTab = this.hide?.terminal === term?.address ? this.hide?.tab : null;
     const tab = label || docTab;
     if (!term || !tab || this.placeFrom !== "doc" || !this.place || tab === this.place.tab) return false;
@@ -526,10 +531,12 @@ export default class HerdrChat extends View {
     if (h.busy || !quiet || !due || Date.now() - h.checkedAt < 300) return;
     h.busy = true;
     h.stale = false;
+    // A chat on a server: its tab and its host's pane are in the server's document.
+    const machine = this.place.machine ?? null;
     cx.spawn(async (cx) => {
       try {
-        const { value } = await getDoc();
-        const at = locate(value, this.chat, term.address);
+        const { value } = await getDoc(machine);
+        const at = locate(value, this.chat, term.address, machine);
         h.checkedAt = Date.now();
         const was = h.hidden;
         h.pane = at.host?.pane ?? null;
@@ -544,7 +551,7 @@ export default class HerdrChat extends View {
           const recent = h.writes.filter((t) => Date.now() - t < 20000);
           if (recent.length >= 3) return this.fallbackHide(term, `the hidden flag didn't stick (${recent.length} writes in 20 s)`, cx);
           // The app's own change goes first; after ~20 s of that (a mismatch inStep can't explain), write anyway.
-          const r = await hideHost(this.place.tab, term.address, { force: Boolean(h.waitingSince) && Date.now() - h.waitingSince >= 20000, beforeWrite: () => this.beforeAppRead(term.address, cx) });
+          const r = await hideHost(this.place.tab, term.address, { machine, force: Boolean(h.waitingSince) && Date.now() - h.waitingSince >= 20000, beforeWrite: () => this.beforeAppRead(term.address, cx) });
           if (r.did === "waiting") {
             h.waits = (h.waits ?? 0) + 1;
             h.waitingSince ??= Date.now();
@@ -568,7 +575,8 @@ export default class HerdrChat extends View {
         if (!term.labels?.["herdr.tab"] && !h.labeling) {
           h.labeling = true;
           const { space, tab } = this.place;
-          const r = await hc(["label", term.address, `herdr.space=${space}`, `herdr.tab=${tab}`]);
+          // Labels on a server leave its prefix out.
+          const r = await hc(["label", term.address, `herdr.space=${bare(space)}`, `herdr.tab=${bare(tab)}`]);
           h.labeling = false;
           if (r.code !== 0) this.log(`hc label ${term.address}: ${(r.stderr || r.stdout).trim()}`);
           else this.log(`host ${term.address}: labeled for tab ${tab}`);
@@ -628,7 +636,7 @@ export default class HerdrChat extends View {
       if (term.labels?.["herdr.tab"] || f.labeled) return;
       f.labeled = true;
       const { space, tab } = this.place;
-      cx.spawn(async () => { await hc(["label", term.address, `herdr.space=${space}`, `herdr.tab=${tab}`]); });
+      cx.spawn(async () => { await hc(["label", term.address, `herdr.space=${bare(space)}`, `herdr.tab=${bare(tab)}`]); });
       return;
     }
     if (px === 0 || (f.resized === pane.pane && Date.now() - f.resizedAt < 3000)) return; // (px: what the document says)
@@ -692,26 +700,38 @@ export default class HerdrChat extends View {
   //   host (one that hung until the chat gave up on it and started another,
   //   connection.js START_MAX; one that somebody started by hand);
   // - the shell herdr-core restored in a host's place.
+  // Each host is compared with the layout document of its own machine. A machine whose document can't be
+  // read now is skipped: its hosts stay.
   sweepOrphans(cx) {
     this.sweptAt = Date.now();
     cx.spawn(async () => {
-      let doc;
-      try { doc = await readDoc(); } catch { return; }
-      if (!doc?.spaces) return;
-      this.docPanes = modPanes(doc, MOD);
+      const { docs } = await readDocs();
+      const chatsOn = new Map(); // machine → the chats that have a pane in its document
+      const docPanes = [];
+      for (const { machine, doc } of docs) {
+        if (!doc?.spaces) continue;
+        const found = modPanes(doc, MOD, machine);
+        docPanes.push(...found);
+        chatsOn.set(machine, new Set(found.map((x) => x.props?.chat).filter(Boolean)));
+      }
+      if (!chatsOn.size) return;
+      this.docPanes = docPanes;
       this.docAt = Date.now();
-      const chats = new Set(this.docPanes.map((x) => x.props?.chat).filter(Boolean));
-      const registries = new Map(); // chat → its registry entry, read once per sweep
+      const registries = new Map(); // "<machine>/<chat>" → its registry entry, read once per sweep
       const toEnd = new Map(); // terminal → why it goes
       for (const t of terminals()) {
         const chat = t.labels?.["pi-chat.chat"];
         if (t.state !== "live" || !chat) continue;
+        const machine = machineOf(t.address);
+        const chats = chatsOn.get(machine);
+        if (!chats) continue;
         let why = null;
         if (!runsHost(t)) why = `${t.address} is a shell restored in chat ${chat}'s host's place`;
         else if (!chats.has(chat)) why = `orphan host ${t.address} (chat ${chat} has no pane)`;
         else {
-          if (!registries.has(chat)) registries.set(chat, await readRegistry(chat));
-          const host = registeredHost(registries.get(chat));
+          const key = `${machine ?? ""}/${chat}`;
+          if (!registries.has(key)) registries.set(key, await readRegistry(chat, machine));
+          const host = registeredHost(registries.get(key), machine);
           if (host && host.address !== t.address) why = `${t.address} is a second host of chat ${chat} (its registry names ${host.address})`;
         }
         if (!why) continue;
@@ -722,8 +742,11 @@ export default class HerdrChat extends View {
       }
       this.orphans = toEnd;
       // The host removes the attachments of chats closed while their host was down (protocol.md
-      // "Attachments"). The catch does nothing because req logs a failure.
-      if (this.conn.status === "connected") this.req("sweep_attachments", { open: [...chats] }).catch(() => {});
+      // "Attachments"). It keeps them for the chats in this list: so the list comes from the document of
+      // the host's own machine, and isn't sent if that document couldn't be read. The catch does nothing
+      // because req logs a failure.
+      const open = chatsOn.get(this.conn.machine ?? null);
+      if (open && this.conn.status === "connected") this.req("sweep_attachments", { open: [...open] }).catch(() => {});
     });
   }
 
@@ -1780,6 +1803,8 @@ export default class HerdrChat extends View {
   // terminal once the agent is idle ("/login"), so the person lands on that screen.
   startHandoff(mode, name, cx, utilityArgv, input) {
     if (this.handoff) return this.flash("Pi's terminal is already open", cx);
+    // The terminal would start on this computer, and the chat's session is on the server.
+    if (this.place?.machine) return this.flash(`/${name} doesn't work yet in a chat on a server (${this.place.machine})`, cx);
     this.handoff = { mode, name, terminal: null, at: Date.now(), overlay: null };
     this.debug.mark();
     cx.spawn(async (cx) => {
@@ -1893,9 +1918,8 @@ export default class HerdrChat extends View {
     const c = this.store.state.conflict;
     if (!c) return;
     cx.spawn(async (cx) => {
-      try {
-        this.docPanes = modPanes(await readDoc(), MOD);
-      } catch {}
+      const { docs } = await readDocs();
+      if (docs.length) this.docPanes = docs.flatMap(({ machine, doc }) => modPanes(doc, MOD, machine));
       const other = this.docPanes?.find((x) => x.props?.chat === c.chat && panes().some((p) => p.pane === x.pane));
       if (other) {
         run("tab.select", { id: other.tab });

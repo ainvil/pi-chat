@@ -5,6 +5,8 @@ import { h_flex } from "gpui-base";
 import { appHome, hc, settings } from "herdr";
 
 export const MOD = "pi-chat"; // the folder: mods/pi-chat (also the pane title)
+/** This computer's state folder of the chat: the registries of its local hosts, debug dumps, the SSH sockets. */
+export const stateDir = () => `${appHome()}/data/pi-chat`;
 export const icon = (name, size = 14) => svg(`mods/${MOD}/icons/${name}.svg`).size(size).flex_none();
 // Herdr's own spinner (workspace-chrome/spinner.svg, spin(900)). On its own the
 // native spin repaints at ~8 fps (a 50° jump every ~120 ms: the "laggy" look); a
