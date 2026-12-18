@@ -1,17 +1,17 @@
-// The files of a chat on a server that the chat shows: diagrams and images, which the host saves there.
+// Diagrams and images of a chat on a server. The host saves them as files on the server.
 // The app draws only files in its own folder, so the mod copies each one into its data folder first:
 //
 //   copies/<server>/<chat>/<host>/<the file's name>
 //
 // A file's name stands for one picture only as long as its host runs: the next host of the chat starts again at the
 // first id, so it saves other pictures under the same names. The app also keeps what it drew from a path. So each host
-// has a folder of its own, `<host>`, and the copies from an earlier host go once the first file of a new one comes.
+// has a folder of its own, `<host>`. The first copy from a new host removes the folders of the earlier ones.
 
 import { exec } from "herdr";
 import { hcError } from "./hcerror.js";
 import { baseName, message, stateDir } from "./util.js";
 
-// What `hc exec` passes on. It cuts off the rest and still ends with exit code 0, so the size is checked first.
+// The command `hc exec` passes on this much. It cuts off the rest and still ends with exit code 0, so SEND checks the size first.
 const MAX_BYTES = 8 * 1024 * 1024;
 const TOO_LARGE = 75; // the exit code for a larger file: no other step of the copy ends with it
 const AT_ONCE = 4;
@@ -20,8 +20,8 @@ const AT_ONCE = 4;
 const SEND = `n=$(wc -c < "$1") || exit 1; [ "$n" -le ${MAX_BYTES} ] || exit ${TOO_LARGE}; exec cat "$1"`;
 
 // Here: $1 the chat's folder, $2 the host, $3 the file's name, $4 the server, $5 the path there, $6 SEND.
-// The shell writes the file, because a mod gets a program's output only as text. Under its own name the file is always
-// complete: it gets that name last.
+// The shell writes the file, because a mod gets a program's output only as text. The file gets its own name last, so a
+// file with that name is always complete.
 const COPY = `umask 077
 [ -e "$1/$2/$3" ] && exit 0
 mkdir -p "$1/$2" || exit 1
@@ -47,8 +47,11 @@ export class Copies {
 
   /** The conversation comes from the host `host` ({pid, startedAt}) on `machine` (null: this computer). Copies that failed are tried again. */
   from(machine, host) {
+    const now = `${host?.pid}-${host?.startedAt}`;
+    // A file that still waits for its copy from an earlier host must not be copied: that would remove the new host's folder.
+    if (now !== this.host) this.files.clear();
     this.machine = machine;
-    this.host = `${host?.pid}-${host?.startedAt}`;
+    this.host = now;
     for (const [to, f] of this.files) if (f.state === "failed") this.files.delete(to);
   }
 
@@ -112,7 +115,7 @@ export class Copies {
 /**
  * Removes the copies of closed chats. `chatsOn`: machine → the chats that have a pane there, for each machine whose
  * layout document could be read. `gone`: what this function returned last time, the folders without a pane.
- * A folder goes once two calls in a row find no pane, as a document can lag behind.
+ * A document can lag behind, so a folder goes only once two calls in a row find no pane.
  */
 export async function sweepCopies(chatsOn, gone) {
   const servers = [...chatsOn.keys()].filter(Boolean);

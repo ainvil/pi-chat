@@ -115,6 +115,24 @@ test("a new host saves another image under the same name: the chat shows that on
   assert.equal(readFileSync(join(copies, copied()[0]!), "utf8"), "new");
 });
 
+test("a new host: what still waited to be copied from the old one isn't copied any more", async () => {
+  const run = app.onExec;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  app.onExec = (command, args) => (args.some((a) => a.startsWith(copies)) ? held.then(async () => (await run(command, args))!) : run(command, args));
+  const names = [1, 2, 3, 4, 5, 6].map((n) => `u1-${n}.png`);
+  const chat = await onServer([user("look", { images: 6, imagePaths: names.map((name) => saved(name, name)) })]);
+  await look(chat); // the first four are on their way, and two wait
+  chat.host.startedAt = 2_000;
+  chat.host.hangUp();
+  await pass(5_000);
+  release();
+  await look(chat);
+  assert.equal(pictures(chat).length, 6);
+  assert.deepEqual(copied(), names.map((name) => `box/c-1/4242-2000/${name}`));
+  assert.equal(calls().length, 10, "four from the old host, six from the new one");
+});
+
 test("a file of 8 MiB is copied whole, and a larger one shows only its name, with the reason on a click", async () => {
   const size = 8 * 1024 * 1024;
   const chat = await onServer([user("look", { images: 2, imagePaths: [saved("u1-1.png", Buffer.alloc(size, 1)), saved("u1-2.png", Buffer.alloc(size + 1, 1))] })]);

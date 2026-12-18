@@ -1577,13 +1577,14 @@ export default class HerdrChat extends View {
   }
 
   loadSizes(cx) {
-    const want = [...this.svgWanted];
+    // A new host can have replaced the copies since svgSize() asked. Such a file is left out: svgSize() asks again once its new copy is here.
+    const want = [...this.svgWanted].map((p) => [p, this.copies.here(p)]).filter(([, file]) => file);
     this.svgWanted.clear();
-    for (const p of want) this.svgSizes.set(p, null);
+    for (const [p] of want) this.svgSizes.set(p, null);
     cx.spawn(async (cx) => {
-      for (const p of want) {
+      for (const [p, file] of want) {
         try {
-          const sz = await readSvgSize(this.copies.here(p));
+          const sz = await readSvgSize(file);
           if (sz) this.svgSizes.set(p, sz);
         } catch {}
       }
