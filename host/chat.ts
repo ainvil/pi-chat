@@ -185,6 +185,8 @@ export class Chat {
   private compactionNotice: string | null = null;
   private onceRun = new Map<string, number>(); // notice key -> the run it was shown in
   private runSeq = 0;
+  /** The session changes under way (see changingSession): how many there are, and the notices and composer texts that wait for their end. */
+  private sessionChange: { depth: number; held: EventOf<"notice" | "editor_text">[] } | null = null;
   private lastRunError: string | null = null;
   private ready: Promise<void> = Promise.resolve();
   /** Resolves `ready`; null once it has. */
@@ -676,15 +678,12 @@ export class Chat {
       case "retry":
         this.onRetry(ev);
         return;
-      case "notice": {
-        if (ev.once === "run") {
-          const key = `${ev.source}:${ev.level}`;
-          if (this.onceRun.get(key) === this.runSeq) return;
-          this.onceRun.set(key, this.runSeq);
-        }
-        this.notice(ev.level, ev.text, ev.source);
+      case "notice":
+      case "editor_text":
+        if (this.sessionChange) this.sessionChange.held.push(ev);
+        else if (ev.type === "notice") this.onNotice(ev);
+        else this.set({ editorText: ev.text });
         return;
-      }
       case "ask":
         this.onAsk(ev.ask);
         return;
@@ -709,9 +708,6 @@ export class Chat {
         // Like Pi's terminal UI, this doesn't answer the old session's asks: their extensions have ended.
         this.clearDialogs(false);
         this.clearExtensionUi();
-        return;
-      case "editor_text":
-        this.set({ editorText: ev.text });
         return;
       case "session": {
         if (ev.name !== undefined) this.set({ sessionName: ev.name });
@@ -745,6 +741,15 @@ export class Chat {
       if (ev.type === "assistant_end" && ev.stopReason === "error") this.lastRunError = ev.error ?? "error";
       this.schedule();
     }
+  }
+
+  private onNotice(ev: EventOf<"notice">): void {
+    if (ev.once === "run") {
+      const key = `${ev.source}:${ev.level}`;
+      if (this.onceRun.get(key) === this.runSeq) return;
+      this.onceRun.set(key, this.runSeq);
+    }
+    this.notice(ev.level, ev.text, ev.source);
   }
 
   /** The lanes: the agent's queue, then the follow-ups the host holds, with each one's id, sender and whether it can be taken back. */
@@ -1351,6 +1356,24 @@ export class Chat {
     });
   }
 
+  /**
+   * Runs a session change. The new session's extensions can show notices and put text into the composer as they start,
+   * before Pi answers, and later. The chat holds these notices and texts until it has the new session's timeline, and
+   * then adds them after its history. If the change fails, the chat adds them to the timeline that it has then.
+   */
+  private async changingSession<T>(change: () => Promise<T>): Promise<T> {
+    const c = (this.sessionChange ??= { depth: 0, held: [] });
+    c.depth++;
+    try {
+      return await change();
+    } finally {
+      if (--c.depth === 0) {
+        this.sessionChange = null;
+        for (const ev of c.held) this.onEvent(ev);
+      }
+    }
+  }
+
   private async afterSessionChange(): Promise<void> {
     // Another session: the last one's "done" (or error) isn't this one's.
     this.terminalState("idle");
@@ -1378,8 +1401,10 @@ export class Chat {
     }
     const agent = this.requireAgent();
     if (this.runActive) await this.abort();
-    await agent.newSession();
-    await this.afterSessionChange();
+    await this.changingSession(async () => {
+      await agent.newSession();
+      await this.afterSessionChange();
+    });
   }
 
   async switchSession(path: string): Promise<void> {
@@ -1400,11 +1425,13 @@ export class Chat {
     }
     try {
       if (this.runActive) await this.abort();
-      await agent.switchSession(path);
+      await this.changingSession(async () => {
+        await agent.switchSession(path);
+        await this.afterSessionChange();
+      });
     } finally {
       if (path !== this.lockedFile) releaseLock(path); // Pi didn't open it
     }
-    await this.afterSessionChange();
   }
 
   async setName(name: string): Promise<void> {
@@ -1428,8 +1455,11 @@ export class Chat {
     if (!point) throw new Error("fork needs `point`: an id from fork_points");
     const agent = this.requireAgent();
     if (this.runActive) await this.abort();
-    const { text } = await agent.fork(point);
-    await this.afterSessionChange();
+    const { text } = await this.changingSession(async () => {
+      const r = await agent.fork(point);
+      await this.afterSessionChange();
+      return r;
+    });
     this.notice("info", "Forked: a new session up to that message. The original is unchanged (/resume).");
     return { text: this.asTyped(text) };
   }

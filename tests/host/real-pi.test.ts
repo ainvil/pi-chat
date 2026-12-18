@@ -494,6 +494,43 @@ test("real pi: after /new, /resume and /fork, the chat shows only what the new s
   }
 });
 
+test("real pi: after /new, /resume and /fork, the chat shows the notice and the error of an extension that starts", real, async () => {
+  // As in pi's example claude-rules.ts, the extension shows a notice as a session starts. Then it fails.
+  // The old session's extension shows a notice as it ends. The chat drops that notice after the change.
+  const h = await start("extension-notices", { "extensions/rules.ts": `export default (pi) => {
+    pi.on("session_start", (_event, { ui }) => {
+      ui.notify("Found 3 rules", "info");
+      ui.setEditorText("draft");
+      throw new Error("no rules folder");
+    });
+    pi.on("session_shutdown", (_event, { ui }) => ui.notify("Saved the notes", "info"));
+  };` });
+  const expected = ["Found 3 rules", "Extension error in rules.ts (session_start): no rules folder"];
+  const texts = () => notices(h).filter((n) => n.source !== "host").map((n) => n.text);
+  try {
+    const c = h.client;
+    await c.waitFor(() => texts().length === 2, 10_000, "the notice and the error as the chat starts");
+    assert.deepEqual(texts(), expected);
+    await ask(h, "one");
+    const first = c.state.sessionFile;
+    const changes: [string, () => Promise<unknown>][] = [
+      ["/new", () => c.req("new_session")],
+      ["/resume", () => c.req("switch_session", { path: first })],
+      ["/fork", async () => c.req("fork", { point: (await c.req("fork_points")).points[0].id })],
+    ];
+    for (const [how, change] of changes) {
+      await c.req("ack_editor_text");
+      await change();
+      assert.deepEqual(texts().slice(-2), expected, `after ${how}`);
+      assert.ok(!texts().includes("Saved the notes"), `${how}: the old session's notice goes with it`);
+      assert.equal(c.state.editorText, "draft", `${how}: the composer text`);
+    }
+    h.artifact("real-extension-notices");
+  } finally {
+    await h.stop();
+  }
+});
+
 test("real pi: after /new, the old session's open question goes, and the new session's question stays", real, async () => {
   // The command waits for its answer. Each session's extension asks as it starts, without waiting.
   const h = await start("extension-ask-session", { "extensions/ask.ts": `export default (pi) => {
