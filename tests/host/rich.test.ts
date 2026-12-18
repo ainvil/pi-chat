@@ -46,7 +46,9 @@ test("rich content: blocks mid-stream and done, highlighting, mermaid SVG, ANSI 
       .flatMap((r) => r.upsert)
       .filter((i: any) => i.id === answerId && i.streaming)
       .map((i: any) => i.blocks.map((b: any) => `${b.type}${b.lang ? ":" + b.lang : ""}${b.open ? "(open)" : ""}`).join(" "));
-    assert.ok(streamed.length >= 5, `streamed in several patches (${streamed.length})`);
+    // The scenario pauses with the ts fence open and with the mermaid fence open,
+    // so both states reach a patch however busy the machine is.
+    assert.ok(streamed.length >= 2, `streamed in several patches (${streamed.length})`);
     assert.ok(streamed.includes("markdown code:ts(open)"), `an open ts fence while streaming: ${JSON.stringify(streamed)}`);
     assert.ok(streamed.includes("markdown code:ts markdown mermaid(open)"), "the ts block closes, the mermaid fence is open");
     const openTs = c.records.flatMap((r) => (r.t === "patch" ? r.upsert : [])).find((i: any) => i.id === answerId && i.blocks?.[1]?.open);

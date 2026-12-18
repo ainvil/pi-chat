@@ -9,6 +9,10 @@
             "text": "Here's the plan for **the parser**:\n\n```ts\nexport function parse(input: string): number {\n  // trim first\n  return input.trim().length * 2;\n}\n```\n\nThe flow:\n\n```mermaid\nflowchart LR\n  A[Read input] --> B{Valid?}\n  B -->|yes| C[Parse]\n  B -->|no| D[Error]\n```\n\nSteps:\n\n1. Install it:\n\n   ~~~sh\n   npm install parser\n   ~~~\n2. Run the checks below.",
             "chunk": 6,
             "every": 15,
+            "pauses": [
+              { "after": "```ts\nexport function", "ms": 300 },
+              { "after": "```mermaid\nflowchart LR", "ms": 300 }
+            ],
             "inputTokens": 1500,
             "tools": [
               {
