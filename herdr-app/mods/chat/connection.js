@@ -181,12 +181,13 @@ export class Connection {
       }
     });
     // Requests nobody answered within their time: fail them, keep the loop.
+    // The error doesn't name the request: whoever shows it adds the name.
     cx.timer.every(1000, () => {
       const now = Date.now();
       for (const [id, p] of this.pending) {
         if (now > p.deadline) {
           this.pending.delete(id);
-          p.reject(new Error(`${p.op}: no reply from the host`));
+          p.reject(new Error("no reply from the host"));
         }
       }
     });
