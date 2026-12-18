@@ -24,6 +24,7 @@ const machines = [
   { name: "locked", target: "locked", id: "c".repeat(32) },
   { name: "proxied", target: "proxied", id: "a".repeat(32) },
   { name: "busy", target: "busy", id: "d".repeat(32) },
+  { name: "closed", target: "closed", id: "9".repeat(32) },
   { name: "wrapped", target: "ssh -i key user@host", via: true, id: "e".repeat(32) },
   { name: "member", target: "net:abc", network: true, id: "f".repeat(32) },
 ];
@@ -144,9 +145,10 @@ async function hold(t: TestContext, port: number): Promise<number | null> {
   return (server.address() as AddressInfo).port;
 }
 
-const sshConfig = (name: string, key: string, ...more: string[]) => [
+// The options in `sshd` change the server's sshd_config for this server only.
+const sshConfig = (name: string, key: string, more: string[] = [], sshd: string[] = []) => [
   `Host ${name}`,
-  `ProxyCommand ${SSHD} -i -f "${at("sshd_config")}" -E "${at("sshd.log")}"`,
+  `ProxyCommand ${[SSHD, "-i", "-f", `"${at("sshd_config")}"`, "-E", `"${at("sshd.log")}"`, ...sshd.flatMap((o) => ["-o", o])].join(" ")}`,
   `IdentityFile "${at(key)}"`, "IdentitiesOnly yes",
   `UserKnownHostsFile "${at("known_hosts")}"`,
   ...more, "",
@@ -201,7 +203,19 @@ test("a chat that can't connect gets the error of its own connection, and the fo
 test("a host that hangs or has ended: the chat doesn't connect, and the error says why", options, async (t) => {
   await askSsh("box", "exit"); // the first chat on a server checks its host too
   await tryHungHost(t);
-  await assert.rejects(withForward("box", 1, () => assert.fail("connected")), /^Error: The chat can't reach its host on box: .*refused/);
+  await assert.rejects(withForward("box", 1, () => assert.fail("connected")),
+    /^Error: The chat can't reach its host on box: connect failed: Connection refused$/);
+});
+
+test("a server that forbids SSH forwards: the error says so, and the shared ssh's file stays small", options, async () => {
+  appendFileSync(at("ssh_config"), sshConfig("closed", "user_key", [], ["AllowTcpForwarding=no"]));
+  const forbidden = /^Error: The chat can't reach its host on closed: the server doesn't allow an SSH forward to it \(AllowTcpForwarding or PermitOpen/;
+  for (let i = 0; i < 2; i++) {
+    // Chats that check their hosts at the same moment.
+    const tries = await Promise.allSettled([1, 2, 3].map(() => withForward("closed", 1, () => assert.fail("connected"))));
+    for (const t of tries) assert.match(String((t as PromiseRejectedResult).reason), forbidden);
+    assert.equal(readFileSync(join(stateDir, `${socket("closed")}.log`), "utf8"), "");
+  }
 });
 
 for (const signal of ["SIGTERM", "SIGKILL"] as const) {
@@ -245,7 +259,7 @@ test("an ssh that ends just before the check or during it: the chat gets a new o
 });
 
 test("a login that fails: the caller gets what ssh says, also if the ssh config silences it", options, async () => {
-  appendFileSync(at("ssh_config"), sshConfig("locked", "other_key", "LogLevel QUIET"));
+  appendFileSync(at("ssh_config"), sshConfig("locked", "other_key", ["LogLevel QUIET"]));
   await assert.rejects(withForward("locked", 1, () => assert.fail("connected")), /@locked: Permission denied/);
 });
 
@@ -287,8 +301,8 @@ test("a port that another program uses: the forward gets another one, and five s
 
 test("the person's ssh config: their own forwards don't stop the chat's, and it listens on 127.0.0.1 only", options, async (t) => {
   const theirs = await hold(t, 0);
-  appendFileSync(at("ssh_config"), sshConfig("busy", "user_key", `LocalForward 127.0.0.1:${theirs} 127.0.0.1:9`,
-    "ExitOnForwardFailure yes", "GatewayPorts yes", "RemoteCommand echo hi"));
+  appendFileSync(at("ssh_config"), sshConfig("busy", "user_key", [`LocalForward 127.0.0.1:${theirs} 127.0.0.1:9`,
+    "ExitOnForwardFailure yes", "GatewayPorts yes", "RemoteCommand echo hi"]));
   const others = Object.values(networkInterfaces()).flat().filter((a) => a && a.address !== "127.0.0.1" && !a.scopeid);
   const chat = await withForward("busy", await startFakeHost(t, "host"), async (port: number) => {
     for (const a of others) await assert.rejects(connect(port, a!.address), /ECONNREFUSED/, a!.address);

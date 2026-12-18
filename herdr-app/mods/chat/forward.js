@@ -6,6 +6,7 @@
 // folder (a ControlMaster). An `ssh -O …` doesn't connect to the server. It asks that `ssh` for something and ends.
 
 import { exec, hc } from "herdr";
+import { Buffer } from "buffer";
 import * as fs from "fs/promises";
 import { hcError } from "./hcerror.js";
 import { stateDir } from "./util.js";
@@ -44,6 +45,32 @@ function errorText(r, command) {
   return (r.stderr || r.stdout).replace(/\r/g, "").trim() || `${command} failed with exit code ${r.code}`;
 }
 
+// The shared ssh writes what it says into a file in the data folder (-E), since in the background it has nobody to
+// say it to. Only that ssh learns why the server refused a connection to a host: an `ssh -W` through it only learns
+// that the server refused.
+const logName = (server) => `ssh-${server.id}.log`;
+const logPath = (server) => `${stateDir()}/${logName(server)}`;
+
+/** What the shared ssh has written into its file, as bytes: none if it has no file. */
+const logBytes = (server) => fs.readFile(logPath(server)).catch(() => new Uint8Array());
+
+/** What the shared ssh has written into its file from byte `from` on. */
+async function readLog(server, from = 0) {
+  const bytes = await logBytes(server);
+  // A file shorter than `from` was emptied meanwhile (checkHost), so all it holds is new.
+  return Buffer.from(bytes.subarray(bytes.length < from ? 0 : from)).toString("utf8").replace(/\r/g, "");
+}
+
+// The same answer comes from a server that allows no forwards and from one that allows forwards to other ports only.
+const PROHIBITED = "the server doesn't allow an SSH forward to it (AllowTcpForwarding or PermitOpen in the server's sshd_config)";
+
+/** Why the server refused connections to a host, from the lines that the shared ssh wrote: "" if none says. */
+function refusals(text) {
+  const reasons = [...text.matchAll(/^channel \d+: open failed: (.*)$/gm)]
+    .map(([, reason]) => (reason.startsWith("administratively prohibited") ? PROHIBITED : reason.trim()));
+  return [...new Set(reasons)].join("; ");
+}
+
 /** The server as `hc machine ls` lists it ({id, target, …}). Throws if Herdr doesn't reach it over SSH. */
 async function findServer(name) {
   const r = await hc(["machine", "ls", "--json"]);
@@ -63,8 +90,12 @@ async function findServer(name) {
 async function checkOrOpen(server) {
   // Without this check, ssh would start a shell on the server if the connection is open already, even with -N.
   if ((await askSsh(server, "check")).code === 0) return;
-  let r = await ssh(server, [...LOGIN, ...SHARED]);
+  // A new ssh starts a new file, so the file only holds what the ssh that runs now has said.
+  await fs.unlink(logPath(server)).catch(() => {});
+  let r = await ssh(server, [...LOGIN, ...SHARED, "-E", logName(server)]);
   if (r.code === 0) return;
+  // Why the login failed is in the file. What a ProxyCommand says goes to stderr, as before.
+  r = { ...r, stderr: (await readLog(server)) + r.stderr };
   // With ControlPersist, ssh doesn't pass on what a ProxyCommand or a jump host says. So log in again without it, to
   // learn why that one failed.
   if (r.stderr.includes(PROXIED)) {
@@ -101,6 +132,10 @@ async function openForward(server, hostPort) {
   }
 }
 
+// Server id → the number of checks of a host on it that run now. The last one to end empties the shared ssh's file:
+// a chat whose host is gone checks it again every two seconds, and each check adds a line.
+const checks = new Map();
+
 /**
  * Throws if the host doesn't answer. Without this check, each try to connect to a host that hangs would leave a
  * connection behind in the shared ssh. In the end, that ssh would run out of open files, and no chat on the server
@@ -111,15 +146,29 @@ async function checkHost(server, hostPort) {
   const fail = (reason) => {
     throw new Error(`The chat can't reach its host on ${server.name}: ${reason}`);
   };
-  // This ssh opens a connection to the host and sends nothing (-n). A host that works closes such a connection at
-  // once. If the host hangs, exec() stops this ssh at the time limit, and the shared ssh then closes the connection.
-  const r = await ssh(server, ["-n", "-F", "none", "-o", "ProxyCommand=false", "-W", `127.0.0.1:${hostPort}`])
-    .catch((e) => fail(e.message));
-  // If the shared ssh has ended meanwhile, the result says nothing about the host. If this ssh was already waiting for
-  // the host, it ends with code 0. Otherwise it fails, because `false` keeps it from logging in by itself.
-  // The chat then connects without a check, over a new shared ssh that openForward() opens. That one starts without
-  // connections that were left behind.
-  if (r.code !== 0 && !r.stderr.includes(PROXIED)) fail(errorText(r, "ssh -W"));
+  checks.set(server.id, (checks.get(server.id) ?? 0) + 1);
+  try {
+    const from = (await logBytes(server)).length;
+    // This ssh opens a connection to the host and sends nothing (-n). A host that works closes such a connection at
+    // once. If the host hangs, exec() stops this ssh at the time limit, and the shared ssh then closes the connection.
+    const r = await ssh(server, ["-n", "-F", "none", "-o", "ProxyCommand=false", "-W", `127.0.0.1:${hostPort}`])
+      .catch((e) => fail(e.message));
+    // If the shared ssh has ended meanwhile, the result says nothing about the host. If this ssh was already waiting
+    // for the host, it ends with code 0. Otherwise it fails, because `false` keeps it from logging in by itself.
+    // The chat then connects without a check, over a new shared ssh that openForward() opens. That one starts without
+    // connections that were left behind.
+    if (r.code === 0 || r.stderr.includes(PROXIED)) return;
+    // The shared ssh has written its line by the time this ssh ends. If chats on the server check their hosts at the
+    // same moment, each also reads the others' lines.
+    fail(refusals(await readLog(server, from)) || errorText(r, "ssh -W"));
+  } finally {
+    const left = checks.get(server.id) - 1;
+    if (left) checks.set(server.id, left);
+    else {
+      checks.delete(server.id);
+      await fs.writeFile(logPath(server), "").catch(() => {}); // the ssh appends, so it goes on at the start
+    }
+  }
 }
 
 /**
