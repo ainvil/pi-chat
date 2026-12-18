@@ -5,13 +5,15 @@ import { NOW, app, openChat, pass, user } from "./harness.ts";
 import type { Dialog } from "../../host/chat.ts";
 
 const ask = (dialog: Partial<Dialog> & { method: Dialog["method"] }) => ({ dialog: { id: "d1", title: "A question", ...dialog }, dialogsPending: 1 });
-const PICK = ask({ method: "select", title: "Which tab?", options: ["src", "docs", "tests"] });
+// The host gives each option of a select an id, its index, and the chat answers with that id.
+const opts = (...texts: string[]) => texts.map((text, i) => ({ id: String(i), text }));
+const PICK = ask({ method: "select", title: "Which tab?", options: opts("src", "docs", "tests") });
 
 test("pick one: a click on an option answers with it", async () => {
   const chat = await openChat({ state: PICK });
   assert.match(chat.text, /Which tab\? Esc 1 src 2 docs 3 tests/);
   await chat.click("2 docs");
-  assert.deepEqual(chat.host.requests("dialog_answer"), [{ dialog: "d1", value: "docs" }]);
+  assert.deepEqual(chat.host.requests("dialog_answer"), [{ dialog: "d1", option: "1" }]);
 });
 
 test("pick one: ↑ ↓ go round the options, and Enter answers", async () => {
@@ -21,11 +23,11 @@ test("pick one: ↑ ↓ go round the options, and Enter answers", async () => {
   await chat.press("up", "up", "down", "down");
   assert.deepEqual(chosen(), ["1 src"]);
   await chat.press("down", "enter");
-  assert.deepEqual(chat.host.requests("dialog_answer"), [{ dialog: "d1", value: "docs" }]);
+  assert.deepEqual(chat.host.requests("dialog_answer"), [{ dialog: "d1", option: "1" }]);
 });
 
 test("pick one: the chosen option is scrolled into view", async () => {
-  const chat = await openChat({ state: ask({ method: "select", options: Array.from({ length: 30 }, (_, i) => `option ${i + 1}`) }) });
+  const chat = await openChat({ state: ask({ method: "select", options: opts(...Array.from({ length: 30 }, (_, i) => `option ${i + 1}`)) }) });
   await chat.press("up");
   assert.equal(chat.view.dialog.scroll.shown, 29);
 });
@@ -99,7 +101,7 @@ test("more questions: the card says how many wait, and Pi is waiting for you", a
 test("a new question starts at its first option", async () => {
   const chat = await openChat({ state: PICK });
   await chat.press("down", "down");
-  await chat.host.patch({ state: ask({ method: "select", id: "d2", options: ["a", "b", "c"] }) });
+  await chat.host.patch({ state: ask({ method: "select", id: "d2", options: opts("a", "b", "c") }) });
   await chat.press("enter");
-  assert.deepEqual(chat.host.requests("dialog_answer"), [{ dialog: "d2", value: "a" }]);
+  assert.deepEqual(chat.host.requests("dialog_answer"), [{ dialog: "d2", option: "0" }]);
 });
