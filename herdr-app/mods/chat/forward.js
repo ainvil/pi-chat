@@ -7,6 +7,7 @@
 
 import { exec, hc } from "herdr";
 import * as fs from "fs/promises";
+import { hcError } from "./hcerror.js";
 import { stateDir } from "./util.js";
 
 // For each ssh that logs in. The ssh that logs in to a jump host doesn't get these options, only ~/.ssh/config.
@@ -38,20 +39,15 @@ const ssh = (server, args, ...command) =>
 // Without `-F none`, a `forward` would also add the forwards that the person has in ~/.ssh/config.
 const askSsh = (server, command, ...args) => ssh(server, ["-F", "none", "-O", command, ...args]);
 
-/** What a program said when it failed. With --json, hc says it in an object. */
+/** What ssh said when it failed. */
 function errorText(r, command) {
-  const text = (r.stderr || r.stdout).replace(/\r/g, "").trim();
-  try {
-    return JSON.parse(text).error.message;
-  } catch {
-    return text || `${command} failed with exit code ${r.code}`;
-  }
+  return (r.stderr || r.stdout).replace(/\r/g, "").trim() || `${command} failed with exit code ${r.code}`;
 }
 
 /** The server as `hc machine ls` lists it ({id, target, …}). Throws if Herdr doesn't reach it over SSH. */
 async function findServer(name) {
   const r = await hc(["machine", "ls", "--json"]);
-  if (r.code !== 0) throw new Error(`Herdr can't list its servers: ${errorText(r, "hc machine ls")}`);
+  if (r.code !== 0) throw new Error(`Herdr can't list its servers: ${hcError(r, "hc machine ls").message}`);
   const server = JSON.parse(r.stdout).machines.find((m) => m.name === name);
   if (!server) throw new Error(`Herdr has no server named ${name}.`);
   if (server.via) {
