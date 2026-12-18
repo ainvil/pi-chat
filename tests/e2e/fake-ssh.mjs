@@ -30,6 +30,8 @@ if (args[0] === "--proxy") {
   });
   server.on("error", (e) => { console.log(`error: ${e.message}`); process.exit(1); });
   server.listen(Number(port), "127.0.0.1", () => console.log("ok"));
+  // As with ssh, `-O cancel` ends the forward, but not the connections that it carries: the process ends after the last one.
+  process.on("SIGTERM", () => server.close(() => process.exit(0)));
 } else {
   await ssh(args);
 }
