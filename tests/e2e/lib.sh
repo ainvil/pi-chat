@@ -38,6 +38,9 @@ for v in $(env | grep -oE '^(HERDR_[A-Z_]+|HC_[A-Z_]+)=' | tr -d =); do unset "$
 export HERDR_APP_HOME="$BASE/home" HC_SESSION="pce$(printf %s "${BASE: -4}" | tr A-Z a-z)$$" XDG_STATE_HOME="$BASE/state"
 export XDG_CONFIG_HOME="$BASE/config" XDG_DATA_HOME="$BASE/data" HERDR_APP_NO_SOUND=1 HERDR_TELEMETRY=0 DO_NOT_TRACK=1
 export HERDR_RELEASES_URL=http://127.0.0.1:9 # never update the installed app or core
+# A script in place of ssh, for herdr-core (HC_SSH) and the chat's forward (PI_CHAT_SSH): it reaches the private core
+# that the flow `remote` starts as a server, with the environment in FAKE_SSH_SERVER (flows-remote.sh).
+export HC_SSH="$E2E/fake-ssh.mjs" PI_CHAT_SSH="$E2E/fake-ssh.mjs" FAKE_SSH_SERVER="$BASE/server.json"
 # Fake runs keep Pi's own state here; LIVE=1 uses the person's Pi auth and
 # settings (the host gives real Pi a temp --session-dir).
 [ -n "${LIVE:-}" ] || export PI_CODING_AGENT_DIR="$BASE/pi"

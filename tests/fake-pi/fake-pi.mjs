@@ -742,9 +742,11 @@ function runScenario() {
         S.lastUsage = null;
       }, () => respond(rec.id, "new_session", { cancelled: false }));
     },
-    switch_session(rec) {
+    // beforeSwitch: what an extension's handler does before Pi leaves the session, such as asking the person.
+    async switch_session(rec) {
       const p = rec.sessionPath;
       if (!p || (!existsSync(p) && !scenario.sessions?.[p])) return respond(rec.id, "switch_session", undefined, `Session not found: ${p}`);
+      await runSteps(scenario.beforeSwitch, makeCtx("switch"));
       changeSession(() => {
         S.sessionName = scenario.sessions?.[p]?.name ?? null;
         openSession(p, scenario.sessions?.[p]?.history);
