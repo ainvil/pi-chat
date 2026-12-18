@@ -1591,7 +1591,7 @@ export default class HerdrChat extends View {
     this.lastOpen = { path: abs, line, at: Date.now(), how: null };
     cx.spawn(async (cx) => {
       try {
-        const r = await openFile({ path: abs, line, cwd: this.cwd ?? this.store.state.cwd, pane: me?.pane, tab: me?.tab, space: this.place?.space });
+        const r = await openFile({ path: abs, line, cwd: this.cwd ?? this.store.state.cwd, pane: me?.pane, tab: me?.tab, space: this.place?.space, machine: this.place?.machine });
         this.lastOpen.how = r.how;
         if (r.terminal) {
           this.editorTerm = { address: r.terminal, at: Date.now(), seen: false };
@@ -1605,8 +1605,8 @@ export default class HerdrChat extends View {
     });
   }
 
-  // A link clicked in markdown the chat draws (links.js): a web page in the browser, a local file in the
-  // editor, as a tool card's path. Anything else is refused out loud, not dropped.
+  // A link clicked in markdown the chat draws (links.js): a web page in the browser, a file on the chat's
+  // machine in the editor, as a tool card's path. Anything else is refused out loud, not dropped.
   openLink(url, cx) {
     const to = linkTarget(url);
     if (to.kind === "web") cx.open_url(to.url);
@@ -1615,7 +1615,7 @@ export default class HerdrChat extends View {
       // reads only under home; readTextFile reads anywhere: null when absent, an error for a folder (and for
       // a binary or a big file, which open).
       cx.spawn(async (cx) => {
-        const why = await readTextFile(this.absPath(to.path)).then((t) => (t === null ? "no such file" : null),
+        const why = await readTextFile(this.absPath(to.path), { on: this.place?.machine }).then((t) => (t === null ? "no such file" : null),
           (e) => (/directory|os error 21\b/i.test(message(e)) ? "it's a folder" : null));
         if (why) this.flash(`Not opening ${to.path}: ${why}`, cx);
         else this.openFile(to.path, to.line, cx);

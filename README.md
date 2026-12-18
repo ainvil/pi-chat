@@ -9,7 +9,7 @@ The code is a copy of [herdr-chat](https://github.com/ChmaraX/herdr-chat) at com
 ## What is missing today
 
 - **Files of a chat on a server.**
-  The chat can't show a pasted image, a Mermaid diagram or a linked file from the server yet.
+  The chat can't show a pasted image or a Mermaid diagram from the server yet.
   It shows a diagram's source instead.
   The commands `/tui`, `/login` and `/settings` don't work yet in a chat on a server.
 

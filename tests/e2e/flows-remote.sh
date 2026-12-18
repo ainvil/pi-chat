@@ -131,6 +131,23 @@ PY
   fi
   shot remote-1-answer 0.6
 
+  step "remote: a click on a tool card's path opens the file in the server's editor, over the chat"
+  # Only the server's login shell names this editor. It writes down how it was started, and stays open.
+  mkdir -p "$SRV/bin"
+  printf '#!/bin/sh\necho "$HOME $PWD $*" >>"%s"\nexec sleep 600\n' "$SRV/editor.log" >"$SRV/bin/nvim"
+  chmod +x "$SRV/bin/nvim"
+  for profile in .profile .zprofile; do echo "export VISUAL='$SRV/bin/nvim'" >"$SRV_HOME/$profile"; done
+  cmd "click:open:$(d "[i['id'] for i in d['items'] if i['kind']=='tool' and i['name']=='read'][0]")"
+  expect '[ "$(d "(d[\"editorTerm\"] or {}).get(\"address\", \"\").split(\"/\")[0]")" = box ]' "the editor's terminal is on the server" 15
+  ED=$(d 'd["editorTerm"]["address"]')
+  expect 'grep -q "^$SRV_HOME $PROJ +[0-9]* $PROJ/src/parse.ts$" "$SRV/editor.log"' "the server's own editor runs in the chat's folder, with the line and the file" 10
+  expect '[ "$(srv_node_of "${ED#box/}" | awk "{print \$1, \$3}")" = "${TAB#box/} shown" ]' "in a pane of the chat's tab, in the server's layout document" 15
+  EDPANE="box/$(srv_node_of "${ED#box/}" | awk '{print $2}')"
+  expect '[ "$(d "d[\"zoomedPane\"]")" = "$EDPANE" ]' "zoomed: the editor fills the tab" 10
+  shot remote-1b-editor 0.5
+  srv hc kill "${ED#box/}" >>"$LOG" 2>&1
+  expect '[ "$(d "d[\"editorTerm\"]")" = null ] && [ "$(d "d[\"zoomed\"]")" = false ] && srv_hidden "$HOST_T"' "the editor closed: the chat alone, the host still hidden" 15
+
   step "remote: the chat keeps running while the chats look for leftover hosts (every 30 s)"
   PID=$(srv_reg "$CHAT" pid)
   # Two sweeps 30 s apart end a host that each of them finds without its chat's pane: 70 s cover three sweeps.

@@ -72,6 +72,9 @@ For a chat on a server, the mod does these things on the server:
 - It connects to the host through the SSH forward (below).
 - It hides the host's pane in the server's document (`hostpane.js`).
 - It sends the host the list of open chats from the server's document, so that the host keeps the pasted images of those chats.
+- It opens a file from a tool card or a link in an editor on the server, with `hc run --on <server>` (`files.js`).
+  The editor is `$VISUAL` or `$EDITOR` from the login shell there, or else `vi`.
+  It is never herdr-nvim, which runs on the Mac.
 
 The host on the server watches for its chat's pane too (`host/panewatch.ts`).
 It reads the server's layout document from the core it runs in, which the app writes for that server's spaces.

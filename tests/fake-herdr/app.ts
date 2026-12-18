@@ -63,7 +63,8 @@ const fresh = () => ({
   /** What the mods asked for, in order: commands of the app, commands of hc, and so on. */
   ran: [] as [name: string, args: Record<string, any>][],
   hc: [] as string[][],
-  exec: [] as [command: string, args: string[]][],
+  /** A program that ran on a server has the server's name as `on`. */
+  exec: [] as [command: string, args: string[], on?: string][],
   notices: [] as { title: string; body?: string; level?: string }[],
   overlays: [] as { id: string; spec: any }[],
   opened: [] as string[],
@@ -74,7 +75,7 @@ const fresh = () => ({
 
   /** A test's own answer to an hc command or a program; undefined leaves it to the stand-in. */
   onHc: (_args: string[]): Result | Promise<Result> | undefined => undefined,
-  onExec: (_command: string, _args: string[]): Result | Promise<Result> | undefined => undefined,
+  onExec: (_command: string, _args: string[], _on?: string | null): Result | Promise<Result> | undefined => undefined,
   /** What listens on a WebSocket address. */
   servers: new Map<string, (socket: Socket) => void>(),
   commands: [] as string[],
