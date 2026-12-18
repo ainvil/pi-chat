@@ -152,6 +152,8 @@ function runScenario() {
 
   const startModel = findModel(flag("--model")) ?? findModel(scenario.model) ?? models[0];
   const S = {
+    // The requests whose next answer is an error (step `failNext`).
+    failNext: new Set(),
     model: startModel,
     thinkingLevel: clampLevel(startModel, flag("--thinking") ?? scenario.thinkingLevel ?? "low"),
     sessionFile: null,
@@ -519,6 +521,8 @@ function runScenario() {
     } else if (step.prompt !== undefined) {
       // An extension's awaited `sendUserMessage`: a run with this message, done before the next step.
       await startRun({ text: String(step.prompt) });
+    } else if (step.failNext) {
+      S.failNext.add(String(step.failNext));
     } else if (step.newSession) {
       // An extension command's `ctx.newSession()`. Pi runs it as new_session, but in RPC mode it tells the client nothing.
       if (!scenario.cancelNewSession) await new Promise((done) => changeSession(openNewSession, done));
@@ -835,6 +839,7 @@ function runScenario() {
   onCommand = (rec) => {
     const h = handlers[rec.type];
     if (!h) return respond(rec.id, rec.type, undefined, `Unknown command: ${rec.type}`);
+    if (S.failNext.delete(rec.type)) return respond(rec.id, rec.type, undefined, `Failed: ${rec.type}`);
     h(rec);
   };
 

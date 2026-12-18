@@ -16,6 +16,7 @@ import type {
   AdapterHost, AdapterOptions, StartInfo, NormalizedEvent, AssistantBlock, AskAnswer, ImageBlock,
   ModelInfo, AgentCommand, AgentModel, SessionSource, UsageInfo, Prompt, Disposition, SkillLead, StopReason, Usage, EventOf, ForkPoint,
 } from "../types.ts";
+import { AgentError } from "../types.ts";
 import { expandSkills, piSkillBlock, PiSkillFiles, userText } from "./skill.ts";
 import { typedText } from "../../skill.ts";
 
@@ -578,7 +579,12 @@ export class PiAdapter {
       let st: Rec;
       try {
         st = (await this.readState(0)).st;
-      } catch {
+      } catch (e) {
+        // If Pi has exited, the chat's notice of the exit says so.
+        if (!(e instanceof AgentError && e.agentExited)) {
+          const command = p.text.split(/\s/)[0];
+          this.emit({ type: "notice", level: "warning", source: "host", text: `The chat couldn't ask Pi which session it is on after ${command}: ${e instanceof Error ? e.message : String(e)}. If ${command} opened another session, the chat still shows the old one.` });
+        }
         return r;
       }
       if (st.sessionId === before) return r;

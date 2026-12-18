@@ -335,6 +335,23 @@ test("an extension's command that starts a new session moves the chat there, and
   }
 });
 
+test("if Pi can't say which session it is on after an extension's command, the chat says so", async () => {
+  const h = await startHost({ name: "ext-new-session-state-fails", speed: 4, scenario: {
+    extensionCommands: { fresh: [{ newSession: true }, { failNext: "get_state" }] },
+  } });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    assert.equal((await c.req("send", { text: "/fresh" })).disposition, "handled");
+    await c.waitFor((x) => x.items.some((i: any) => i.kind === "notice"), 5000, "the notice");
+    const notice = c.items.find((i: any) => i.kind === "notice");
+    assert.equal(notice.level, "warning");
+    assert.equal(notice.text, "The chat couldn't ask Pi which session it is on after /fresh: Failed: get_state. If /fresh opened another session, the chat still shows the old one.");
+  } finally {
+    await h.stop();
+  }
+});
+
 test("/new while an extension's command runs in its new session: the chat ends on the session of /new", async () => {
   // The chat stops the command's run before /new, so the command ends while the chat changes the session.
   const h = await startHost({ name: "ext-new-during-command", speed: 4, scenario: {
