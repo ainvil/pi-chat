@@ -37,8 +37,10 @@ test("versions: a host that refuses this computer's older version: the chat says
   assert.equal(chat.view.conn.status, "incompatible");
   assert.match(chat.text, /This computer runs a pi-chat too old for this chat's host, so the chat can't connect\. To update this computer, run bin\/install from your pi-chat checkout\./);
   await assert.rejects(chat.click("Restart"), "the host is newer: nothing to restart");
-  chat.host.v = N + 1; // as if the install had reloaded the chat at N + 1
+  chat.host.v = N + 1; // as if an install had updated the chat to N + 1
   await pass(3_000);
+  assert.equal(chat.view.conn.status, "incompatible", "the chat asks an incompatible host again only every 30 s");
+  await pass(30_000);
   assert.equal(chat.view.conn.status, "connected");
   assert.doesNotMatch(chat.text, /can't connect/);
 });
@@ -52,10 +54,9 @@ test("versions: a host too old for this chat, from before version checks: the ch
   assert.match(chat.text, /This chat's host runs a pi-chat too old for this computer's, so the chat can't connect\. To update the host, run bin\/install from your pi-chat checkout, then click Restart\./);
   assert.equal(chat.host.requests("shutdown").length, 0, "the chat sends nothing to a host it refused");
   await chat.click("Restart");
-  await pass(1_000);
+  chat.host.stop(); // the killed host's port closes with it
+  await pass(3_000);
   assert.deepEqual(app.ran.filter(([name]) => name === "terminal.kill"), [["terminal.kill", { terminal: "t1" }]]);
-  chat.host.stop(); // the killed host's port closes
-  await pass(1_000);
   assert.equal(hosts().length, 1, "the replacement starts on the same session");
 });
 

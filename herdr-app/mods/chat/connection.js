@@ -132,6 +132,9 @@ export function protocolGap(v, machine = null) {
 const upper = (s) => s[0].toUpperCase() + s.slice(1);
 
 const BACKOFF = [250, 500, 1000, 2000, 2000];
+// A host of an incompatible version is asked again this rarely: each try costs a connection (an SSH forward to a
+// server), and a host from before version checks sends its whole timeline. Restart cuts the wait short.
+const INCOMPATIBLE_RETRY = 30000;
 // A host that hasn't registered this long after its start counts as failed. If it registers later, the chat still connects to it.
 const START_MAX = 60000;
 // A host exits with this code if another host has the chat (host/main.ts), as when two windows open it
@@ -175,6 +178,7 @@ export class Connection {
   // A start already under way is not reset: no second host starts beside it.
   restart() {
     this.failure = null;
+    this.gap = null;
     this.autoStart = true;
     this.attempt = 0;
   }
@@ -266,6 +270,7 @@ export class Connection {
         }
         this.failPending("disconnected");
         if (this.closed) return;
+        for (const until = Date.now() + INCOMPATIBLE_RETRY; this.gap && !this.closed && Date.now() < until; ) await cx.sleep(250);
         await cx.sleep(this.startingUp() ? 100 : BACKOFF[Math.min(this.attempt++, BACKOFF.length - 1)]);
       }
     });
@@ -335,8 +340,9 @@ export class Connection {
           const g = rec.t === "welcome" || rec.t === "refused" ? protocolGap(rec.v, machine) : null;
           if (g && !g.works) {
             gap = g;
+            // Logged once per gap, not on every try: the log keeps only its last lines.
+            if (this.gap?.text !== g.text) this.o.log?.(`protocol: the host speaks ${rec.v}, this chat ${PROTOCOL}${rec.reason ? `: ${rec.reason}` : ""}`);
             this.gap = g;
-            this.o.log?.(`protocol: the host speaks ${rec.v}, this chat ${PROTOCOL}${rec.reason ? `: ${rec.reason}` : ""}`);
             this.set("incompatible", gap.text, cx);
             break;
           }
@@ -370,7 +376,7 @@ export class Connection {
     } finally {
       this.link = null;
       link.close();
-      // An incompatible host stays so until it is updated: the chat tries again, and keeps saying why meanwhile.
+      // A host of an incompatible version stays so until someone updates it. The chat tries again, and keeps saying why meanwhile.
       if (!this.closed && this.status !== "incompatible") this.set("reconnecting", null, cx);
     }
   }

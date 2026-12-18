@@ -3,7 +3,7 @@
 The contract between **herdr-chat-host** (Node, owns `pi --mode rpc`) and its
 clients (the Herdr mod `pi-chat` (folder `herdr-app/mods/chat`), the `herdr-chat-host inspect` CLI, tests).
 A Mac and a server can run different versions of pi-chat, so the two sides don't always change together.
-Bump `v` when a change breaks the previous version of the other side, as "Versions" below describes.
+Raise `v` when a change breaks the previous version of the other side, as "Versions" below describes.
 
 The sections from v3 on keep herdr-chat's version numbers, because the host and the chat view cite them.
 Numbers that are missing here belonged to parts of herdr-chat that we dropped.
@@ -62,7 +62,8 @@ Each side checks the other's `v`:
   It checks the token first, so a client with a wrong token learns nothing.
 - **The mod** connects to a host whose `welcome.v` is within one of its own, and says in the chat which side runs the older pi-chat and how to update it.
   If the host's `v` is further away, or the host refused the mod, the chat doesn't connect.
-  It says the same, and tries again with its usual backoff, so it connects once the older side is updated.
+  It then also says which side runs the older pi-chat and how to update it.
+  It tries again with its usual backoff, so it connects once someone updates the older side.
 
 Mods from before version checks ignore `refused`, and keep trying to connect without saying why.
 
