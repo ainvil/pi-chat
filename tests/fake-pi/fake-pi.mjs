@@ -25,6 +25,8 @@ const SPEED = Number(process.env.FAKE_PI_SPEED || "1") || 1;
 const LOG = process.env.FAKE_PI_LOG;
 const scenarioPath = process.env.FAKE_PI_SCENARIO;
 const replayPath = process.env.FAKE_PI_REPLAY;
+// The mode that an extension sees in `ctx.mode`. As in Pi, the `--mode` flag, and `tui` without one.
+const MODE = process.env.FAKE_PI_MODE || flag("--mode") || "tui";
 const scenario = scenarioPath ? JSON.parse(readFileSync(scenarioPath, "utf8")) : {};
 // A command's file given relative to its scenario (a skill the repo ships): absolute, as Pi gives it.
 for (const c of scenario.commands ?? []) if (c.sourceInfo?.path?.startsWith(".")) c.sourceInfo.path = resolve(dirname(scenarioPath), c.sourceInfo.path);
@@ -108,7 +110,7 @@ const sleepRaw = (ms) => new Promise((r) => setTimeout(r, ms));
 const scaled = (ms) => Math.max(0, Math.round(ms / SPEED));
 
 // With `-e <file>`, fake-pi loads an extension, as Pi does. The extension hears when a session or a run starts and when
-// a session ends, and it has no UI.
+// a session ends, and it has no UI. Its `ctx.mode` is MODE.
 const extension = {};
 if (flag("-e")) {
   const { default: factory } = await import(pathToFileURL(resolve(flag("-e"))).href);
@@ -207,7 +209,7 @@ function runScenario() {
   // Like Pi, go on after an extension's error, and report it.
   function extensionEvent(type, event = {}) {
     try {
-      extension[type]?.({ type, ...event }, { hasUI: false, sessionManager: { getSessionFile: () => S.sessionFile ?? undefined } });
+      extension[type]?.({ type, ...event }, { hasUI: false, mode: MODE, sessionManager: { getSessionFile: () => S.sessionFile ?? undefined } });
     } catch (e) {
       out({ type: "extension_error", extensionPath: flag("-e"), event: type, error: e.message });
     }

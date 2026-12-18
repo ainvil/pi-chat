@@ -16,10 +16,11 @@ FAKE_PI_SCENARIO=tests/fake-pi/scenarios/tools.json \
   - `--session-dir <dir>` is where new session files go. The default is Pi's `$PI_CODING_AGENT_DIR/sessions/--<cwd>--/` when that's set (the E2E sets it), else `$TMPDIR/fake-pi-sessions/--<cwd>--/`.
   - `--no-session` means no session file.
   - `--model provider/id`, `--thinking <level>` and `--name <name>` set the start state.
-  - `-e <file>` loads an extension. It gets Pi's events `session_start`, `agent_start` and `session_shutdown`, without a UI. If it throws, fake-pi reports an `extension_error` and goes on. With `extension/herdr-chat-lock.ts`, fake-pi stands in for the person's own Pi in a terminal.
+  - `-e <file>` loads an extension. It gets Pi's events `session_start`, `agent_start` and `session_shutdown`, without a UI. Its `ctx.mode` is `FAKE_PI_MODE`. If it throws, fake-pi reports an `extension_error` and goes on. With `extension/herdr-chat-lock.ts`, fake-pi stands in for the person's own Pi in a terminal.
   - `--version` prints `1.5.0` and exits.
 - `FAKE_PI_SCENARIO=<file.json>`: the script (format below). Without it, every prompt gets the answer `ok: <prompt>`.
 - `FAKE_PI_REPLAY=<fixture.jsonl>`: replay a recorded real session instead (see "Replay mode").
+- `FAKE_PI_MODE=<mode>`: the `ctx.mode` that an extension sees. Without it, the `--mode` flag, and `tui` without that, as in Pi. Tests drive a terminal's Pi over RPC with `FAKE_PI_MODE=tui`.
 - `FAKE_PI_SPEED=<n>`: divides every wait by `n`, including the `timeout` a dialog advertises. Scenarios are written at real speed; tests use 1–5.
 - `HERDR_CHAT_HANDOFF=<file>` (outside the host, without `HERDR_CHAT_HOST=1`): like the herdr-chat-lock extension in a hand-off TUI, it writes `{sessionFile, pid, at}` there whenever it opens a session (start, `new_session`, `switch_session`).
 - `FAKE_PI_LOG=<file>`: appends every command fake-pi receives, one JSON per line, after a first `{"type":"_start", pid, ppid, argv, env: {HERDR_CHAT_HOST, HC_TERMINAL_ID}, cwd}` line (`ppid`: the host that started it). Fake-pi appends a last `{"type":"_exit", pid}` line as it exits, unless a signal kills it. Use the log to assert what the host sent, such as `clear_queue` before `abort`.
