@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { mkdirSync, writeFileSync, rmSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { startHost, idle, sleep, piSession, text, ROOT, FAKE_PI } from "./harness.ts";
+import { startHost, idle, sleep, piSession, text, ROOT, FAKE_PI, tempDir } from "./harness.ts";
 import type { Host } from "./harness.ts";
 import { readLock } from "../../host/registry.ts";
 import { unwrapEnv } from "../../host/process.ts";
@@ -14,9 +14,8 @@ import { unwrapEnv } from "../../host/process.ts";
 const FAKE_HC = join(ROOT, "tests", "fake-hc", "hc.mjs");
 
 async function handoffHost(name: string, graceMs = 60_000, scenario?: object): Promise<{ h: Host; hc: string }> {
-  const { realpathSync, mkdtempSync } = await import("node:fs");
-  const { tmpdir } = await import("node:os");
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), `pich-${name}-`)));
+  const { realpathSync } = await import("node:fs");
+  const dir = realpathSync(tempDir(`pich-${name}-`));
   const hc = join(dir, "hc");
   mkdirSync(hc, { recursive: true });
   const h = await startHost({

@@ -5,16 +5,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { appendFileSync, cpSync, mkdtempSync, realpathSync, symlinkSync } from "node:fs";
+import { appendFileSync, cpSync, realpathSync, symlinkSync } from "node:fs";
 import net from "node:net";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startHost, idle, sleep, Host, ROOT } from "./harness.ts";
+import { startHost, idle, sleep, Host, ROOT, tempDir } from "./harness.ts";
 
 const buildOf = (entry: string) => JSON.parse(execFileSync(process.execPath, [entry, "build"], { encoding: "utf8" }));
 
 test("the build: the welcome says what `herdr-chat-host build` said when the host started, whatever an install changed since", async () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-update-build-")));
+  const dir = realpathSync(tempDir("pich-update-build-"));
   const install = join(dir, "install");
   cpSync(join(ROOT, "host"), join(install, "host"), { recursive: true });
   cpSync(join(ROOT, "package.json"), join(install, "package.json"));

@@ -3,14 +3,13 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { startHost, idle, sleep } from "./harness.ts";
+import { startHost, idle, sleep, tempDir } from "./harness.ts";
 import { lockPath, pidAlive } from "../../host/registry.ts";
 
 const lastAssistant = (x: any) => x.items.filter((i: any) => i.kind === "assistant").at(-1);
 
 test("models, model and thinking pickers, built-ins: /model, /thinking, /name, /compact, /new", async () => {
-  const agentDir = join(process.env.TMPDIR ?? "/tmp", `pich-agent-${process.pid}-${Date.now()}`);
-  mkdirSync(agentDir, { recursive: true });
+  const agentDir = tempDir("pich-agent-");
   writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ enabledModels: ["anthropic/claude-haiku-4-5", "claude-sonnet-5", "openai-codex/*:high"] }));
   const h = await startHost({ name: "builtins", speed: 4, env: { PI_CODING_AGENT_DIR: agentDir } });
   try {

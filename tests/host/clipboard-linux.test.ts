@@ -5,12 +5,11 @@
 // between requests.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { deflateSync, crc32 } from "node:zlib";
 import { spawnSync } from "node:child_process";
-import { startHost, idle } from "./harness.ts";
+import { startHost, idle, tempDir } from "./harness.ts";
 
 /** A w×h grayscale PNG, no dependencies. */
 function makePng(w: number, h: number): Buffer {
@@ -34,7 +33,7 @@ const pngSize = (b: Buffer) => ({ w: b.readUInt32BE(16), h: b.readUInt32BE(20) }
 
 /** A folder for PATH with `node` in it (fake-pi starts with `#!/usr/bin/env node`) and nothing else yet. */
 function binDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), "herdr-chat-bin-"));
+  const dir = tempDir("herdr-chat-bin-");
   symlinkSync(process.execPath, join(dir, "node"));
   return dir;
 }

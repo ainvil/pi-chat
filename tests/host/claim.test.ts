@@ -10,11 +10,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { mkdtempSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
-import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { ARTIFACTS, sleep } from "./harness.ts";
+import { ARTIFACTS, sleep, tempDir } from "./harness.ts";
 import { claimDir } from "../../host/claim.ts";
 
 const RACER = join(dirname(fileURLToPath(import.meta.url)), "claim-racer.ts");
@@ -54,7 +53,7 @@ async function end(racers: Racer[], how: "release" | "kill"): Promise<void> {
 }
 
 test("claim: contenders at the same instant, many rounds: exactly one holds the chat, through fresh, released, dead and pid-reused claims", async () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-claim-")));
+  const dir = realpathSync(tempDir("pich-claim-"));
   const stateDir = join(dir, "state");
   const chat = "c-claim";
   const log: unknown[] = [];

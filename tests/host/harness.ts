@@ -5,7 +5,7 @@ import { after, type TestContext } from "node:test";
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, realpathSync, utimesSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, realpathSync, rmSync, utimesSync } from "node:fs";
 import { basename, join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -45,6 +45,23 @@ export function plain(screen: string): string {
 }
 
 /**
+ * The folders that `tempDir()` made for this test file. They are removed when the file's process
+ * exits with code 0. A failed test sets the code to 1, and then the folders stay: they hold the
+ * state of each host and the commands that it sent to pi, which a look into the failure needs.
+ */
+const temps: string[] = [];
+process.on("exit", (code) => {
+  if (code === 0) for (const dir of temps) rmSync(dir, { recursive: true, force: true });
+});
+
+/** Makes a folder in the temp directory, named `<prefix>` and six random characters. */
+export function tempDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  temps.push(dir);
+  return dir;
+}
+
+/**
  * Every host that this test file started. A test that fails before its `finally` leaves one
  * running, and the test run would wait for it forever.
  */
@@ -68,7 +85,7 @@ export class Host {
 
   constructor(opts: HostOptions) {
     this.opts = opts;
-    this.dir = opts.dir ?? realpathSync(mkdtempSync(join(tmpdir(), `pich-${opts.name}-`)));
+    this.dir = opts.dir ?? realpathSync(tempDir(`pich-${opts.name}-`));
     this.cwd = opts.cwd ?? join(this.dir, "cwd");
     this.stateDir = join(this.dir, "state");
     this.chat = opts.chat ?? "c-test";

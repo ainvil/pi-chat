@@ -1,9 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { startHost, idle, piSession, text, FAKE_PI } from "./harness.ts";
+import { startHost, idle, piSession, text, FAKE_PI, tempDir } from "./harness.ts";
 import type { Span } from "../../host/ansi.ts";
 import type { ChatClient } from "../../host/client.ts";
 import { lockPath } from "../../host/registry.ts";
@@ -106,7 +105,7 @@ test("/reload again, and a message, while Pi is still exiting or starting: one P
 });
 
 test("/reload while the host reads the history of another session: the chat is idle only once that history is in", async () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-reload-change-")));
+  const dir = realpathSync(tempDir("pich-reload-change-"));
   const other = join(dir, "sessions", "other.jsonl");
   mkdirSync(dirname(other));
   piSession(other, join(dir, "cwd"), "2026-01-01T00:00:00.000Z", [text("user", "in the other session")]);
@@ -145,7 +144,7 @@ test("the host ends while the old Pi hangs after a /reload: that Pi ends too, an
 });
 
 test("Pi doesn't start, or is killed: the chat says why, and /reload starts it", async () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-start-fails-")));
+  const dir = realpathSync(tempDir("pich-start-fails-"));
   const pi = join(dir, "pi");
   writeFileSync(pi, "#!/bin/sh\necho 'Error: Unknown option: --modle' >&2\nexit 2\n", { mode: 0o755 });
   const h = await startHost({ name: "start-fails", dir, pi });

@@ -4,17 +4,17 @@ import { after, before, test } from "node:test";
 import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { createServer } from "node:net";
 import type { AddressInfo } from "node:net";
-import { networkInterfaces, tmpdir } from "node:os";
+import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import WebSocket, { WebSocketServer } from "ws";
-import { sleep } from "./harness.ts";
+import { sleep, tempDir } from "./harness.ts";
 
 const SSHD = "/usr/sbin/sshd";
-const dir = mkdtempSync(join(tmpdir(), "pich-forward-"));
+const dir = tempDir("pich-forward-");
 const at = (name: string) => join(dir, name);
 // Longer than the path of a socket may be (104 bytes on macOS, 108 on Linux).
 const stateDir = at(`${"a long path ".repeat(9)}/data/pi-chat`);
@@ -166,7 +166,6 @@ if (!options.skip) before(() => {
 
 after(async () => {
   if (existsSync(stateDir)) await Promise.all(machines.map((m) => askSsh(m.name, "exit")));
-  rmSync(dir, { recursive: true, force: true });
 });
 
 test("two chats on a server reach their hosts over one SSH connection", options, async (t) => {

@@ -4,10 +4,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, writeFileSync, rmSync, realpathSync, mkdtempSync } from "node:fs";
+import { mkdirSync, writeFileSync, rmSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { tmpdir } from "node:os";
-import { startHost, idle, sleep, piSession, text, Host } from "./harness.ts";
+import { startHost, idle, sleep, piSession, text, Host, tempDir } from "./harness.ts";
 import { readLock, lockPath, writeRegistry } from "../../host/registry.ts";
 
 const answered = (text: string) => (x: any) => idle(x) && x.items.some((i: any) => i.kind === "assistant" && i.text === `ok: ${text}`);
@@ -95,7 +94,7 @@ test("conflict: take_over, then switch_session into another held session: the ch
 });
 
 test("conflict: take_over from a host that is ending already: Pi opens the session once that host is gone", async () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-cf-ending-")));
+  const dir = realpathSync(tempDir("pich-cf-ending-"));
   const session = join(dir, "sessions", "chat.jsonl");
   mkdirSync(dirname(session));
   piSession(session, join(dir, "cwd"), "2026-01-01T00:00:00.000Z", [text("user", "from the other chat")]);
@@ -121,7 +120,7 @@ test("conflict: take_over from a host that is ending already: Pi opens the sessi
 });
 
 test("conflict: Pi doesn't start on new_session, or on switch_session into a free session: the request fails with the reason", async () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-cf-start-")));
+  const dir = realpathSync(tempDir("pich-cf-start-"));
   const held = join(dir, "held.jsonl");
   writeFileSync(lockPath(held), JSON.stringify({ pid: process.pid, chat: "c-other", terminal: "t9", startedAt: 1 }));
   const pi = join(dir, "pi");
@@ -200,7 +199,7 @@ test("conflict: switch_session into another chat's session is refused; new_sessi
 });
 
 test("conflict: a lock naming the holder's terminal is refused with it; Pi opens the session once the holder lets go", async () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-cf-lock-")));
+  const dir = realpathSync(tempDir("pich-cf-lock-"));
   const session = join(dir, "sessions", "chat.jsonl");
   mkdirSync(join(dir, "sessions"), { recursive: true });
   // Another live chat (this test process) holds the lock, from terminal t9. The host of herdr-chat writes the same file.
@@ -226,7 +225,7 @@ test("conflict: a lock naming the holder's terminal is refused with it; Pi opens
 });
 
 test("conflict: a lock that doesn't name a chat is held outside any chat: take_over can't end its holder, and works once it is gone", async () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-cf-outside-")));
+  const dir = realpathSync(tempDir("pich-cf-outside-"));
   const session = join(dir, "sessions", "chat.jsonl");
   mkdirSync(join(dir, "sessions"), { recursive: true });
   const holder = spawn("sleep", ["60"]);

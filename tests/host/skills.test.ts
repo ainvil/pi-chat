@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { idle, startHost, Host } from "./harness.ts";
+import { idle, startHost, Host, tempDir } from "./harness.ts";
 
 const users = (c: any) => c.items.filter((i: any) => i.kind === "user");
 
@@ -88,7 +88,7 @@ test("pi: a command that isn't a skill, and a message that only mentions one, st
 
 /** A skills folder of real SKILL.md files (frontmatter and all), as an agent lists them. */
 function skillFiles(names: string[]): Record<string, string> {
-  const root = join(tmpdir(), `herdr-chat-skills-${process.pid}-${Date.now()}`);
+  const root = tempDir("herdr-chat-skills-");
   const out: Record<string, string> = {};
   for (const n of names) {
     mkdirSync(join(root, n), { recursive: true });

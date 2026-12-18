@@ -7,9 +7,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { join, dirname, basename } from "node:path";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { startHost, idle, piSession, text, Host } from "./harness.ts";
+import { realpathSync, rmSync } from "node:fs";
+import { startHost, idle, piSession, text, Host, tempDir } from "./harness.ts";
 import type { ChatClient } from "../../host/client.ts";
 
 const answered = (c: ChatClient) => idle(c) && c.items.some((i) => i.kind === "assistant" && !i.streaming);
@@ -32,7 +31,7 @@ for (const own of [true, false]) test(`pi: two folders' sessions ${own ? "in Pi'
   // `pi @brief.md go` sends the file inline; the list shows what was typed.
   const brief = '<file name="/tmp/review/brief.task.md">\nRead the diff.\nReport back.\n</file>\ngo';
   const name = own ? "sessions-pi-own" : "sessions-pi";
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), `pich-${name}-`)));
+  const dir = realpathSync(tempDir(`pich-${name}-`));
   const o = { name, dir, speed: 5, ...(own ? { piArgs: [], env: { PI_CODING_AGENT_DIR: join(dir, "agent") } } : {}) };
   const a = await startHost(o);
   const other = join(a.dir, "other");
