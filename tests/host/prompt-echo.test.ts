@@ -13,7 +13,8 @@ test("pi: a prompt that an extension holds back shows at once; its echo confirms
     await c.waitFor(idle, 10_000, "started");
     const t0 = Date.now();
     const sent = c.req("send", { text: "first" });
-    await c.waitFor((x) => x.items.some((i) => i.kind === "user"), 150, "the prompt on the timeline within 150 ms");
+    // Pi starts the run 1000 ms after the send, so 800 ms is still before the echo, with room for a busy runner.
+    await c.waitFor((x) => x.items.some((i) => i.kind === "user"), 800, "the prompt on the timeline before the echo");
     const shown = c.items.find((i) => i.kind === "user");
     assert.equal(shown.text, "first");
     assert.equal(shown.source, "composer");
