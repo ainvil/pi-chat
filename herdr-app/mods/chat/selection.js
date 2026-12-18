@@ -47,6 +47,7 @@ export class LineSelect {
   // pointer ([s, e]: a point, a word or a line), in either direction: before the
   // grab it runs from the grab's end back to the span's start, else from the
   // grab's start on to the later of the two ends.
+  /** @param {any} grab @param {any[]} span */
   extend(grab, [s, e]) {
     if (!before(grab.s, s)) return { a: grab.e, b: s };
     return { a: grab.s, b: before(grab.e, e) ? e : grab.e };

@@ -263,7 +263,7 @@ export class Viewer {
     this.renders = (this.renders ?? 0) + 1;
     // The UI zoom changed: the frame holds less (or more) in layout px.
     if (uiScale() !== this.fitAt) { if (this.fit) this.refit(); else { this.fitAt = uiScale(); this.clamp(); } }
-    const t = theme();
+    const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
     const n = this.natural ?? { w: 1600, h: 1000 };
     const W = Math.round(n.w * this.z), H = Math.round(n.h * this.z);
     this.want(cx);

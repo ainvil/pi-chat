@@ -29,6 +29,22 @@ If the machine has no `/usr/sbin/sshd`, these tests are skipped, but in CI they 
 Write a test as something that a person does, and check what that person would see: the timeline, the state or the transcript.
 For the ways in which the host can fail, and which of them a test catches, see [tests/host/FAILURE-MODES.md](../../tests/host/FAILURE-MODES.md).
 
+## Tests of the chat view
+
+The command `npm test` also runs `tests/view/*.test.ts`: the code of the mods in Node, without the Herdr app.
+Stand-ins take the place of what the app gives a mod, such as the modules `herdr` and `gpui-kit` ([tests/fake-herdr/](../../tests/fake-herdr/README.md)).
+The host is a stand-in too ([tests/view/harness.ts](../../tests/view/harness.ts)), and speaks the host's protocol.
+A test types, presses keys and clicks, then checks what the chat says and what it asked the host for.
+
+These tests don't show whether the real app takes what the mods give it.
+Two others do:
+
+- The command `npm run typecheck` checks the mods against Herdr's own types ([herdr-app/types/](../../herdr-app/types/)), so it fails at a call that Herdr doesn't have.
+- The tests in the real app, below, also show how the chat looks.
+
+The types belong to the Herdr version that the tests in Docker run.
+When you raise that version (`HERDR_APP` in [tests/box/Dockerfile](../../tests/box/Dockerfile)), run `herdr-app/types/update.sh` as well.
+
 ## Tests in the real app
 
 There are two ways to run these tests, on a Mac and in Docker.
@@ -39,7 +55,8 @@ If a flow fails there, the run keeps its screenshots and logs as an artifact.
 
 The flows form five suites by what they test: `composer`, `timeline`, `menus`, `host` and `panes`.
 The file [tests/e2e/suites](../../tests/e2e/suites) lists the flows of each suite.
-CI has one job per suite, such as `e2e-composer (Linux)`, and fails if a flow is in no suite.
+CI has one job per suite, such as `e2e (composer)`, and fails if a flow is in no suite.
+These jobs run in the merge queue and on a push to `main`, but not on a push to a pull request.
 
 - **On a Mac:** `tests/e2e/run.sh [artifacts dir] [flows…]` starts a private Herdr app with its own app home and its own herdr-core session, and installs the mods there.
   The private app stays hidden, and your own app, its data and your keyboard focus stay as they are.

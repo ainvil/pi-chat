@@ -9,6 +9,10 @@ only as the composer's chips, small thumbnails that go when it's sent.
 - shown: the first frame with the images fully on screen, and their box then.
 - changed: the first frame where that box's pixels differ from the burst's
   first frame (the rows above moved away, or the new row began to draw there).
+  A frame whose box shows what the first frame shows up to SHIFT points higher
+  up doesn't count: there the rows above only moved down. The chat empties the
+  composer before the host has the message, so the composer gets shorter
+  before the new row draws (56 points shorter when the image chips go, #69).
 - whole: the message's text, just above the images, at its shown pixels. Text
   draws with its row; image() may draw a new file a frame later.
 Exit 1 when a frame from changed to shown doesn't have the row whole: a hole
@@ -27,6 +31,8 @@ TOL = 22
 MAX_GAP_MS = 100
 # The composer's chips (64x48 each) against the sent row's thumbnails (up to 320 pt): a few % of their points.
 CHIPS = 0.1
+# How far the rows above may move down while the new row isn't there yet: the composer's chips row is 56 points.
+SHIFT = 120
 
 
 def pixels(path):
@@ -114,7 +120,19 @@ def main():
     if len(text) < 10:
         return give_up(f"no message text above the images ({len(text)} points)")
     inside = [k for k in first if x0 <= k[0] <= x1 and y0 <= k[1] <= y1]
-    changed = next(t for t, _, rgb in scans if sum(not same(rgb[k], first[k], 30) for k in inside) > 0.02 * len(inside))
+    limit = 0.02 * len(inside)
+
+    def differs(rgb, d):
+        """Whether the box differs from what the first frame shows d points higher up."""
+        n = 0
+        for x, y in inside:
+            n += not same(rgb[x, y], first[x, y - d], 30)
+            if n > limit:
+                return True
+        return False
+
+    shifts = range(0, min(SHIFT, y0) + 1, STEP)
+    changed = next(t for t, _, rgb in scans if all(differs(rgb, d) for d in shifts))
     gap = changed - max(t for t, _, _ in scans if t < changed)
     if gap > MAX_GAP_MS:
         res["inconclusive"] = f"{gap} ms between the last frame before the change and the first after it (at most {MAX_GAP_MS})"

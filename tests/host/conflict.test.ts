@@ -8,11 +8,11 @@ import { chmodSync, copyFileSync, mkdirSync, writeFileSync, rmSync, realpathSync
 import { dirname, join, relative } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
-import { startHost, idle, sleep, Host, FAKE_PI } from "./harness.ts";
+import { startHost, idle, sleep, piSession, text, Host, FAKE_PI } from "./harness.ts";
 import { Attachments } from "../../host/attachments.ts";
 import { Chat } from "../../host/chat.ts";
 import { PiAdapter } from "../../host/providers/pi/adapter.ts";
-import { readLock, lockPath, pidAlive } from "../../host/registry.ts";
+import { readLock, lockPath, pidAlive, writeRegistry } from "../../host/registry.ts";
 
 const answered = (text: string) => (x: any) => idle(x) && x.items.some((i: any) => i.kind === "assistant" && i.text === `ok: ${text}`);
 
@@ -64,6 +64,121 @@ test("conflict: a second chat on a session is refused; take_over closes the firs
   } finally {
     await b?.stop();
     await a.stop();
+  }
+});
+
+test("conflict: take_over twice: one Pi opens the session, after the first chat's Pi has exited", async () => {
+  const a = await startHost({ name: "cf-twice-a", chat: "c-a", speed: 4, scenario: { exitDelayMs: 100 } });
+  let b: Host | null = null;
+  try {
+    await a.client.waitFor(idle, 10_000);
+    const file = a.client.state.sessionFile;
+    b = await new Host({ name: "cf-twice-b", dir: a.dir, chat: "c-b", session: file, speed: 4 }).start();
+    const c = b.client;
+    await c.waitFor((x) => x.state.phase === "conflict", 10_000, "conflict");
+    await Promise.all(b.atOnce(() => [c.req("take_over"), c.req("take_over")]));
+    assert.equal(c.state.phase, "idle");
+    assert.equal(c.state.sessionFile, file);
+    assert.deepEqual(b.piLives, ["_start", "_exit", "_start"], "chat A's Pi, then chat B's (the two share a log)");
+    b.artifact("conflict-take-over-twice");
+  } finally {
+    await b?.stop();
+    await a.stop();
+  }
+});
+
+test("conflict: take_over, then switch_session into another held session: the chat stays on that session, and the next take_over is for it", async () => {
+  const a = await startHost({ name: "cf-moved-a", chat: "c-a", speed: 4 });
+  let b: Host | null = null;
+  try {
+    await a.client.waitFor(idle, 10_000);
+    const file = a.client.state.sessionFile;
+    b = await new Host({ name: "cf-moved-b", dir: a.dir, chat: "c-b", session: file, speed: 4 }).start();
+    const c = b.client;
+    await c.waitFor((x) => x.state.phase === "conflict", 10_000, "conflict");
+    const held = join(dirname(file), "held.jsonl");
+    writeFileSync(lockPath(held), JSON.stringify({ pid: process.pid, chat: "c-other", terminal: "t9", startedAt: 1 }));
+    await Promise.all(b.atOnce(() => [
+      assert.rejects(c.req("take_over"), /Another request moved this chat to another session/),
+      c.req("switch_session", { path: held }),
+      assert.rejects(c.req("take_over"), /Can't reach the other chat \(terminal t9\)/),
+    ]));
+    assert.equal(c.state.phase, "conflict");
+    assert.equal(c.state.sessionFile, held);
+    assert.deepEqual(b.piLives, ["_start", "_exit"], "only chat A's Pi ran");
+    b.artifact("conflict-take-over-moved");
+  } finally {
+    await b?.stop();
+    await a.stop();
+  }
+});
+
+test("conflict: take_over from a host that is ending already: Pi opens the session once that host is gone", async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-cf-ending-")));
+  const session = join(dir, "sessions", "chat.jsonl");
+  mkdirSync(dirname(session));
+  piSession(session, join(dir, "cwd"), "2026-01-01T00:00:00.000Z", [text("user", "from the other chat")]);
+  const other = spawn("sleep", ["60"]);
+  writeFileSync(lockPath(session), JSON.stringify({ pid: other.pid, chat: "c-other", terminal: "t9", startedAt: 1 }));
+  // The entry as a host leaves it when it ends: without pid and port.
+  writeRegistry(join(dir, "state"), { v: 1, chat: "c-other", pid: null, port: null, wsPort: null, token: "x", cwd: dir, sessionFile: session, terminal: "t9", agentVersion: null });
+  const h = await startHost({ name: "cf-ending", dir, session });
+  try {
+    const c = h.client;
+    await c.waitFor((x) => x.state.phase === "conflict", 10_000, "conflict");
+    const taken = c.req("take_over");
+    assert.equal(await Promise.race([taken, sleep(300).then(() => "waits")]), "waits");
+    other.kill();
+    await taken;
+    assert.equal(c.state.phase, "idle");
+    assert.deepEqual(c.items.filter((i) => i.kind === "user").map((i) => i.text), ["from the other chat"]);
+    h.artifact("conflict-take-over-ending");
+  } finally {
+    other.kill();
+    await h.stop();
+  }
+});
+
+test("conflict: Pi doesn't start on new_session, or on switch_session into a free session: the request fails with the reason", async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-cf-start-")));
+  const held = join(dir, "held.jsonl");
+  writeFileSync(lockPath(held), JSON.stringify({ pid: process.pid, chat: "c-other", terminal: "t9", startedAt: 1 }));
+  const pi = join(dir, "pi");
+  writeFileSync(pi, "#!/bin/sh\necho 'Error: no model' >&2\nexit 2\n", { mode: 0o755 });
+  for (const [op, args] of [["new_session", {}], ["switch_session", { path: join(dir, "free.jsonl") }]] as const) {
+    const h = await startHost({ name: "cf-start", dir, pi, session: held });
+    try {
+      await h.client.waitFor((x) => x.state.phase === "conflict", 10_000, "conflict");
+      await assert.rejects(h.client.req(op, args), /^Error: Pi failed to start \(code 2\): Error: no model$/);
+    } finally {
+      await h.stop();
+    }
+  }
+});
+
+test("conflict: /reload or /tui right after switch_session into a held session: the later request wins, and the first one fails with a message that says so", async () => {
+  const h = await startHost({ name: "cf-reload", speed: 4, scenario: { exitDelayMs: 100 } });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    const own = c.state.sessionFile;
+    const held = join(dirname(own), "held.jsonl");
+    writeFileSync(lockPath(held), JSON.stringify({ pid: process.pid, chat: "c-other", terminal: "t9", startedAt: 1 }));
+    const replaced = () => assert.rejects(c.req("switch_session", { path: held }), /Another request replaced this one while Pi was stopping/);
+    await Promise.all(h.atOnce(() => [replaced(), c.req("send", { text: "/reload" })]));
+    assert.equal(c.state.phase, "idle");
+    assert.equal(c.state.sessionFile, own);
+    assert.equal(readLock(own)!.chat, "c-test");
+    assert.deepEqual(h.piLives, ["_start", "_exit", "_start"]);
+
+    await Promise.all(h.atOnce(() => [replaced(), c.req("handoff")]));
+    assert.equal(c.state.phase, "handoff");
+    assert.equal(c.state.sessionFile, own);
+    assert.equal(readLock(own), null, "free for the terminal UI");
+    assert.deepEqual(h.piLives, ["_start", "_exit", "_start", "_exit"]);
+    h.artifact("conflict-switch-overlap");
+  } finally {
+    await h.stop();
   }
 });
 

@@ -118,7 +118,7 @@ const sentImage = async (h: Awaited<ReturnType<typeof startHost>>, file: string)
   const c = h.client;
   const n = h.piCommands().filter((x) => x.type === "prompt").length;
   await c.req("send", { text: "look", images: [file] });
-  await c.waitFor(() => h.piCommands().filter((x) => x.type === "prompt").length > n, 10_000, "the prompt");
+  await h.waitPi("prompt", n + 1);
   await c.waitFor(idle, 10_000);
   return Buffer.from(h.piCommands().filter((x) => x.type === "prompt").at(-1).images[0].data, "base64");
 };
