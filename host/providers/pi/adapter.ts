@@ -296,7 +296,16 @@ export class PiAdapter {
    * An extension does so in a run or in a command. `prompt` reads the state after a command, and this reads it when a run settles.
    */
   private refreshAfterExtensions(): void {
-    void this.inOrder(() => this.refreshState());
+    void this.inOrder(async () => {
+      if (!this.proc) return;
+      try {
+        await this.readState(10_000);
+      } catch (e) {
+        // If Pi has exited, the chat's notice of the exit says so.
+        if (!this.proc || (e instanceof AgentError && e.agentExited)) return;
+        this.emit({ type: "notice", level: "warning", source: "host", text: `The chat couldn't ask Pi for its model and session after the run: ${e instanceof Error ? e.message : String(e)}. If an extension switched them, the chat still shows the old ones.` });
+      }
+    });
   }
 
   /** Close stdin, wait, then kill the process tree. No `exited` event follows. Waits too for a Pi that an earlier call stopped. */
