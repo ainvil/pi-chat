@@ -118,6 +118,15 @@ test("if the layout can't be written, the pane gets no width instead, and the pe
   assert.equal(app.notices.length, 2);
 });
 
+test("if hc can't reach the core, the notice gives hc's message and hint, not the record hc printed", async () => {
+  const record = { error: { kind: "unreachable", message: "no core is running", hint: "start Herdr" } };
+  app.onExec = (_command, args) => (args.at(-1)!.includes("doc.set") ? failed(JSON.stringify(record)) : undefined);
+  await openChat();
+  [...allPanes()].find(({ node }) => node.content?.terminal)!.node.hidden = false;
+  await pass(15_000);
+  assert.match(app.notices[0]!.body!, /\(the layout document can't be written: no core is running \(start Herdr\)\)$/);
+});
+
 test("a way that leads to the hidden pane ends in the chat, with the keyboard in the composer", async () => {
   const chat = await openChat();
   app.focusedPane = "p2";

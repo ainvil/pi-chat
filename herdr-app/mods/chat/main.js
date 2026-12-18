@@ -51,7 +51,7 @@ import { Updater, quiet } from "./update.js";
 import { CodeView, OutputView, owners } from "./codeview.js";
 import { Viewer, readSvgSize } from "./viewer.js";
 import { TermBar } from "./termbar.js";
-import { MOD, alpha, baseName, hcOutput, homeRel, icon, message, monoFont, plural, relTime, spansText, skillsOf, uiScale, spinner, tildePath, typedText } from "./util.js";
+import { MOD, alpha, baseName, hcError, hcOutput, homeRel, icon, message, monoFont, plural, relTime, spansText, skillsOf, uiScale, spinner, tildePath, typedText } from "./util.js";
 
 const COL_MAX = 800;
 const TIMELINE_MIN = 120; // px of chat a tall dialog card leaves on screen (its list scrolls instead)
@@ -573,7 +573,7 @@ export default class HerdrChat extends View {
           const { space, tab } = this.place;
           const r = await hc(["label", term.address, `herdr.space=${space}`, `herdr.tab=${tab}`]);
           h.labeling = false;
-          if (r.code !== 0) this.log(`hc label ${term.address}: ${(r.stderr || r.stdout).trim()}`);
+          if (r.code !== 0) this.log(`hc label ${term.address}: ${hcError(r, "hc label").message}`);
           else this.log(`host ${term.address}: labeled for tab ${tab}`);
         }
       } catch (e) {
@@ -683,7 +683,7 @@ export default class HerdrChat extends View {
     this.seenSent = key;
     cx.spawn(async () => {
       const r = await hc(["label", term.address, `herdr.seen=${term.turn}`]);
-      if (r.code !== 0) { this.seenSent = null; this.log(`hc label herdr.seen: ${(r.stderr || r.stdout).trim()}`); }
+      if (r.code !== 0) { this.seenSent = null; this.log(`hc label herdr.seen: ${hcError(r, "hc label").message}`); }
     });
   }
 
