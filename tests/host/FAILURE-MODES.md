@@ -125,6 +125,8 @@ All of the Linux rows run on any OS (`HERDR_CHAT_PLATFORM=linux`, stand-ins on P
 | An error ends the host while it starts, and the chat's log doesn't have it | `connection.test.ts` "an error that ends a host's start": the log has the error with its stack |
 | A `/reload` while Pi runs leaves the old Pi running beside the new one, or starts an empty session | `lifecycle.test.ts` "/reload while Pi runs": the first Pi is gone, the second has the same session and the conversation |
 | After Pi exits or restarts, the chat still shows the statuses, widgets and title of its extensions, such as a list of running subagents | `lifecycle.test.ts` "an extension's status, widget and title go": when Pi exits by itself, and when `/reload` restarts it |
+| After `/new`, `/resume` or `/fork`, the chat still shows the statuses, widgets and title of the old session's extensions, even those that they set only as they ended | `lifecycle.test.ts` "after /new, /resume and /fork": only those of the new session's extensions are left |
+| A `/new`, `/resume` or `/fork` removes too much: what the new session's extensions set before Pi answered, or everything although the change was cancelled or failed | `lifecycle.test.ts` "after /new, the title of the new session's extension stays", "a session change that an extension cancels" |
 | Pi never answers at startup (an extension dialog in `session_start`) | `dialogs.test.ts` "startup dialog" |
 | Pi is slow or silent at startup with no dialog | not covered (the 10 s hint and the 45 s error) |
 | The chat's pane closes, and its host and Pi run on, or the host's hidden pane leaves a black tab | `panewatch.test.ts`: the host has the app close the tab (or only its own pane, if the tab has another one), then ends |
@@ -300,6 +302,7 @@ CI installs a fixed version of Pi for them.
 |---|---|
 | A newer Pi drops or renames an RPC message, a command or a field, and chats break although the other tests pass | a test each for a new chat, tools, streaming and Esc, the queue, a resumed session, the session list, forks, models, compaction, skills, images, dialogs, what an extension sets, a run that an extension starts, and retries |
 | Pi doesn't say any more that a run is over, so every run ends 3 s late, through the `get_state` probe | "a new chat": the host's log has no "settled by get_state probe" |
+| A newer Pi ends and starts its extensions at another time, and after `/new`, `/resume` or `/fork` the chat shows the old session's statuses or lacks the new session's | "after /new, /resume and /fork" |
 | The session lock doesn't work with a newer Pi, and two Pis write one session | "a second chat can't open a session", "the lock extension" |
 | A newer Pi keeps its sessions in another folder, and the list of every folder's sessions misses some | not covered (this folder's list also reads the folder of the chat's own session) |
 | A newer Pi drops `turn_end`, and the usage changes only when the run ends | not covered |
