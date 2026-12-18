@@ -83,11 +83,19 @@ PY
   send_text "write the parser"
   expect '[ "$(phase)" = working ] || [ "$(count_kind assistant)" -ge 1 ]' "pi works" 10
   expect '[ "$(phase)" = idle ]' "the run settles" 40
-  [ "$(d "[i['text'] for i in d['items'] if i['kind'] == 'assistant'][0][:24]")" = "Here's the plan for **th" ] &&
-    ok "the chat shows the answer that pi streamed on the server" || fail "the answers: $(d "[i['text'][:40] for i in d['items'] if i['kind'] == 'assistant']")"
-  MERMAID=$(d "[b for i in d['items'] if i['kind'] == 'assistant' for b in (i.get('blocks') or []) if b['type'] == 'mermaid'][0]")
-  [ -n "$MERMAID" ] && ok "the answer has a Mermaid diagram" || fail "no Mermaid block: $(items_of)"
-  echo "mermaid block: $MERMAID" >>"$LOG"
+  # The debug dump has no text: the host on the server has it (herdr-chat-host inspect, with the server's state folder).
+  "$REPO/bin/herdr-chat-host" inspect --chat "$CHAT" --state-dir "$SRV_STATE" >"$ART/remote-host.json" || fail "herdr-chat-host inspect on the server's state folder"
+  python3 - "$ART/remote-host.json" "$STATE/debug/$CHAT.json" <<'PY' && ok "the chat shows the answer that pi streamed on the server (the host's items, in order)" || fail "the chat's items differ from the host's (run.log)"
+import json, sys
+h = json.load(open(sys.argv[1])); m = json.load(open(sys.argv[2]))
+hi = [(i["id"], i["kind"]) for i in h["items"]]; mi = [(i["id"], i["kind"]) for i in m["items"]]
+first = next((i for i in h["items"] if i["kind"] == "assistant"), {})
+print("host:", hi, "chat:", mi, "answer:", first.get("text", "")[:40])
+sys.exit(0 if hi == mi and first.get("text", "").startswith("Here's the plan") else 1)
+PY
+  MERMAID=$(python3 -c "import json,sys; print(json.dumps([b for i in json.load(open(sys.argv[1]))['items'] if i['kind'] == 'assistant' for b in (i.get('blocks') or []) if b['type'] == 'mermaid'][0]))" "$ART/remote-host.json" 2>/dev/null)
+  [ -n "$MERMAID" ] && ok "the answer has a Mermaid diagram" || fail "no Mermaid block in the host's items"
+  echo "mermaid block: ${MERMAID:0:400}" >>"$LOG"
   # The diagram's file is on the server: the chat shows the diagram's source. Drawing it as before threw a TypeError
   # (no `ascii`), which the debug dump shows as the last render's error.
   if needs_frames "the Mermaid diagram's source"; then
