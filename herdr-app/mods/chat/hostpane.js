@@ -5,9 +5,14 @@
 // gives it no room, through splits, closes and restarts. No command reaches
 // a pane's `hidden`, so the document is written here (doc.get, edit, doc.set
 // with the version read; docs/dev/research/split-glitch.md §2–§3).
+//
+// A chat on a server has its tab in the server's document (`on`). That document
+// leaves the server's prefix out of its ids (machine.js): the functions here take
+// and return the ids that this computer uses, with the prefix.
 
 import { exec, panes, spaces } from "herdr";
 import { randomBytes } from "crypto";
+import { bare, machineOf, qualify } from "./machine.js";
 
 const HELLO = '{"jsonrpc":"2.0","id":1,"method":"hello","params":{"generation":1}}';
 const q = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
@@ -25,15 +30,17 @@ async function rpc(method, params, at = null) {
   return res.result;
 }
 
-// The layout document and its version: {value, version}.
-export async function getDoc() {
-  const r = await rpc("doc.get", { name: "herdr-app" });
+// The layout document of `machine` (null: this computer's) and its version: {value, version}.
+/** @param {string | null} [machine] */
+export async function getDoc(machine = null) {
+  const r = await rpc("doc.get", { name: "herdr-app", ...(machine ? { on: machine } : {}) });
   return { value: r?.value ?? null, version: r?.version ?? 0 };
 }
 
 // Write it if nobody wrote since `version` read it: the new version, else throws (kind "conflict").
-export async function setDoc(value, version, at = null) {
-  return (await rpc("doc.set", { name: "herdr-app", value, version }, at))?.version ?? null;
+/** @param {string | null} [machine] */
+export async function setDoc(value, version, at = null, machine = null) {
+  return (await rpc("doc.set", { name: "herdr-app", value, version, ...(machine ? { on: machine } : {}) }, at))?.version ?? null;
 }
 
 function walk(n, f, parent = null) {
@@ -42,21 +49,24 @@ function walk(n, f, parent = null) {
   for (const c of n.children ?? []) walk(c, f, n);
 }
 
-// Where things are in the document: the chat's own pane and the host's.
+// Where things are in `machine`'s document: the chat's own pane and the host's (`terminal`: its address).
 // {chat: {pane, tab, space} | null, host: {pane, tab, space, hidden, px} | null}
-export function locate(doc, chat, terminal) {
+/** @param {string | null} [machine] */
+export function locate(doc, chat, terminal, machine = null) {
   let me = null, host = null;
+  const q = (id) => qualify(machine, id);
+  const term = terminal ? bare(terminal) : null;
   for (const s of doc?.spaces ?? []) for (const t of s.tabs ?? []) walk(t.root, (n) => {
     const c = n.content;
-    if (c?.mod && c.props?.chat === chat && !me) me = { pane: n.id, tab: t.id, space: s.id };
-    if (terminal && c?.terminal === terminal && !host) host = { pane: n.id, tab: t.id, space: s.id, hidden: Boolean(n.hidden), px: n.size?.px ?? null };
+    if (c?.mod && c.props?.chat === chat && !me) me = { pane: q(n.id), tab: q(t.id), space: q(s.id) };
+    if (term && c?.terminal === term && !host) host = { pane: q(n.id), tab: q(t.id), space: q(s.id), hidden: Boolean(n.hidden), px: n.size?.px ?? null };
   });
   return { chat: me, host };
 }
 
 // The edit that hides `terminal` in `tab`: its node marked hidden, or a
 // hidden node appended to the tab's root. Returns what it did, or null when
-// there's nothing to do (already hidden) or no such tab.
+// there's nothing to do (already hidden) or no such tab. The ids are the document's own, without a prefix.
 export function hideIn(doc, tab, terminal) {
   let node = /** @type {any} */ (null);
   for (const s of doc?.spaces ?? []) for (const x of s.tabs ?? []) walk(x.root, (n) => { if (n.content?.terminal === terminal) node = n; });
@@ -78,17 +88,18 @@ export function hideIn(doc, tab, terminal) {
 // panes. The app writes its own changes a moment after it makes them, and a
 // write of ours that lands first makes it take our document and drop its
 // change (a new tab gone: "Layout changed elsewhere"). So ours waits until
-// the app's latest change is in the document. (This machine's only: remote
-// ids have a "/".)
-export function inStep(doc, except = null) {
+// the app's latest change is in the document. The app's tabs and panes of
+// `machine` are compared with that machine's document (`except`: a pane id of the document).
+/** @param {string | null} [except] @param {string | null} [machine] */
+export function inStep(doc, except = null, machine = null) {
   const docTabs = new Set(), docPanes = new Set();
   for (const s of doc?.spaces ?? []) for (const t of s.tabs ?? []) {
     docTabs.add(t.id);
     walk(t.root, (n) => { if (!n.children?.length && n.id !== except) docPanes.add(n.id); }); // the leaves: panes (`except`: the one we add)
   }
-  const local = (id) => !String(id).includes("/");
-  const appTabs = spaces().flatMap((s) => s.tabs.map((t) => t.id)).filter(local);
-  const appPanes = panes().map((p) => p.pane).filter(local);
+  const ours = (id) => machineOf(id) === machine;
+  const appTabs = spaces().flatMap((s) => s.tabs.map((t) => t.id)).filter(ours).map(bare);
+  const appPanes = panes().map((p) => p.pane).filter(ours).map(bare);
   return appTabs.length === docTabs.size && appTabs.every((t) => docTabs.has(t))
     && appPanes.length === docPanes.size && appPanes.every((p) => docPanes.has(p));
 }
@@ -98,15 +109,16 @@ export function inStep(doc, except = null) {
 // "waiting": the app has a change it hasn't written yet (inStep); nothing written.
 // `beforeWrite()`: awaited between the edit and the write, it gives the time the write
 // should land (main.js: just before the app's next read of the document), or false: not
-// now. The app must not have moved meanwhile.
-export async function hideHost(tab, terminal, { tries = 4, force = false, beforeWrite = null } = {}) {
+// now. The app must not have moved meanwhile. The option `machine` names the machine whose document holds the tab (null: this computer).
+/** @param {string} tab @param {string} terminal @param {{tries?: number, force?: boolean, beforeWrite?: (() => Promise<number | null | false>) | null, machine?: string | null}} [opts] */
+export async function hideHost(tab, terminal, { tries = 4, force = false, beforeWrite = null, machine = null } = {}) {
   for (let i = 0; ; i++) {
-    const { value, version } = await getDoc();
+    const { value, version } = await getDoc(machine);
     if (!value?.spaces) throw new Error("no layout document");
-    if (!force && !inStep(value)) return { did: "waiting", pane: null, tab };
-    const edit = hideIn(value, tab, terminal);
+    if (!force && !inStep(value, null, machine)) return { did: "waiting", pane: null, tab };
+    const edit = hideIn(value, bare(tab), bare(terminal));
     if (!edit) {
-      const where = locate(value, null, terminal).host;
+      const where = locate(value, null, terminal, machine).host;
       if (!where) throw new Error(`no tab ${tab} in the layout document`);
       return { did: "already", pane: where.pane, tab: where.tab };
     }
@@ -114,11 +126,11 @@ export async function hideHost(tab, terminal, { tries = 4, force = false, before
     if (beforeWrite) {
       at = await beforeWrite();
       if (at === false && !force) return { did: "waiting", pane: null, tab };
-      if (!force && !inStep(value, edit.did === "added" ? edit.pane : null)) return { did: "waiting", pane: null, tab };
+      if (!force && !inStep(value, edit.did === "added" ? edit.pane : null, machine)) return { did: "waiting", pane: null, tab };
     }
     try {
-      await setDoc(value, version, typeof at === "number" ? at : null);
-      return { ...edit, tab };
+      await setDoc(value, version, typeof at === "number" ? at : null, machine);
+      return { ...edit, pane: qualify(machine, edit.pane), tab };
     } catch (e) {
       if (e?.kind !== "conflict" || i + 1 >= tries) throw e;
     }

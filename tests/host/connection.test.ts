@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { on, once } from "node:events";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import type { AddressInfo } from "node:net";
 import { constants, tmpdir } from "node:os";
@@ -37,20 +37,34 @@ async function connect(url: string) {
   };
 }
 
-// What the chat's modules take from the app. The ones that draw are not called here.
+// What the chat's modules take from the app. The ones that draw are not called here. The server "box" is a folder
+// of this computer: its home folder, where a relative path starts. The SSH forward to it is a stand-in too
+// (forward.test.ts tests the real one): it passes the host's own port on.
 Object.assign(globalThis, {
   standIns: {
     appHome: () => current.home,
+    home: () => current.home,
     hc: (args: string[]) => current.hc(args),
-    readTextFile: async (path: string) => readFileSync(path, "utf8"),
+    readTextFile: async (path: string, { on = null }: { on?: string | null } = {}) => {
+      if (on !== null) assert.equal(on, "box");
+      try {
+        return readFileSync(on ? join(current.serverHome, path) : path, "utf8");
+      } catch {
+        return null;
+      }
+    },
     terminals: () => current.terminals.filter((x) => x.listed && x.state === "live"),
+    withForward: async (server: string, port: number, connect: (port: number) => Promise<unknown>) => {
+      current.forwards.push({ server, port });
+      return connect(port);
+    },
     WebSocket: { connect },
   },
 });
 registerHooks({
   resolve: (specifier, context, next) =>
-    ["herdr", "websocket", "gpui-kit", "gpui-base"].includes(specifier)
-      ? { url: "data:text/javascript,export const { appHome, hc, readTextFile, settings, terminals, WebSocket, div, image, svg, h_flex } = globalThis.standIns;", shortCircuit: true }
+    ["herdr", "websocket", "gpui-kit", "gpui-base", "./forward.js"].includes(specifier)
+      ? { url: "data:text/javascript,export const { appHome, home, hc, readTextFile, settings, terminals, withForward, WebSocket, div, image, svg, h_flex } = globalThis.standIns;", shortCircuit: true }
       : next(specifier, context),
 });
 const { Connection } = await import("../../herdr-app/mods/chat/connection.js");
@@ -74,6 +88,13 @@ type Terminal = {
 class App {
   home = realpathSync(mkdtempSync(join(tmpdir(), "pich-start-")));
   stateDir = join(this.home, "data", "pi-chat");
+  /** The home folder of the server "box", and the host's default state folder there. */
+  serverHome = join(this.home, "box");
+  serverState = join(this.serverHome, ".local", "state", "pi-chat");
+  /** Each forward that a chat opened to a host on the server. */
+  forwards: { server: string; port: number }[] = [];
+  /** The arguments of each `hc run`. */
+  runs: string[][] = [];
   terminals: Terminal[] = [];
   /** The commands of hc that fail: each with what hc prints, or with the app's error if hc itself doesn't run. */
   failing: Record<string, string | Error> = {};
@@ -87,9 +108,11 @@ class App {
     current = this;
     this.t = t;
     t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
-    for (const dir of ["mods/pi-chat", "data/pi-chat"]) mkdirSync(join(this.home, dir), { recursive: true });
+    for (const dir of ["mods/pi-chat", "data/pi-chat", "box/.local/state/pi-chat"]) mkdirSync(join(this.home, dir), { recursive: true });
     if (host !== undefined) writeFileSync(join(this.home, "herdr-chat-host"), `#!/bin/sh\n${host}\n`, { mode: 0o755 });
-    writeFileSync(join(this.home, "mods/pi-chat/config.json"), JSON.stringify({ host: host === undefined ? HOST : join(this.home, "herdr-chat-host"), node: process.execPath, pi: FAKE_PI }));
+    const config = JSON.stringify({ host: host === undefined ? HOST : join(this.home, "herdr-chat-host"), node: process.execPath, pi: FAKE_PI });
+    // The server has its own install: config.json is in the host's state folder there.
+    for (const path of ["mods/pi-chat/config.json", "box/.local/state/pi-chat/config.json"]) writeFileSync(join(this.home, path), config);
     t.after(() => {
       for (const conn of this.chats) conn.close();
       for (const { proc } of this.terminals) proc.kill("SIGKILL");
@@ -107,10 +130,12 @@ class App {
     writeFileSync(join(this.stateDir, "chats", `${chat}.json`), JSON.stringify({ chat, port, wsPort: port, pid: process.pid, terminal, token: "" }));
   }
 
-  /** Opens the chat in a window, and records the statuses that it goes through. */
-  open(chat = "c-test"): { conn: Connection; seen: string[] } {
+  /** Opens the chat in a window, in a space of `machine` (null: this computer), and records the statuses that it goes through. */
+  open(chat = "c-test", machine: string | null = null): { conn: Connection; seen: string[] } {
     const seen: string[] = [];
-    const conn: Connection = new Connection({ chat, cwd: this.home, place: () => ({ space: "s", tab: "t" }), onRecord: () => {}, onChange: () => seen.push(conn.status) });
+    const place = () => ({ space: "s", tab: "t", machine });
+    const cwd = machine ? this.serverHome : this.home;
+    const conn: Connection = new Connection({ chat, cwd, place, onRecord: () => {}, onChange: () => seen.push(conn.status) });
     const cx = {
       spawn: (f: (cx: unknown) => Promise<void>) => void f(cx),
       sleep: (ms: number) => (this.rounds++, sleep(Math.min(ms, 20))), // the waits between two tries are not what is tested
@@ -137,7 +162,10 @@ class App {
     const failure = this.failing[command!];
     if (failure instanceof Error) throw failure;
     if (failure !== undefined) return { code: 1, stdout: "", stderr: failure };
-    if (command === "run") return { code: 0, stdout: JSON.stringify({ address: this.run(args).address }), stderr: "" };
+    if (command === "run") {
+      this.runs.push(args);
+      return { code: 0, stdout: JSON.stringify({ address: this.run(args).address }), stderr: "" };
+    }
     const { proc, printed, listed, killing, ...fields } = this.terminals.find((x) => x.address === args[0])!;
     if (command === "get") return { code: 0, stdout: JSON.stringify(fields), stderr: "" };
     const above = args[1] === "--lines" ? Number(args[2]) : 0; // the lines above the screen
@@ -150,13 +178,17 @@ class App {
     terminal.proc.kill("SIGHUP");
   }
 
+  // With --on box, the program runs on the server: in its home folder, and with its HOME. The server's core names
+  // the terminal without the prefix (HC_TERMINAL_ID), and hc and the app name it with the prefix.
   private run(args: string[]): Terminal {
     const argv = args.slice(args.indexOf("--") + 1);
-    const address = `t${this.terminals.length + 1}`;
+    const on = args.includes("--on") ? args[args.indexOf("--on") + 1]! : null;
+    const id = `t${this.terminals.length + 1}`;
+    const address = on ? `${on}/${id}` : id;
     const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(HC|HERDR)_/.test(name)));
     const proc = spawn(argv[0]!, argv.slice(1), {
-      cwd: this.home,
-      env: { ...env, HC_TERMINAL_ID: address, HERDR_CHAT_HC: join(ROOT, "tests", "fake-hc", "hc.mjs"), FAKE_HC_DIR: this.home, PI_CODING_AGENT_DIR: join(this.home, "pi") },
+      cwd: on ? this.serverHome : this.home,
+      env: { ...env, ...(on ? { HOME: this.serverHome } : {}), HC_TERMINAL_ID: id, HERDR_CHAT_HC: join(ROOT, "tests", "fake-hc", "hc.mjs"), FAKE_HC_DIR: this.home, PI_CODING_AGENT_DIR: join(this.home, "pi") },
     });
     const label = args[args.indexOf("--label") + 1]!.split("=");
     const terminal: Terminal = { address, state: "live", argv, labels: { [label[0]!]: label[1]! }, exit_code: null, signal: null, reason: null, listed: false, printed: "", killing: false, proc };
@@ -351,4 +383,30 @@ test("an error that ends a host's start is in the chat's log, with its stack", a
   assert.equal(await h.exited, 2);
   await h.waitTranscript(/^herdr-chat-host: ENOTDIR: .*chats/m);
   assert.match(readFileSync(join(h.stateDir, "logs", "c-test.log"), "utf8"), /^\S+ failed to start: Error: ENOTDIR: .*\n +at .*\n[^]* claimChat /);
+});
+
+test("a chat on a server: its host starts there, and the chat reads the host's files there and connects through the forward", async (t) => {
+  const app = new App(t);
+  writeFileSync(join(app.serverState, "settings.json"), JSON.stringify({ env: { CHAT_ON: "box" } }));
+  const { conn } = app.open("c-box", "box");
+  await becomes(conn, "connected");
+  const [args] = app.runs;
+  assert.deepEqual(args!.slice(0, 2), ["--on", "box"]);
+  // The host uses its default state folder on the server, and doesn't get this computer's app home.
+  assert.ok(!args!.includes("--state-dir") && !args!.includes("--app-home"), args!.join(" "));
+  assert.ok(args!.includes("CHAT_ON=box"), "the server's settings.json gives the host's variables");
+  const entry = JSON.parse(readFileSync(join(app.serverState, "chats", "c-box.json"), "utf8"));
+  assert.equal(entry.terminal, "t1"); // as the server names it
+  assert.equal(conn.hostTerminal()?.address, "box/t1");
+  assert.deepEqual(app.forwards, [{ server: "box", port: entry.wsPort }]);
+  assert.ok(!existsSync(join(app.stateDir, "chats", "c-box.json")), "no registry on this computer");
+});
+
+test("a chat on a server whose install has no host: the chat says so", async (t) => {
+  const app = new App(t);
+  writeFileSync(join(app.serverState, "config.json"), "{}");
+  const { conn } = app.open("c-box", "box");
+  await becomes(conn, "failed");
+  assert.equal(conn.error, '.local/state/pi-chat/config.json on box has no "host". Install the host there.');
+  assert.equal(app.terminals.length, 0);
 });

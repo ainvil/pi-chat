@@ -87,6 +87,7 @@ Behaviour that mirrors Pi 1.5:
   "expandPrompts": {"regex": "replacement"}, // the prompt as Pi expands it (a skill, a template): the echo and the turn get this text
   "abort": [Step, ...],                     // extra steps emitted after an aborted run's steps stop
   "compactMs": 150,
+  "beforeSwitch": [Step, ...],              // switch_session runs these first, like an extension's handler that asks the person (a dialog)
   "cancelNewSession": false,
   "cancelFork": false,  // an extension cancels `fork` (get_fork_messages and fork are Pi's own)
   "cost": 0.0123
