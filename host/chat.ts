@@ -777,9 +777,17 @@ export class Chat {
     return this.unconfirmed.has(id) && this.adapter.alive && this.adapter.canRemoveQueued(id);
   }
 
-  /** The agent's queue is gone (it exited, or another writer has the session); held follow-ups go back to the composer. */
+  /**
+   * The agent's queue is gone (it exited, or another writer has the session). Its texts go back to
+   * the composer, then the held follow-ups, in the order `abort()` restores them.
+   */
   private dropQueue(): void {
+    const q = this.agentQueue;
+    const texts = [...q.steering, ...q.followUp].map((x) => parseHcEnvelope(x).text);
+    // None of the queue will be echoed now.
+    for (const id of [...q.steeringIds, ...q.followUpIds]) if (id) this.unconfirmed.delete(id);
     this.agentQueue = NO_QUEUE;
+    if (texts.length) this.returnToComposer(texts);
     this.returnHeld();
     this.publishQueue();
   }
