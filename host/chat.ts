@@ -38,6 +38,9 @@ const STARTUP_TIMEOUT_MS = 45_000;
 /** How long `resume` waits for the TUI to end. Herdr ends the program of a terminal that it closes within about a second. */
 const TUI_END_MS = 3000;
 const COMMAND_HINT_MS = 10_000;
+// The chat shows this many of the last lines that an exited Pi printed. They have to reach back to Node's
+// message, which Node prints above its stack (19 lines above the end at most, with Node 24).
+const LAST_LINES = 25;
 /** The error for a request that stops the agent, if another request starts or stops an agent before the old one is gone. */
 const REPLACED = "Another request replaced this one while Pi was stopping.";
 // A chat host's own command line (bin/herdr-chat-host, or host/main.ts run by node): not a TUI.
@@ -597,13 +600,15 @@ export class Chat {
     const why = ev.spawnError
       ? `Could not start Pi (${ev.command}): ${ev.spawnError}`
       : `Pi ${wasStarting ? "failed to start" : "exited"} (${ev.signal ? `signal ${ev.signal}` : `code ${ev.code}`})`;
-    const tail = stripAnsi(ev.stderrTail).trim().split("\n").filter(Boolean).slice(-3).join("\n");
-    const msg = tail ? `${why}: ${tail}` : why;
+    const tail = stripAnsi(ev.stderrTail).trim().split("\n").filter(Boolean).slice(-LAST_LINES).join("\n");
+    const msg = tail ? `${why}:\n${tail}` : why;
     this.opts.log(msg);
     this.set({ phase: wasStarting || ev.spawnError ? "error" : "exited", error: msg, historyPending: false });
     this.dropQueue();
     this.onTerminalState("error", why);
-    this.notice("error", `${msg}\nSend a message or use /reload to restart Pi on this session.`);
+    // The notice gives only the reason: Pi's lines can be many, and a new chat shows its notices in a block
+    // that doesn't scroll. The banner shows them from `error`, and the log keeps them.
+    this.notice("error", `${why}\nSend a message or use /reload to restart Pi on this session.`);
   }
 
   /**
