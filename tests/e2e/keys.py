@@ -1,9 +1,12 @@
-"""Press keys in one process only: `keys.py PID SPEC...`, SPEC = macOS virtual
-keycode, optionally `:cmd,shift,ctrl,alt`, or a key name (`enter`, `esc`,
-`backslash`, `up`, `down`, `tab`), or `text:<text>`, typed with the keys of
-the Mac's keyboard layout. The events go to that process (CGEventPostToPid),
-not to the focused app, so the person's own window never receives them and the
-pointer never moves. Needs pyobjc (Quartz)."""
+"""Press keys in one process only: `keys.py PID SPEC...`. A SPEC is a key name
+(`enter`, `esc`, `shift`, `backslash`, `up`, `down`, `tab`…) or one character,
+either optionally with `:cmd,shift,ctrl,alt`, or `text:<text>`. A character is
+the one the key gives on the Mac's current layout, as Herdr reads it: `a:cmd`
+is ⌘A on a French layout too, where A sits where a US layout has Q. Text is
+typed with the layout's keys; a character no key gives is sent as itself.
+The events go to that process (CGEventPostToPid), not to the focused app, so
+the person's own window never receives them and the pointer never moves.
+Needs pyobjc (Quartz)."""
 import ctypes
 import sys
 import time
@@ -16,20 +19,18 @@ FLAGS = {
     "ctrl": Quartz.kCGEventFlagMaskControl,
     "alt": Quartz.kCGEventFlagMaskAlternate,
 }
-
-# The US layout's keys, for a character that layout_keys() doesn't have.
-LETTERS = dict(zip("asdfhgzxcv bqweryt123465=97-80]ou[ip lj'k;\\,/nm.", range(51)))
-LETTERS[" "] = 49
-LETTERS["`"] = 50
-SHIFTED = {"~": "`", "?": "/", "_": "-", ":": ";", "!": "1", "@": "2", "#": "3", "$": "4", "%": "5", "^": "6",
-           "&": "7", "*": "8", "(": "9", ")": "0", "+": "=", "{": "[", "}": "]", "|": "\\", '"': "'", "<": ",", ">": "."}
-NAMES = {"enter": 36, "esc": 53, "backslash": 42, "tab": 48, "backspace": 51,
-         "up": 126, "down": 125, "left": 123, "right": 124, "slash": 44, "space": 49}
+# Keys that give no character, by their macOS virtual keycode: the same on every layout.
+NAMES = {"enter": 36, "esc": 53, "tab": 48, "backspace": 51, "shift": 56,
+         "up": 126, "down": 125, "left": 123, "right": 124}
+CHARS = {"backslash": "\\", "slash": "/", "space": " "}
+# UCKeyTranslate's modifier bits: 1 command, 2 shift, 8 option.
+CMD, SHIFT, OPTION = 1, 2, 8
 
 
-def layout_keys():
-    """The key that types each character on the Mac's current layout, as a spec: on a Swiss German
-    one "/" is "26:shift", and y and z swap. Herdr reads a key by the same layout."""
+def translator():
+    """A function from a keycode and UCKeyTranslate's modifier bits to the character that the
+    key gives on the Mac's current layout ("" for none, or for a dead key, such as ^ on some
+    layouts, which gives nothing alone)."""
     ptr, u16, u32, size = ctypes.c_void_p, ctypes.c_uint16, ctypes.c_uint32, ctypes.c_ulong
     carbon = ctypes.CDLL("/System/Library/Frameworks/Carbon.framework/Carbon")
     foundation = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
@@ -42,50 +43,99 @@ def layout_keys():
     if not data:
         raise OSError("macOS gives no data for this layout")
     layout, keyboard = foundation.CFDataGetBytePtr(data), carbon.LMGetKbdType()
+
+    def char(code, state):
+        dead, length, chars = u32(), size(), (u16 * 4)()
+        carbon.UCKeyTranslate(layout, code, 0, state, keyboard, 0, dead, 4, length, chars)
+        return chr(chars[0]) if length.value == 1 and not dead.value else ""
+    return char
+
+
+def table(char, states):
+    """Each character the keys give with one of `states` (UCKeyTranslate's bits, and keys.py's
+    modifiers to press for them), as a spec; the first state and the lowest keycode win."""
     keys = {}
-    for state, mods in (0, ""), (2, "shift"), (8, "alt"), (10, "shift,alt"):  # UCKeyTranslate's bits: 2 shift, 8 option
-        for code in range(51):
-            dead, length, chars = u32(), size(), (u16 * 4)()
-            carbon.UCKeyTranslate(layout, code, 0, state, keyboard, 0, dead, 4, length, chars)
-            if length.value == 1 and not dead.value:  # (a dead key, such as ^ on some layouts, types nothing alone)
-                keys.setdefault(chr(chars[0]), f"{code}:{mods}")
+    for state, mods in states:
+        for code in range(51):  # the keys that give characters: keypad and named keys come later
+            c = char(code, state)
+            if c:
+                keys.setdefault(c, f"{code}:{mods}")
     return keys
 
 
-def specs(argv):
-    keys = {}
-    if any(spec.startswith("text:") for spec in argv):
-        try:
-            keys = layout_keys()
-        except (OSError, AttributeError, ValueError) as e:
-            print(f"keys.py: can't read the keyboard layout, so this types as on a US one: {e}", file=sys.stderr)
+class Layout:
+    """The Mac's current layout, read once, at the first spec that needs it."""
+
+    def __init__(self):
+        self.char = self._text = self._plain = self._cmd = None
+
+    def read(self):
+        if self.char is None:
+            try:
+                self.char = translator()
+            except (OSError, AttributeError, ValueError) as e:
+                print(f"keys.py: can't read the keyboard layout, so text is sent as characters: {e}", file=sys.stderr)
+                self.char = lambda code, state: ""
+        return self.char
+
+    def text(self):
+        """The key, and Shift or Option, that types each character."""
+        if self._text is None:
+            self._text = table(self.read(), ((0, ""), (SHIFT, "shift"), (OPTION, "alt"), (SHIFT | OPTION, "shift,alt")))
+        return self._text
+
+    def shortcut(self, ch, cmd):
+        """The keycode of the key that Herdr reads as `ch` in a shortcut. With ⌘ held, it reads
+        the character a key gives with ⌘ (on a Dvorak - QWERTY ⌘ layout, ⌘ moves the
+        letters). Without ⌘, it reads the key's own character, and the ⌘ one on a layout
+        whose keys give no Latin letters, such as a Russian one."""
+        char = self.read()
+        if self._plain is None:
+            self._plain, self._cmd = table(char, ((0, ""),)), table(char, ((CMD, ""),))
+        spec = (self._cmd.get(ch) if cmd else None) or self._plain.get(ch) or self._cmd.get(ch)
+        if spec is None:
+            sys.exit(f"keys.py: no key gives {ch!r} on this keyboard layout")
+        return int(spec.split(":")[0])
+
+
+def key_event(code, down, flags=0, text=None):
+    event = Quartz.CGEventCreateKeyboardEvent(None, code, down)
+    Quartz.CGEventSetFlags(event, flags)
+    if text is not None:
+        # A character no key gives: the event carries it, and Herdr types the event's text.
+        Quartz.CGEventKeyboardSetUnicodeString(event, len(text.encode("utf-16-le")) // 2, text)
+    return event
+
+
+def presses(argv, layout):
+    """Each spec as a press: (keycode, modifiers, text or None)."""
     for spec in argv:
         if spec.startswith("text:"):
             for ch in spec[5:]:
-                if ch in keys:
-                    yield keys[ch]
-                elif ch in SHIFTED:
-                    yield f"{LETTERS[SHIFTED[ch]]}:shift"
-                elif ch.isupper():
-                    yield f"{LETTERS[ch.lower()]}:shift"
+                if ch in layout.text():
+                    code, _, mods = layout.text()[ch].partition(":")
+                    yield int(code), mods, None
                 else:
-                    yield str(LETTERS[ch])
-        elif spec.split(":")[0] in NAMES:
-            name, _, mods = spec.partition(":")
-            yield f"{NAMES[name]}:{mods}"
+                    yield 0, "", ch
+            continue
+        name, _, mods = spec.partition(":")
+        name = CHARS.get(name, name)
+        if name == "shift":  # a Shift press has Shift held, as the flows prime the app's bindings with it
+            yield NAMES[name], "shift", None
+        elif name in NAMES:
+            yield NAMES[name], mods, None
+        elif len(name) == 1:
+            yield layout.shortcut(name, "cmd" in mods.split(",")), mods, None
         else:
-            yield spec
+            sys.exit(f"keys.py: unknown key {name!r} (a key name, one character, or text:…)")
 
 
 pid = int(sys.argv[1])
-for spec in specs(sys.argv[2:]):
-    code, _, mods = spec.partition(":")
+for code, mods, text in presses(sys.argv[2:], Layout()):
     flags = 0
     for mod in filter(None, mods.split(",")):
         flags |= FLAGS[mod]
     for down in (True, False):
-        event = Quartz.CGEventCreateKeyboardEvent(None, int(code), down)
-        Quartz.CGEventSetFlags(event, flags)
-        Quartz.CGEventPostToPid(pid, event)
+        Quartz.CGEventPostToPid(pid, key_event(code, down, flags, text))
         time.sleep(0.03)
     time.sleep(0.12)

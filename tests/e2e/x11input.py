@@ -20,8 +20,8 @@ takes keys.py's specs so a flow presses the same keys on macOS and Linux.
   hold|release <keysym>...   keep keys down across commands, e.g. `hold Control_L`
   type <text>                type it (keys of the X keymap; shift as needed)
   key <keysym> [mods...]     one key, e.g. `key Return`, `key l Control_L`
-  spec <SPEC>...             keys.py's specs: a macOS keycode with `:cmd,shift,ctrl,alt`,
-                             a name (`enter`, `esc`…), or `text:<letters>`; `cmd` is Super
+  spec <SPEC>...             keys.py's specs: a name (`enter`, `esc`…) or one character,
+                             with `:cmd,shift,ctrl,alt`, or `text:<letters>`; `cmd` is Super
                              (GPUI reads a binding's `cmd-` as Super on Linux)
   sequence '<json>'          a scene over one connection: [["move",x0,y0,x1,y1,steps],
                              ["click",x,y],["hold","Control_L"],["release","Control_L"],
@@ -189,15 +189,10 @@ def hold(syms, down):
         publish()
 
 
-# keys.py's specs: macOS virtual keycodes (its LETTERS and NAMES) -> X keysyms.
-MAC = dict(zip("asdfhgzxcv bqweryt123465=97-80]ou[ip lj'k;\\,/nm.", range(51)))
-MAC[" "] = 49
-MAC["`"] = 50
-MAC_CODE = {v: k for k, v in MAC.items()}
-MAC_EXTRA = {36: "Return", 53: "Escape", 48: "Tab", 51: "BackSpace", 126: "Up", 125: "Down", 123: "Left",
-             124: "Right", 56: "Shift_L", 115: "Home", 119: "End", 116: "Prior", 121: "Next", 117: "Delete"}
+# The specs of keys.py: a key name or one character (its keysym), with the modifiers of keys.py.
 SPEC_NAMES = {"enter": "Return", "esc": "Escape", "backslash": "backslash", "tab": "Tab", "backspace": "BackSpace",
-              "up": "Up", "down": "Down", "left": "Left", "right": "Right", "slash": "slash", "space": "space"}
+              "up": "Up", "down": "Down", "left": "Left", "right": "Right", "slash": "slash", "space": "space",
+              "shift": "Shift_L"}
 SPEC_MODS = {"cmd": "Super_L", "ctrl": "Control_L", "shift": "Shift_L", "alt": "Alt_L"}
 
 
@@ -208,12 +203,13 @@ def spec(s):
         k, _, mods = s.partition(":")
         if k in SPEC_NAMES:
             sym = SPEC_NAMES[k]
+        elif len(k) == 1 and k in NAMES:
+            sym = NAMES[k]
         else:
-            c = int(k)
-            sym = MAC_EXTRA.get(c) or NAMES.get(MAC_CODE[c], MAC_CODE[c])
+            sys.exit(f"unknown key {k!r} in spec {s!r} (a key name, one character, or text:…)")
         held = [SPEC_MODS[m] for m in filter(None, mods.split(","))]
         if sym == "Shift_L":
-            # A lone Shift (`56` or `56:shift`, as the flows prime key bindings with it).
+            # A lone Shift (`shift`, as the flows prime key bindings with it).
             held = [m for m in held if m != "Shift_L"]
         key(sym, held)
     time.sleep(0.12)

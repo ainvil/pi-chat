@@ -75,7 +75,7 @@ reload_mod() { touch "$HERDR_APP_HOME/mods/pi-chat/main.js"; sleep 2.5; }
 press_sc() {
   keys "$1"
   until_ "$3" 3 && return 0
-  note "$1 ($2) didn't land: again, primed"; cmd focus; sleep 0.3; keys 56:shift "$1"
+  note "$1 ($2) didn't land: again, primed"; cmd focus; sleep 0.3; keys shift "$1"
   until_ "$3" 3 && return 0
   by_command "$1 dropped twice: pi-chat.shortcut:$2"; cmd "shortcut:$2"
   until_ "$3" 3 || true
@@ -132,13 +132,13 @@ if want keys; then
   ready
   expect '[ "$(d "d[\"shortcuts\"][\"model\"]")" = "[\"$PK-shift-m\"]" ]' "the defaults are loaded (model $(label model))" 5
   [ "$(d 'd["keyErrors"]')" = "[]" ] && ok "no key errors" || fail "key errors $(d 'd["keyErrors"]')"
-  press_sc 46:$PK,shift model '[ "$(d "d[\"picker\"][\"kind\"]")" = model ]'
+  press_sc m:$PK,shift model '[ "$(d "d[\"picker\"][\"kind\"]")" = model ]'
   expect '[ "$(d "d[\"picker\"][\"kind\"]")" = model ] && [ "$(d "d[\"picker\"][\"hint\"]")" = "$(label model)" ]' "$(label model) opens the model picker (its title shows the key)" 5
   shot fix1-4-model-shortcut 0.3
-  press_sc 46:$PK,shift model '[ "$(d "d[\"picker\"]")" = null ]'
+  press_sc m:$PK,shift model '[ "$(d "d[\"picker\"]")" = null ]'
   expect '[ "$(d "d[\"picker\"]")" = null ]' "$(label model) again closes it" 5
   # The effort key: ⇧⌘T on macOS; Ctrl+Shift+I on Linux (Ctrl+Shift+T is the app's new tab there).
-  if [ "$OS" = Darwin ]; then EK=17; else EK=34; fi
+  if [ "$OS" = Darwin ]; then EK=t; else EK=i; fi
   press_sc $EK:$PK,shift effort '[ "$(d "d[\"picker\"][\"kind\"]")" = thinking ]'
   expect '[ "$(d "d[\"picker\"][\"kind\"]")" = thinking ]' "the effort key opens the thinking (effort) picker" 5
   keys esc; until_ '[ "$(d "d[\"picker\"]")" = null ]' 3 || cmd key:escape # (setup)
@@ -146,15 +146,15 @@ if want keys; then
   expect '[ "$(d "str(d[\"flash\"]).startswith(\"Thinking: \")")" = true ]' "Shift+Tab: the next thinking level, said in the hint line" 5
   send_text "sleep a while"
   expect '[ "$(phase)" = working ]' "Pi works" 8
-  press_sc 8:ctrl stop '[ "$(phase)" = idle ]'
+  press_sc c:ctrl stop '[ "$(phase)" = idle ]'
   expect '[ "$(phase)" = idle ] && [ "$(d "d[\"lastShortcut\"][\"action\"]")" = stop ]' "⌃C stops it" 10
   cmd click:chip:model; sleep 0.5
-  press_sc 37:$PK focusComposer '[ "$(d "d[\"picker\"]")" = null ]'
+  press_sc l:$PK focusComposer '[ "$(d "d[\"picker\"]")" = null ]'
   expect '[ "$(d "d[\"picker\"]")" = null ] && [ "$(d "d[\"lastShortcut\"][\"action\"]")" = focusComposer ]' "$(label focus): back in the composer" 5
   TABS0=$(app_ls | python3 -c 'import json,sys; print(sum(len(s["tabs"]) for s in json.load(sys.stdin)["spaces"]))')
   # New chat: ⇧⌘N on macOS; Ctrl+Alt+N on Linux (Ctrl+Shift+N is the app's new space there).
-  if [ "$OS" = Darwin ]; then press_sc 45:cmd,shift newChat '[ "$(d "d[\"lastNewChat\"] is not None")" = true ]'
-  else press_sc 45:ctrl,alt newChat '[ "$(d "d[\"lastNewChat\"] is not None")" = true ]'; fi
+  if [ "$OS" = Darwin ]; then press_sc n:cmd,shift newChat '[ "$(d "d[\"lastNewChat\"] is not None")" = true ]'
+  else press_sc n:ctrl,alt newChat '[ "$(d "d[\"lastNewChat\"] is not None")" = true ]'; fi
   NEW=$(d 'd["lastNewChat"]')
   expect '[ -n "$NEW" ] && [ -f "$STATE/debug/$NEW.json" ]' "the new-chat key opens a new chat ($NEW) in a new tab" 10
   expect '[ "$(dbg "$NEW" "d[\"cwd\"]")" = "$PROJ" ]' "same folder" 15
@@ -163,7 +163,7 @@ if want keys; then
   reload_mod
   expect '[ "$(d "d[\"shortcuts\"][\"model\"]")" = "[\"$PK-shift-y\"]" ] && [ "$(d "d[\"shortcuts\"][\"stop\"]")" = "[]" ]' "the reloaded chat reads data/pi-chat/keys.json" 15
   do_ tab.select --id "$(d 'd["place"]["tab"]')"; sleep 0.5; cmd focus; sleep 0.3
-  press_sc 16:$PK,shift model '[ "$(d "d[\"picker\"][\"kind\"]")" = model ]'
+  press_sc y:$PK,shift model '[ "$(d "d[\"picker\"][\"kind\"]")" = model ]'
   expect '[ "$(d "d[\"picker\"][\"kind\"]")" = model ] && [ "$(d "d[\"picker\"][\"hint\"]")" = "$(label model-y)" ]' "$(label model-y) now opens the model picker" 5
   keys esc; until_ '[ "$(d "d[\"picker\"]")" = null ]' 3 || cmd key:escape # (setup)
   rm -f "$STATE/keys.json"
@@ -271,7 +271,7 @@ fi
 
 if want tabs; then
   step "row 12: three chats opened quickly, focus moving: each host in its own chat's tab"
-  do_ pane.focus --terminal "$SHELL_T"; keys 56:shift
+  do_ pane.focus --terminal "$SHELL_T"; keys shift
   T1=$(active_tab)
   C1="c-$(openssl rand -hex 4)"; C2="c-$(openssl rand -hex 4)"; C3="c-$(openssl rand -hex 4)"
   "$APP" do tab.new "{\"name\":\"pi\",\"space\":\"$SPACE\",\"mod\":\"pi-chat\",\"props\":{\"chat\":\"$C1\",\"cwd\":\"$PROJ\"}}" >>"$LOG"
