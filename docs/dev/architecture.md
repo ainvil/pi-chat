@@ -144,30 +144,44 @@ Quitting the app doesn't change the document, so the host keeps running.
 
 ## What an install has to do
 
-There is no install script yet.
-A script has to do this, with the app home in `$HERDR_APP_HOME`, else `~/.config/herdr-app`:
+The script [`bin/install`](../../bin/install) installs pi-chat for chats on a server, and the [README](../../README.md#install) says how to run it.
+It runs on the Mac, from a checkout, and does this:
 
-1. Copy `herdr-app/mods/chat/` to `mods/pi-chat/` in the app home, and `herdr-app/mods/new-chat/` to `mods/new-pi-chat/`.
-   Herdr names a mod after its folder.
-2. Write `mods/pi-chat/config.json` with the absolute paths of `host` (`bin/herdr-chat-host`), `node` and `pi`.
-   To let open chats offer a restart after an update, it also needs `build` (from `herdr-chat-host build`) and `installedAt` (ms; protocol.md v3.5).
-   The chat names the update by `version`.
-   Take it from the tag of the [release](README.md#releases), because `package.json` doesn't have it.
-3. Bind a key to `mod.open:new-pi-chat` in Herdr's `keys.json`.
-4. Run `pi install <folder>/extension/herdr-chat-lock.ts`, with the folder that holds `host/`.
-   Pi then loads the extension from there, because the extension uses the host's code.
-   A copy in `~/.pi/agent/extensions/` doesn't find that code, and Pi then refuses to start.
-   With the extension, a chat doesn't open a session that Pi has open in a terminal.
-   Pi's TUI refuses to `/resume` a session that a chat or another Pi has open.
-   If Pi starts on such a session (`pi --session <file>`, `-c`), it asks whether to quit.
-5. Copy `extension/pi-chat-subagents-processes.ts` to `~/.pi/agent/extensions/`.
+1. It checks the versions of the Herdr app on the Mac, and of Node and pi on the server, before it changes anything.
+   With an older Node, a chat would show "Starting Pi…" for ever.
+   It looks up `node` and `pi` in a login shell on the server, because a command over `ssh` often lacks the `PATH` of an interactive shell.
+2. It takes the tree of the newest release's tag, or of `origin/main`, with `git archive`, and runs `npm ci --omit=dev` there.
+   The host's npm packages are plain JavaScript, so the Mac can build them for a Linux server.
+3. It copies the host, its npm packages and `extension/` to a new folder `~/.local/share/pi-chat/installs/<version>-<time>/` on the server.
+   An update never changes the files of an earlier install, because a running host loads `highlight.js` and `beautiful-mermaid` only when it first needs them.
+   The link `~/.local/share/pi-chat/current` names the newest install.
+4. It copies `extension/pi-chat-subagents-processes.ts` to `~/.pi/agent/extensions/`.
    With it, a chat lists the running subagents and workflows of [pi-subagents](https://github.com/tintinweb/pi-subagents) and the running processes of [pi-processes](https://github.com/aliou/pi-processes) above the composer.
    For the subagents and workflows, the extension needs pi-subagents 0.26.2 or later.
    It asks pi-subagents for the two lists, and older versions don't answer.
-   If neither pi-subagents nor pi-processes is installed, the extension shows nothing, so a script can always copy it.
+   If neither pi-subagents nor pi-processes is installed, the extension shows nothing, so the script always copies it.
+5. It runs `pi install ~/.local/share/pi-chat/current/extension/herdr-chat-lock.ts`.
+   Pi then loads the extension from there, because the extension uses the host's code.
+   A copy in `~/.pi/agent/extensions/` doesn't find that code, and Pi then refuses to start.
+   Pi records the path with the link `current` in it, so the next install needs no change to pi's settings.
+   With the extension, a chat doesn't open a session that Pi has open in a terminal.
+   Pi's TUI refuses to `/resume` a session that a chat or another Pi has open.
+   If Pi starts on such a session (`pi --session <file>`, `-c`), it asks whether to quit.
+6. It writes `~/.local/state/pi-chat/config.json` on the server, with the absolute paths of `host`, `node` and `pi`.
+   To let open chats offer a restart after an update, it also writes `build` (from `herdr-chat-host build`) and `installedAt` (ms; protocol.md v3.5).
+   The server measures both, so that the clocks of the Mac and the server can't disagree.
+   The chat names the update by `version`.
+   The script takes it from the tag of the [release](README.md#releases), because `package.json` doesn't have it.
+   For `main`, it leaves `version` out, and the chat calls the update "the new pi-chat".
+   The script writes `config.json` after the earlier steps, so an install that fails leaves the chats on the previous install.
+7. It removes the earlier installs that no running process names in its command line.
+8. It copies `herdr-app/mods/chat/` to `mods/pi-chat/` in the app home, and `herdr-app/mods/new-chat/` to `mods/new-pi-chat/`, with [`bin/copy-mods`](../../bin/copy-mods).
+   The app home is `$HERDR_APP_HOME`, else `~/.config/herdr-app`.
+   Herdr names a mod after its folder.
+   The command palette lists "New pi chat", so the script does not bind a key.
 
-For a chat on a server, a script also has to install the host on the server, and write `config.json` with the absolute paths of `host` and `node` to `~/.local/state/pi-chat` there.
-The flow `remote` of the app tests does this for a second private herdr-core session that takes the place of a server ([`tests/e2e/flows-remote.sh`](../../tests/e2e/flows-remote.sh)).
-
-The app tests do steps 1 to 3 in a private app home.
-The function `install_mods` in [`tests/e2e/lib.sh`](../../tests/e2e/lib.sh) does steps 1 and 2, and [`tests/e2e/run.sh`](../../tests/e2e/run.sh) binds the key.
+The app tests install the mods with `bin/copy-mods` too, from the function `install_mods` in [`tests/e2e/lib.sh`](../../tests/e2e/lib.sh).
+They write `mods/pi-chat/config.json` themselves, with this checkout's `bin/herdr-chat-host`, because they test the code as it is.
+The mod reads that file for a chat on the Mac.
+The flow `remote` writes the server's `config.json` for a second private herdr-core session that takes the place of a server ([`tests/e2e/flows-remote.sh`](../../tests/e2e/flows-remote.sh)).
+[`tests/e2e/run.sh`](../../tests/e2e/run.sh) binds a key to `mod.open:new-pi-chat`.
