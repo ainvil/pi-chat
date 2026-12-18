@@ -13,11 +13,12 @@ test("a select and a confirm with a timeout, then an input: cards, answers, OSC 
     const sel = c.state.dialog;
     assert.equal(sel.title, "Allow dangerous command?");
     assert.equal(sel.message, "rm -rf build");
-    assert.deepEqual(sel.options, ["Allow", "Block"]);
+    assert.deepEqual(sel.options.map((o: any) => o.text), ["Allow", "Block"]);
+    const allow = sel.options[0].id;
     assert.ok(sel.timeoutAt > Date.now() && sel.timeoutAt <= Date.now() + 5_000, `timeoutAt ${sel.timeoutAt - Date.now()} ms away`);
     assert.equal(c.state.dialogsPending, 1);
-    await assert.rejects(c.req("dialog_answer", { dialog: sel.id, value: "Maybe" }), /Not one of the options/);
-    await c.req("dialog_answer", { dialog: sel.id, value: "Allow" });
+    for (const answer of [{ option: "none of them" }, { value: "Allow" }]) await assert.rejects(c.req("dialog_answer", { dialog: sel.id, ...answer }), /select needs `option`/);
+    await c.req("dialog_answer", { dialog: sel.id, option: allow });
 
     // The confirm: let it time out. Pi resolves it; the card goes away.
     await c.waitFor((x) => x.state.dialog?.method === "confirm", 5000, "confirm");
@@ -34,7 +35,7 @@ test("a select and a confirm with a timeout, then an input: cards, answers, OSC 
     assert.equal(c.state.dialogsPending, 0);
     const tool = c.items.find((i) => i.kind === "tool");
     assert.equal(tool.status, "done");
-    await assert.rejects(c.req("dialog_answer", { dialog: sel.id, value: "Allow" }), /no longer open/);
+    await assert.rejects(c.req("dialog_answer", { dialog: sel.id, option: allow }), /no longer open/);
     const answers = h.piCommands().filter((x) => x.type === "extension_ui_response");
     assert.deepEqual(answers.map((a) => a.value ?? a.confirmed ?? a.cancelled), ["Allow", "nightly"]);
     const blocked = h.statuses.filter((s, i, a) => s !== a[i - 1] && s.startsWith("blocked"));
@@ -61,6 +62,52 @@ test("a confirm: Yes and No reach Pi", async () => {
       await c.waitFor((x) => idle(x) && x.items.at(-1)?.text === answer, 5000, answer);
     }
     h.artifact("confirm");
+  } finally {
+    await h.stop();
+  }
+});
+
+test("a select with coloured options: the chat gets plain text, Pi the option as the extension gave it", async () => {
+  // As `theme.fg` and `theme.bold` write them, and a link (OSC 8). Two differ only in their colour.
+  const options = ["\u001b[32mAllow\u001b[39m", "\u001b[31mAllow\u001b[39m", "Deny", "\u001b[1m\u001b[31mAlways\u001b[39m\u001b[22m\u001b[2m (this session)\u001b[22m", "\u001b]8;;https://pi.dev\u0007Docs\u001b]8;;\u0007"];
+  const shown = ["Allow", "Allow", "Deny", "Always (this session)", "Docs"];
+  const h = await startHost({ name: "coloured-select", scenario: { default: [{ dialog: { method: "select", title: "Go on?", options } }, { assistant: { text: "Done." } }] } });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    for (const i of options.keys()) {
+      await c.req("send", { text: "clean up" });
+      await c.waitFor((x) => x.state.dialog?.method === "select", 5000, "the card");
+      assert.deepEqual(c.state.dialog.options.map((o: any) => o.text), shown);
+      await c.req("dialog_answer", { dialog: c.state.dialog.id, option: c.state.dialog.options[i].id });
+      await c.waitFor((x) => idle(x) && x.state.dialog === null, 5000, "answered");
+    }
+    assert.deepEqual(h.piCommands().filter((x) => x.type === "extension_ui_response").map((a) => a.value), options);
+    h.artifact("coloured-select");
+  } finally {
+    await h.stop();
+  }
+});
+
+test("an input's placeholder and an editor's prefill reach the chat without their colours", async () => {
+  const h = await startHost({
+    name: "coloured-fields",
+    scenario: { default: [
+      { dialog: { method: "input", title: "Name?", placeholder: "\u001b[2mtype here\u001b[22m" } },
+      { dialog: { method: "editor", title: "Plan?", prefill: "\u001b[31mLine 1\u001b[39m\n\tLine 2" } },
+      { assistant: { text: "Done." } },
+    ] },
+  });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    await c.req("send", { text: "plan it" });
+    await c.waitFor((x) => x.state.dialog?.method === "input", 5000, "the input");
+    assert.equal(c.state.dialog.placeholder, "type here");
+    await c.req("dialog_answer", { dialog: c.state.dialog.id, value: "Ada" });
+    await c.waitFor((x) => x.state.dialog?.method === "editor", 5000, "the editor");
+    assert.equal(c.state.dialog.prefill, "Line 1\n\tLine 2");
+    h.artifact("coloured-fields");
   } finally {
     await h.stop();
   }
