@@ -8,25 +8,12 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
-import { LOCK_EXTENSION, sleep } from "./harness.ts";
+import { loadExtension, sleep, type ExtensionEnv } from "./harness.ts";
 import { lockPath, processStamp, readLock } from "../../host/registry.ts";
 import type { LockInfo } from "../../host/registry.ts";
 
-type Handler = (event: unknown, ctx: unknown) => unknown;
-
-/** The extension's handlers in a Pi with this environment. The environment stays set until the test ends. */
-async function load(t: TestContext, env: { HERDR_CHAT_HOST?: string; HERDR_CHAT_HANDOFF?: string; HC_TERMINAL_ID?: string } = {}): Promise<Record<string, Handler>> {
-  for (const k of ["HERDR_CHAT_HOST", "HERDR_CHAT_HANDOFF", "HC_TERMINAL_ID"] as const) {
-    const was = process.env[k];
-    const set = (v: string | undefined) => void (v === undefined ? delete process.env[k] : (process.env[k] = v));
-    set(env[k]);
-    t.after(() => set(was));
-  }
-  const handlers: Record<string, Handler> = {};
-  const mod = await import(LOCK_EXTENSION); // a variable: tsc can't resolve the extension's Pi type imports (Pi isn't a dependency here)
-  mod.default({ on: (name: string, fn: Handler) => (handlers[name] = fn) });
-  return handlers;
-}
+/** The extension's handlers in a Pi with this environment. */
+const load = async (t: TestContext, env?: ExtensionEnv) => (await loadExtension(t, "herdr-chat-lock.ts", env)).handlers;
 
 /** A session file, and its lock as a chat's host with this pid writes it: herdr-chat's host, or ours. */
 function session(): { file: string; lock: (pid: number, own?: Partial<LockInfo>) => void } {

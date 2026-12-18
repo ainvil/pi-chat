@@ -49,7 +49,7 @@ export type Conflict = { chat: string | null; terminal: string | null; pid: numb
 const conflictWith = (l: LockInfo | null): Conflict | null => l && { chat: l.chat ?? null, terminal: l.terminal ?? null, pid: l.pid };
 export type Dialog = {
   id: string; method: "select" | "confirm" | "input" | "editor"; title: string;
-  message?: string; options?: string[]; placeholder?: string; prefill?: string; timeoutAt?: number;
+  message?: string; options?: { id: string; text: string }[]; placeholder?: string; prefill?: string; timeoutAt?: number;
 };
 export type ChatState = {
   phase: Phase;
@@ -162,6 +162,7 @@ export class Chat {
   private urgentQueued = false;
 
   private dialogs: Dialog[] = [];
+  private dialogOptions = new Map<string, string[]>(); // dialog id -> a select's options as the extension gave them, with their ANSI
   private dialogRun = new Map<string, number>(); // dialog id -> the run it opened in
   private dialogTimers = new Map<string, NodeJS.Timeout>();
 
@@ -915,9 +916,12 @@ export class Chat {
     const title = stripAnsi(ask.title) || "Pi asks";
     const d: Dialog = { id, method: ask.kind, title };
     if (typeof ask.message === "string") d.message = stripAnsi(ask.message);
-    if (Array.isArray(ask.options)) d.options = ask.options.map((o) => stripAnsi(o));
-    if (typeof ask.placeholder === "string") d.placeholder = ask.placeholder;
-    if (typeof ask.prefill === "string") d.prefill = ask.prefill;
+    if (Array.isArray(ask.options)) {
+      d.options = ask.options.map((o, i) => ({ id: String(i), text: stripAnsi(o) }));
+      this.dialogOptions.set(id, ask.options);
+    }
+    if (typeof ask.placeholder === "string") d.placeholder = stripAnsi(ask.placeholder);
+    if (typeof ask.prefill === "string") d.prefill = stripAnsi(ask.prefill);
     if (ask.timeoutAt !== undefined) {
       d.timeoutAt = ask.timeoutAt;
       // The agent resolves it itself at the timeout; drop it then.
@@ -942,6 +946,7 @@ export class Chat {
     if (t) clearTimeout(t);
     this.dialogTimers.delete(id);
     this.dialogRun.delete(id);
+    this.dialogOptions.delete(id);
     if (i < 0) return false;
     this.dialogs.splice(i, 1);
     this.syncDialogs();
@@ -1249,7 +1254,7 @@ export class Chat {
     return {};
   }
 
-  dialogAnswer(args: { dialog?: string; value?: unknown; confirmed?: unknown; cancelled?: unknown }): Record<string, never> {
+  dialogAnswer(args: { dialog?: string; option?: unknown; value?: unknown; confirmed?: unknown; cancelled?: unknown }): Record<string, never> {
     const id = String(args.dialog ?? "");
     const d = this.dialogs.find((x) => x.id === id);
     if (!d) throw new Error("That dialog is no longer open");
@@ -1259,9 +1264,12 @@ export class Chat {
     else if (d.method === "confirm") {
       if (typeof args.confirmed !== "boolean") throw new Error("confirm needs `confirmed: true|false`");
       resp = { confirmed: args.confirmed };
+    } else if (d.method === "select") {
+      const i = (d.options ?? []).findIndex((o) => o.id === args.option);
+      if (i < 0) throw new Error("select needs `option`: an id from the dialog's `options`");
+      resp = { value: this.dialogOptions.get(id)![i]! };
     } else {
       if (typeof args.value !== "string") throw new Error(`${d.method} needs a string \`value\``);
-      if (d.method === "select" && d.options && !d.options.includes(args.value)) throw new Error("Not one of the options");
       resp = { value: args.value };
     }
     agent.answer(id, resp);

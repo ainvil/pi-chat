@@ -31,6 +31,9 @@ herdr-chat-host build
 /** serve's exit when another live host has the chat (claim.ts). */
 const EXIT_CHAT_TAKEN = 3;
 
+/** Adds a line to the chat's log, once serve has opened it. */
+let log = (_msg: string): void => {};
+
 function die(msg: string): never {
   process.stderr.write(`herdr-chat-host: ${msg}\n`);
   process.exit(2);
@@ -51,7 +54,7 @@ async function serve(a: Args): Promise<void> {
   const logDir = join(stateDir, "logs");
   mkdirSync(logDir, { recursive: true, mode: 0o700 });
   const logFile = join(logDir, `${chatId}.log`);
-  const log = (msg: string) => {
+  log = (msg) => {
     try {
       appendFileSync(logFile, `${new Date().toISOString()} ${msg}\n`);
     } catch {}
@@ -258,4 +261,7 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((e) => die(e instanceof Error ? e.message : String(e)));
+main().catch((e) => {
+  log(`failed to start: ${e?.stack ?? e}`);
+  die(e instanceof Error ? e.message : String(e));
+});

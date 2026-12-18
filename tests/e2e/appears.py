@@ -33,19 +33,39 @@ def pixels(path):
     return png.rgba(path)
 
 
+class Points:
+    """The RGB at every sampled point of a frame, to read like a dict {(x, y): RGB}.
+    It takes 3 bytes a point, because main() keeps every frame: a dict of tuples would take 46 MB for each."""
+
+    def __init__(self, xs, ys, rgb):
+        self.xs, self.ys, self.rgb = xs, ys, rgb  # rgb holds every x of the first y, then every x of the second, and so on
+
+    def __getitem__(self, point):
+        x, y = point
+        i = 3 * (self.ys.index(y) * len(self.xs) + self.xs.index(x))
+        return self.rgb[i:i + 3]
+
+    def __iter__(self):
+        return ((x, y) for y in self.ys for x in self.xs)
+
+    def items(self):
+        return ((k, self[k]) for k in self)
+
+
 def scan(path, colours):
     """The points in the images' colours, and the RGB at every sampled point."""
     data, w, h, row = pixels(path)
-    hits, rgb = [], {}
-    for y in range(0, h, STEP):
+    xs, ys = range(int(w * 0.15), w, STEP), range(0, h, STEP)  # not the sidebar
+    hits, rgb = [], bytearray()
+    for y in ys:
         base = y * row
-        for x in range(int(w * 0.15), w, STEP):  # not the sidebar
+        for x in xs:
             i = base + 4 * x
-            p = data[i], data[i + 1], data[i + 2]
-            rgb[x, y] = p
+            p = data[i:i + 3]
+            rgb += p
             if any(abs(p[0] - c[0]) <= TOL and abs(p[1] - c[1]) <= TOL and abs(p[2] - c[2]) <= TOL for c in colours):
                 hits.append((x, y))
-    return solid(hits), rgb
+    return solid(hits), Points(xs, ys, bytes(rgb))
 
 
 # A colour hit counts only inside a flat block: at least BLOCK_MIN of the 5×5 sample points around

@@ -48,3 +48,8 @@ The table `PI_TOOLS` in `host/providers/pi/tools.ts` maps the names of Pi's tool
 - **Sessions:** Pi doesn't lock its session files. The host writes a lock next to the file, and the extension `extension/herdr-chat-lock.ts` makes Pi's TUI write and respect the same lock.
 - **`/tui`:** the same extension writes down which session the TUI is on, so the chat continues on that one when the TUI ends.
 - **Cost and context:** Pi reports both.
+- **Subagents, workflows and background processes:** Pi has none of them.
+  The extension `@tintinweb/pi-subagents` adds subagents and workflows, and `@aliou/pi-processes` adds background processes.
+  Both have panels for them in Pi's TUI.
+  In RPC mode, Pi drops such panels.
+  So the extension `extension/pi-chat-subagents-processes.ts` asks these two extensions for their lists, and sends the chat what is running, as plain text.
