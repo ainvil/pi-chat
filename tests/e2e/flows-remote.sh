@@ -124,9 +124,12 @@ PY
   MERMAID=$(python3 -c "import json,sys; print(json.dumps([b for i in json.load(open(sys.argv[1]))['items'] if i['kind'] == 'assistant' for b in (i.get('blocks') or []) if b['type'] == 'mermaid'][0]))" "$ART/remote-host.json" 2>/dev/null)
   [ -n "$MERMAID" ] && ok "the answer has a Mermaid diagram" || fail "no Mermaid block in the host's items"
   echo "mermaid block: ${MERMAID:0:400}" >>"$LOG"
-  # The diagram's file is on the server: the chat shows the diagram's source. Drawing it as before threw a TypeError
-  # (no `ascii`), which the debug dump shows as the last render's error.
-  if needs_frames "the Mermaid diagram's source"; then
+  # The diagram's file is on the server: the chat draws a copy of it. The size in svgSizes comes from the copy.
+  SVG=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("svg", ""))' "$MERMAID")
+  copy_of_svg() { ls "$STATE/copies/box/$CHAT"/*/"$(basename "$SVG")" 2>/dev/null; }
+  if needs_frames "the Mermaid diagram from the server"; then
+    expect '[ "$(d "(d[\"svgSizes\"].get(\"$SVG\") or {}).get(\"w\", 0) > 0")" = true ]' "the chat draws the Mermaid diagram from its copy" 20
+    cmp -s "$(copy_of_svg)" "$SVG" && ok "the copy has the bytes of the server's file ($(copy_of_svg))" || fail "the copy of $SVG: $(d 'd["copies"]')"
     no_mod_errors && ok "the chat draws the answer with the Mermaid diagram without an error" || fail "a render error (run.log)"
   fi
   shot remote-1-answer 0.6
@@ -246,6 +249,9 @@ PY
   [ "$(host_now)" = "$HOST_T" ] && [ "$(srv_reg "$CHAT" pid)" = "$PID" ] && srv_live "$HOST_T" &&
     ok "the same host ($HOST_T, pid $PID) ran on through the quit" || fail "host $(host_now), pid $(srv_reg "$CHAT" pid), before $HOST_T $PID"
   expect 'srv_hidden "$HOST_T" && [ "$(d "d[\"hostHidden\"]")" = true ]' "its pane is still hidden in the server's document" 15
+  if needs_frames "the copies after the restart"; then
+    expect '[ "$(d "len(d[\"copies\"]) > 0 and all(c[\"state\"] == \"here\" for c in d[\"copies\"])")" = true ]' "the reopened chat has the copies of the files it draws" 20
+  fi
 
   step "remote: closing only the chat's pane ends its host on the server, and the tab stays with its other pane"
   CHAT1=$CHAT

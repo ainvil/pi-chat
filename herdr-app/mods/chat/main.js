@@ -53,6 +53,7 @@ import { CodeView, OutputView, owners } from "./codeview.js";
 import { Viewer, readSvgSize } from "./viewer.js";
 import { TermBar } from "./termbar.js";
 import { hcError } from "./hcerror.js";
+import { Copies, sweepCopies } from "./copies.js";
 import { MOD, alpha, baseName, hcOutput, homeRel, icon, message, monoFont, plural, relTime, spansText, skillsOf, uiScale, spinner, tildePath, typedText } from "./util.js";
 
 const COL_MAX = 800;
@@ -106,6 +107,7 @@ export default class HerdrChat extends View {
     this.codeSel = new Map(); // view key ("<item>:<block>", "out:<tool id>") → its LineSelect (selection.js): the E2E's pi-chat.codesel
     this.uid = `v${++VIEWS}`;
     owners.set(this.uid, this);
+    this.copies = new Copies({ chat: this.chat, log: (m) => this.log(m), onChange: (cx) => { this.debug.mark(); cx.notify(); } });
     this.svgSizes = new Map(); // image path → {w, h} | null (loading)
     this.svgWanted = new Set(); // the SVGs whose size the next tick reads
     this.thumbsSeen = null; // debug only: image path → [[ms, w, h]…], the boxes its thumbnail was drawn at
@@ -413,6 +415,7 @@ export default class HerdrChat extends View {
       }
     }
     if (this.conn.status === "connected" && this.store.loaded) this.syncTheme(cx);
+    this.copies.load(cx);
     if (this.svgWanted.size) this.loadSizes(cx);
     if (Date.now() - (this.sweptAt ?? 0) > 30000) this.sweepOrphans(cx);
     // Elapsed seconds (thinking, the activity line) while Pi works: data, once a second.
@@ -759,6 +762,7 @@ export default class HerdrChat extends View {
       // because req logs a failure.
       const open = chatsOn.get(this.conn.machine ?? null);
       if (open && this.conn.status === "connected") this.req("sweep_attachments", { open: [...open] }).catch(() => {});
+      this.closedCopies = await sweepCopies(chatsOn, this.closedCopies ?? new Set());
     });
   }
 
@@ -850,6 +854,7 @@ export default class HerdrChat extends View {
         cx.notify();
       });
     } else if (rec.t === "snapshot") {
+      this.copies.from(this.conn.machine, this.conn.welcome?.host);
       this.store.snapshot(rec);
       this.loadedAt = Date.now();
       if (!this.cwd) this.cwd = this.store.state.cwd;
@@ -1546,7 +1551,13 @@ export default class HerdrChat extends View {
 
   // An image or diagram, big, in a dialog over the window.
   enlarge(path, size, cx) {
-    const rel = homeRel(path, appHome());
+    if (this.copies.pending(path)) return this.flash(`${baseName(path)} is still being copied from ${this.conn.machine}`, cx);
+    const why = this.copies.why(path);
+    if (why) {
+      this.copies.retry(path);
+      return this.flash(why, cx);
+    }
+    const rel = homeRel(this.copies.here(path), appHome());
     if (!rel) return this.flash("Can't show a file outside the app's folder", cx);
     const w = Math.min(1400, Math.max(320, (size?.w ?? 900) + 48));
     const h = Math.min(1000, Math.max(240, (size?.h ?? 600) + 80));
@@ -1561,7 +1572,7 @@ export default class HerdrChat extends View {
   svgSize(path) {
     if (!path) return null;
     if (this.svgSizes.has(path)) return this.svgSizes.get(path);
-    if (/\.svg$/i.test(path)) this.svgWanted.add(path);
+    if (/\.svg$/i.test(path) && this.copies.here(path)) this.svgWanted.add(path);
     return null;
   }
 
@@ -1572,7 +1583,7 @@ export default class HerdrChat extends View {
     cx.spawn(async (cx) => {
       for (const p of want) {
         try {
-          const sz = await readSvgSize(p);
+          const sz = await readSvgSize(this.copies.here(p));
           if (sz) this.svgSizes.set(p, sz);
         } catch {}
       }
@@ -2025,6 +2036,7 @@ export default class HerdrChat extends View {
       update: { ...this.updater.dump(this.conn.welcome), healing: this.healing ?? null },
       widgetsOpen: this.prefs.widgetsOpen, themeSent: Boolean(this.themeSent), themeOk: this.themeOk ?? null,
       enlarged: this.enlarged ?? null, svgHover: this.svgHover ?? null, svgSizes: Object.fromEntries(this.svgSizes),
+      copies: [...this.copies.files.values()].map(({ path, to, state, why }) => ({ path, to, state, why })),
       heightsSeen: this.timeline.heightsSeen?.dump() ?? null, thumbsSeen: this.thumbsSeen?.dump() ?? null,
       blocks: this.store.items.filter((it) => it.kind === "assistant" && it.blocks?.length).map((it) => ({ id: it.id, types: it.blocks.map((b) => b.type + (b.open ? "*" : "")) })),
       renderError: this.renderError ?? null,
@@ -2136,7 +2148,7 @@ export default class HerdrChat extends View {
       codeView: (key) => this.codeViews.get(key)?.entity ?? null, outputView: (id) => this.outputViews.get(id)?.entity ?? null,
       toggle: (id, cx) => this.toggle(id, cx), more: (id, cx) => this.more(id, cx),
       copy: (id, text, cx) => this.copy(id, text, cx), copied: (id) => this.copiedAt.has(id),
-      enlarge: (p, size, cx) => this.enlarge(p, size, cx), svgSize: (p) => this.svgSize(p), traceThumb: (p, w, h) => this.thumbsSeen?.add(p, w, h),
+      enlarge: (p, size, cx) => this.enlarge(p, size, cx), svgSize: (p) => this.svgSize(p), copies: this.copies, traceThumb: (p, w, h) => this.thumbsSeen?.add(p, w, h),
       traceActions: (id, list) => { this.hoverActions = { id, list }; },
       openFile: (p, line, cx) => this.openFile(p, line, cx), openLink: (url, cx) => this.openLink(url, cx), editResend: (it, cx) => this.editResend(it, cx),
       setHover: (id, on, cx) => this.setHover(id, on, cx), svgHover: this.svgHover ?? null,

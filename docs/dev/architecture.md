@@ -72,6 +72,11 @@ For a chat on a server, the mod does these things on the server:
 - It connects to the host through the SSH forward (below).
 - It hides the host's pane in the server's document (`hostpane.js`).
 - It sends the host the list of open chats from the server's document, so that the host keeps the pasted images of those chats.
+- It copies the diagrams and images that the chat shows to the Mac with `hc exec --on <server>` (`copies.js`), because the app draws only files in its own folder.
+  The copies are in `data/pi-chat/copies/<server>/<chat>/<host>/`, where `<host>` is the host's pid and start time: a new host saves other images under the same names.
+  Herdr passes on at most 8 MB, so a larger file shows only its name.
+  Every 30 seconds, each open chat looks for copies of chats that have no pane any more, and removes a chat's copies once two looks in a row agree.
+  So the copies of the last chat that closes stay until another chat opens.
 
 The host on the server watches for its chat's pane too (`host/panewatch.ts`).
 It reads the server's layout document from the core it runs in, which the app writes for that server's spaces.

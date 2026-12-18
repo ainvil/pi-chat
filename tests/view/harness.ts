@@ -97,14 +97,17 @@ export class Host {
   v: number = PROTOCOL;
   /** Whether it refuses a client too far from its version; hosts from before version checks don't. */
   checksVersion = true;
+  readonly machine: string | null;
   pid = 4242;
+  startedAt = 1_000;
   port = 4100;
   connections = 0;
   private socket: Socket | null = null;
   private seq = 0;
 
-  constructor({ chat = "c-1", items = [], state = {}, hasOlder = false, answers = {} }: ChatOptions) {
+  constructor({ chat = "c-1", items = [], state = {}, hasOlder = false, answers = {}, machine }: ChatOptions) {
     this.chat = chat;
+    this.machine = machine ?? null;
     this.state = { ...IDLE, ...state };
     this.items = items;
     this.hasOlder = hasOlder;
@@ -114,7 +117,7 @@ export class Host {
   /** The host answers on its port, and the registry says so. */
   start(terminal: string): void {
     const { chat, pid, port } = this;
-    app.files.set(registry(chat), JSON.stringify({ v: 1, chat, pid, port, wsPort: port, token: "secret", cwd: "/work", sessionFile: this.state.sessionFile, terminal }));
+    app.files.set(this.machine ? `${this.machine}:.local/state/pi-chat/chats/${chat}.json` : registry(chat), JSON.stringify({ v: 1, chat, pid, port, wsPort: port, token: "secret", cwd: "/work", sessionFile: this.state.sessionFile, terminal }));
     app.servers.set(`ws://127.0.0.1:${port}/`, (socket) => {
       socket.onText = (text) => void this.receive(socket, JSON.parse(text));
     });
@@ -141,7 +144,7 @@ export class Host {
       this.socket = socket;
       this.seq = 0;
       this.connections++;
-      this.send({ t: "welcome", v: this.v, chat: this.chat, host: { pid: this.pid, ...this.build } });
+      this.send({ t: "welcome", v: this.v, chat: this.chat, host: { pid: this.pid, startedAt: this.startedAt, ...this.build } });
       this.send({ t: "snapshot", seq: ++this.seq, state: this.state, items: this.items, hasOlder: this.hasOlder });
     }
     if (rec.t !== "req") return;
@@ -194,6 +197,8 @@ export type ChatOptions = {
   hasOlder?: boolean;
   /** The host's answers to the view's requests, by op. */
   answers?: Record<string, Answer>;
+  /** The server that the chat is on, by its name in Herdr. Without it, the chat is on this computer. */
+  machine?: string;
   /** More props for the chat's pane (session, hostEnv). */
   props?: Record<string, unknown>;
   /** With false, no host runs when the chat opens. */
@@ -214,22 +219,38 @@ export const tab = (id: string, name: string, ...children: Node[]) => ({ id, nam
 export const chatPane = (id: string, chat: string, props = {}): Node => ({ id, type: "block", content: { mod: "pi-chat", props: { chat, cwd: "/work", ...props } } });
 export const terminalPane = (id: string, terminal: string, hidden = false): Node => ({ id, type: "block", ...(hidden ? { hidden } : {}), content: { terminal } });
 
+/** Herdr reaches the server over SSH, and each forward that the chat opens leads to the port it names there. */
+function reachServer(name: string): void {
+  const { onHc, onExec } = app;
+  app.onHc = (args) => (args.join(" ") === "machine ls --json"
+    ? { code: 0, stdout: JSON.stringify({ machines: [{ id: "m1", name, target: name, state: "connected" }] }), stderr: "" } : onHc(args));
+  app.onExec = (command, args) => {
+    const [, port, hostPort] = /^127\.0\.0\.1:(\d+):127\.0\.0\.1:(\d+)$/.exec(args.at(-2) ?? "") ?? [];
+    const server = args.includes("forward") && app.servers.get(`ws://127.0.0.1:${hostPort}/`);
+    if (server) app.servers.set(`ws://127.0.0.1:${port}/`, server);
+    return onExec(command, args);
+  };
+}
+
 /** Opens a chat in a tab of its own. Unless told otherwise, its host runs in a hidden pane of that tab. */
 export async function openChat(options: ChatOptions = {}): Promise<Chat> {
-  const { chat = "c-1", running = true, props = {} } = options;
+  const { chat = "c-1", running = true, props = {}, machine } = options;
   const host = new Host(options);
-  const pane = chatPane("p1", chat, props);
+  const on = machine ? `${machine}/` : ""; // the prefix of the server's ids on this computer
+  if (machine) reachServer(machine);
+  const pane = chatPane(`${on}p1`, chat, props);
   app.props = pane.content!.props!;
-  app.focusedPane = "p1";
-  app.files.set(`${app.appHome}/mods/pi-chat/config.json`, JSON.stringify({ host: "/opt/pi-chat/bin/herdr-chat-host", node: "/opt/node", pi: "pi", ...host.build }));
+  app.focusedPane = pane.id;
+  app.files.set(machine ? `${machine}:.local/state/pi-chat/config.json` : `${app.appHome}/mods/pi-chat/config.json`, JSON.stringify({ host: "/opt/pi-chat/bin/herdr-chat-host", node: "/opt/node", pi: "pi", ...host.build }));
   const panes = [pane];
   if (running) {
     const { address } = startTerminal({ argv: ["/opt/pi-chat/bin/herdr-chat-host", "serve"], status: "idle",
       labels: { "pi-chat.chat": chat, "herdr.space": "s1", "herdr.tab": "tab1" } });
     host.start(address);
-    panes.push(terminalPane("p2", address, true));
+    if (machine) app.terminals.at(-1)!.address = `${on}${address}`;
+    panes.push(terminalPane(`${on}p2`, `${on}${address}`, true));
   }
-  app.spaces = [{ id: "s1", name: "work", tabs: [tab("tab1", "pi", ...panes)] }];
+  app.spaces = [{ id: `${on}s1`, name: "work", tabs: [tab(`${on}tab1`, "pi", ...panes)], ...(machine ? { machine } : {}) }];
   const { default: HerdrChat } = await import("../../herdr-app/mods/chat/main.js");
   const view = new HerdrChat();
   view.init({}, cx);
