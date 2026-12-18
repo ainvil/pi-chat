@@ -52,7 +52,7 @@ export class TermBar {
   }
 
   render(cx) {
-    const t = theme();
+    const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
     const p = this.p;
     const session = p.mode === "session";
     const btn = (id, label, onClick, strong = false) => h_flex().id(id).flex_none().h(26).px(10).items_center().rounded(6).cursor_pointer()

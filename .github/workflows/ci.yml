@@ -25,8 +25,6 @@ jobs:
       - name: install pi, for tests/host/real-pi.test.ts
         run: npm install --global --ignore-scripts @earendil-works/pi-coding-agent@1.10.0 # (raise it to test a newer pi)
       - run: npm test
-      - name: node --check the mods
-        run: for f in herdr-app/mods/*/*.js; do node --check "$f"; done
       - name: check that every suite has a job
         run: |
           for workflow in ci release; do

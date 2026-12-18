@@ -97,7 +97,7 @@ export class Timeline {
 
   // items: the rows (rows.js); row(r): its element; onNearTop(): page older
   // items; thumb: the scrollbar's color (drawn at the pane's edge while scrolled up).
-  view(items, row, { onNearTop, thumb } = {}) {
+  view(items, row, { onNearTop = null, thumb = null } = {}) {
     let total = 0;
     const offs = new Array(items.length);
     for (let i = 0; i < items.length; i++) {

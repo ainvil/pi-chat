@@ -1,0 +1,18 @@
+// Checks the mods against Herdr's own types (types/): a call that Herdr doesn't have fails here.
+{
+  "compilerOptions": {
+    // As in the jsconfig.json that Herdr writes into a mod's folder, but not strict: the mods are plain JavaScript.
+    "target": "es2022",
+    "module": "es2022",
+    "moduleResolution": "bundler",
+    "lib": ["es2022"],
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "types": [],
+    "paths": { "herdr": ["./types/herdr.d.ts"] }
+  },
+  "files": ["types/gpui-kit.d.ts"],
+  "include": ["mods/**/*.js"]
+}
