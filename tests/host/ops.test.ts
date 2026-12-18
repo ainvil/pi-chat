@@ -144,7 +144,7 @@ test("sessions picker and switch_session: newest first, names and first messages
     assert.equal(c.state.sessionFile, first);
     assert.deepEqual(c.items.map((i) => i.kind), ["user", "assistant"]);
     assert.ok(existsSync(lockPath(first)));
-    await assert.rejects(c.req("switch_session", { path: "/nope.jsonl" }), /Session not found/);
+    await assert.rejects(c.req("switch_session", { path: `${first}-nope.jsonl` }), /Session not found/);
     h.artifact("sessions-and-switch");
   } finally {
     await h.stop();

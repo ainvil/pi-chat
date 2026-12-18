@@ -89,6 +89,7 @@ Two of them must stay, because herdr-chat's host and its lock extension use them
 
 - **The name of the session lock,** `<session>.herdr-chat.lock` (`host/registry.ts` `lockPath`).
   With it, neither program opens a session that the other one has open.
+  One gap is left: herdr-chat's host takes the lock only after its Pi has opened the session, so until then our host finds the session free.
   Our chat then says which terminal has the session.
   It can't take the session over, because it looks for the other host in our data folder.
   The user has to close the session in herdr-chat first.
