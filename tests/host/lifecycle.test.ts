@@ -4,6 +4,8 @@ import { existsSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startHost, idle, FAKE_PI } from "./harness.ts";
+import type { Span } from "../../host/ansi.ts";
+import type { ChatClient } from "../../host/client.ts";
 import { lockPath } from "../../host/registry.ts";
 
 test("Pi crashes mid-run: the run closes, the error shows, the next send restarts Pi on the same session", async () => {
@@ -123,6 +125,99 @@ for (const [how, command, phase] of [["Pi exits by itself", "/die", "exited"], [
     const { statuses, widgets, title } = c.state;
     assert.deepEqual({ statuses, widgets, title }, { statuses: [], widgets: [], title: null });
     h.artifact(`extension-ui-${command.slice(1)}`);
+  } finally {
+    await h.stop();
+  }
+});
+
+// What an extension shows, as a step of the fake Pi.
+const status = (statusKey: string, statusText: string) => ({ ui: { method: "setStatus", statusKey, statusText } });
+const widget = (widgetKey: string, ...widgetLines: string[]) => ({ ui: { method: "setWidget", widgetKey, widgetLines } });
+const title = (text: string) => ({ ui: { method: "setTitle", title: text } });
+
+/** What the chat shows of its extensions. */
+function extensionUi(c: ChatClient): { statuses: string[]; widgets: string[]; title: string | null } {
+  const text = (spans: Span[]) => spans.map((s) => s.text).join("");
+  return {
+    statuses: c.state.statuses.map((s: any) => `${s.key}: ${text(s.spans)}`),
+    widgets: c.state.widgets.map((w: any) => `${w.key}: ${w.lines.map(text).join(" / ")}`),
+    title: c.state.title,
+  };
+}
+
+test("after /new, /resume and /fork, the chat shows only what the new session's extensions set", async () => {
+  // The extensions of every session set `start` as they start. The old session's also set something after the command,
+  // then ask a question. That keeps Pi on the old session until the host has asked which one it is on.
+  const start = [status("branch", "main"), widget("files", "3 files")];
+  const h = await startHost({ name: "ext-ui-session", scenario: {
+    startup: start,
+    extensionCommands: { show: [status("build", "building"), widget("todo", "1. compile", "2. test"), title("Build")] },
+    sessionShutdown: [status("build", "stopping"), widget("files", "closing"), title("Bye"), { dialog: { method: "confirm", title: "Stop the build?" } }],
+    sessionStart: start,
+  } });
+  try {
+    const c = h.client;
+    await c.waitFor((x) => idle(x) && x.state.widgets.length === 1, 10_000, "started");
+    await c.req("send", { text: "hello" });
+    await c.waitFor((x) => idle(x) && x.items.length === 2, 5000, "answered");
+    const first = c.state.sessionFile;
+    const changes: [string, () => Promise<unknown>][] = [
+      ["/new", () => c.req("new_session")],
+      ["/resume", () => c.req("switch_session", { path: first })],
+      ["/fork", async () => c.req("fork", { point: (await c.req("fork_points")).points[0].id })],
+    ];
+    for (const [how, change] of changes) {
+      await c.req("send", { text: "/show" });
+      await c.waitFor((x) => idle(x) && x.state.title === "Build", 5000, `shown before ${how}`);
+      assert.deepEqual(extensionUi(c), { statuses: ["branch: main", "build: building"], widgets: ["files: 3 files", "todo: 1. compile / 2. test"], title: "Build" });
+      const before = c.state.sessionFile;
+      const changed = change();
+      await c.waitFor((x) => x.state.dialog, 5000, `the question during ${how}`);
+      await c.req("dialog_answer", { dialog: c.state.dialog.id, confirmed: true });
+      await changed;
+      assert.notEqual(c.state.sessionFile, before, `${how}: another session`);
+      assert.deepEqual(extensionUi(c), { statuses: ["branch: main"], widgets: ["files: 3 files"], title: null }, `after ${how}`);
+    }
+    h.artifact("extension-ui-session-change");
+  } finally {
+    await h.stop();
+  }
+});
+
+test("after /new, the title of the new session's extension stays, and the old one's status goes", async () => {
+  const h = await startHost({ name: "ext-title", scenario: { extensionCommands: { show: [status("build", "building"), title("Build")] }, sessionStart: [title("Main")] } });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    await c.req("send", { text: "/show" });
+    await c.waitFor((x) => idle(x) && x.state.title === "Build", 5000, "the title");
+    await c.req("new_session");
+    assert.deepEqual(extensionUi(c), { statuses: [], widgets: [], title: "Main" });
+  } finally {
+    await h.stop();
+  }
+});
+
+test("a session change that an extension cancels, or that fails, leaves what extensions show", async () => {
+  const h = await startHost({ name: "ext-ui-cancel", scenario: {
+    cancelNewSession: true, cancelFork: true,
+    extensionCommands: { show: [status("build", "building"), widget("todo", "1. compile"), title("Build")] },
+  } });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    await c.req("send", { text: "hello" });
+    await c.waitFor((x) => idle(x) && x.items.length === 2, 5000, "answered");
+    await c.req("send", { text: "/show" });
+    await c.waitFor((x) => idle(x) && x.state.title === "Build", 5000, "shown");
+    const shown = extensionUi(c);
+    assert.deepEqual(shown, { statuses: ["build: building"], widgets: ["todo: 1. compile"], title: "Build" });
+    const { points } = await c.req("fork_points");
+    await assert.rejects(c.req("new_session"), /cancelled the new session/);
+    await assert.rejects(c.req("fork", { point: points[0].id }), /cancelled the fork/);
+    await assert.rejects(c.req("switch_session", { path: join(h.dir, "missing.jsonl") }), /Session not found/);
+    // A client that connects now gets the host's state as it is. A change would reach the first client a little later.
+    assert.deepEqual(extensionUi(await h.connect()), shown);
   } finally {
     await h.stop();
   }
