@@ -84,7 +84,7 @@ test("session lock: a process that is stuck while it replaces a dead one's lock 
     const dead = staleLock(spawnSync("true").pid);
     write(lockPath(session), dead);
     write(`${lockPath(session)}.next`, lockOf(stuck.pid!));
-    assert.deepEqual(takeLock(session, lockOf(process.pid)), lockOf(stuck.pid!));
+    assert.deepEqual(takeLock(session, "c-mine"), lockOf(stuck.pid!));
     assert.deepEqual(readLock(session), dead);
   } finally {
     stuck.kill("SIGKILL");
@@ -93,20 +93,24 @@ test("session lock: a process that is stuck while it replaces a dead one's lock 
 
 test("session lock: on a file system without hard links, a free lock and a dead process's are taken, and a live one's stays", () => {
   const session = join(realpathSync(tempDir("pich-lock-nolinks-")), "chat.jsonl");
-  const mine = lockOf(process.pid);
+  const mine = { chat: "c-mine", terminal: process.env.HC_TERMINAL_ID ?? null, pid: process.pid, stamp: processStamp(process.pid) };
+  const lockWithoutTime = () => {
+    const { startedAt, ...lock } = readLock(session)!;
+    return lock;
+  };
   const living = spawn("sleep", ["60"]);
   const link = mock.method(fs, "linkSync", () => {
     throw Object.assign(new Error("EPERM: operation not permitted, link"), { code: "EPERM", syscall: "link" });
   });
   syncBuiltinESMExports(); // registry.ts imports it by name
   try {
-    assert.equal(takeLock(session, mine), null);
-    assert.deepEqual(readLock(session), mine, "a free lock");
+    assert.equal(takeLock(session, "c-mine"), null);
+    assert.deepEqual(lockWithoutTime(), mine, "a free lock");
     write(lockPath(session), staleLock(spawnSync("true").pid));
-    assert.equal(takeLock(session, mine), null);
-    assert.deepEqual(readLock(session), mine, "a dead process's lock");
+    assert.equal(takeLock(session, "c-mine"), null);
+    assert.deepEqual(lockWithoutTime(), mine, "a dead process's lock");
     write(lockPath(session), lockOf(living.pid!));
-    assert.deepEqual(takeLock(session, mine), lockOf(living.pid!));
+    assert.deepEqual(takeLock(session, "c-mine"), lockOf(living.pid!));
     assert.deepEqual(readLock(session), lockOf(living.pid!), "a live process's lock");
     assert.equal(link.mock.callCount(), 3, "each time, a hard link was tried first");
   } finally {

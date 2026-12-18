@@ -31,6 +31,15 @@ const SCENARIO = {
         { assistant: { text: "unreachable" } },
       ],
     },
+    {
+      match: "^crash",
+      once: false,
+      steps: [
+        { assistant: { text: "About to crash.", tools: [{ name: "bash", args: { command: "make crash" } }] } },
+        { wait: 1500 },
+        { crash: 1 },
+      ],
+    },
   ],
 };
 
@@ -224,3 +233,31 @@ test("reconnect (pi): a client that connects mid-run sees the held follow-ups in
     await h.stop();
   }
 });
+
+// Pi keeps a steer in its own queue until the next step of the run. When Pi
+// goes away first, the steer goes back to the composer with the held follow-ups.
+for (const end of ["reload", "exit"] as const) {
+  test(`queue when Pi goes away (pi, ${end}): a steer and a follow-up go back to the composer`, async () => {
+    const h = await pi(`q-gone-${end}`);
+    try {
+      const c = h.client;
+      await c.req("send", { text: end === "reload" ? "long build" : "crash soon" });
+      await c.waitFor((x) => x.state.phase === "working", 5000, "working");
+      await c.req("send", { text: "steer kept" });
+      await c.req("send", { text: "fu kept", mode: "followUp" });
+      await c.waitFor((x) => x.state.queue.steering.length === 1 && x.state.queue.followUp.length === 1, 2000, "both lanes");
+      if (end === "reload") {
+        await c.req("send", { text: "/reload" });
+        await c.waitFor(idle, 10_000, "idle after reload");
+      } else {
+        await c.waitFor((x) => x.state.phase === "exited", 10_000, "Pi exited");
+      }
+      assert.deepEqual(c.state.queue, { steering: [], followUp: [] });
+      assert.equal(c.state.editorText, "steer kept\n\nfu kept", "both back in the composer, steer first");
+      assert.ok(!prompts(h).some((p) => p.message === "fu kept"), "the follow-up was not sent");
+      h.artifact(`queue-gone-${end}`);
+    } finally {
+      await h.stop();
+    }
+  });
+}
