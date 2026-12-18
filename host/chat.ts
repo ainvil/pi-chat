@@ -511,10 +511,7 @@ export class Chat {
         this.notice("warning", `Could not load the session history: ${errText(e)}`);
       }
     } else if (this.state.historyPending) this.set({ historyPending: false });
-    if (info.streaming && !this.runActive) {
-      this.runActive = true;
-      this.adapter.watchRun();
-    }
+    if (info.streaming) this.adoptRun();
     if (this.state.phase === "starting") this.set({ phase: this.runActive || info.streaming ? "working" : "idle" });
     this.readyResolve?.();
   }
@@ -884,6 +881,13 @@ export class Chat {
     this.schedule();
   }
 
+  /** The core follows a run that Pi reports as under way. If Pi never says that the run is over, a probe settles it. */
+  private adoptRun(): void {
+    if (this.runActive) return;
+    this.runActive = true;
+    this.adapter.watchRun();
+  }
+
   private onRunStart(): void {
     if (this.runActive) return; // a nested low-level run (retry, follow-up) in the same session-level run
     this.runActive = true;
@@ -1175,10 +1179,21 @@ export class Chat {
         }
       }
     };
-    const reply = agent.prompt({ id, text: message, ...(lead ? { lead } : {}), images, mode, busy: working }).then((d) => {
+    const reply = agent.prompt({ id, text: message, ...(lead ? { lead } : {}), images, mode, busy: working }).then(async (d) => {
       if (isCommand) this.clearCommandHint();
       if (d.disposition === "handled") {
         undo();
+        // The command put Pi on another session (an extension's `ctx.newSession()`): the chat shows that one, as after /new.
+        // If another chat holds that session, the chat has stopped Pi and shows why instead (the "session" event).
+        if (d.sessionChanged && this.adapter.alive) {
+          await this.afterSessionChange();
+          // The command started a run in the new session and didn't wait for it, so Pi still works.
+          if (d.streaming && this.adapter.alive) {
+            this.adoptRun();
+            this.set({ phase: "working" });
+            this.terminalState("working");
+          }
+        }
         // An extension command answered without a run: no settle will send the next follow-up.
         this.drainHeld();
       }
