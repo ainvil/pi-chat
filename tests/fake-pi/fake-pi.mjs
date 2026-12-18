@@ -496,6 +496,12 @@ function runScenario() {
       if (scenario.sessionShutdown) await runSteps(scenario.sessionShutdown, makeCtx("extension"));
       openNewSession();
       if (scenario.sessionStart) await runSteps(scenario.sessionStart, makeCtx("extension"));
+    } else if (step.switchSession) {
+      // An extension command's `ctx.switchSession(path)`: as switch_session, and again the client is not told.
+      if (scenario.sessionShutdown) await runSteps(scenario.sessionShutdown, makeCtx("extension"));
+      S.sessionName = null;
+      openSession(String(step.switchSession));
+      if (scenario.sessionStart) await runSteps(scenario.sessionStart, makeCtx("extension"));
     } else if (step.compaction) {
       const c = step.compaction;
       S.isCompacting = true;
