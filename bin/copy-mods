@@ -3,8 +3,8 @@
 # The install (bin/install) and the app tests (tests/e2e) both use it, so the tests load the mods as an install does.
 # Herdr names a mod after its folder.
 # The folders `chat` and `new-chat` have herdr-chat's names, so the copies are `pi-chat` and `new-pi-chat`.
-# The copy leaves out the files that the app writes into a mod's folder (*.d.ts, jsconfig.json),
-# and config.json, which the install writes.
+# The copy leaves out the files that the app writes into a mod's folder (*.d.ts, jsconfig.json).
+# It also leaves out config.json, which names a host on this computer, as the app tests write it, so a copy keeps it.
 # The app reloads a mod as its files change.
 set -euo pipefail
 [ $# -eq 2 ] || { echo "usage: copy-mods <checkout> <app home>" >&2; exit 2; }

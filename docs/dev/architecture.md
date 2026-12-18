@@ -173,12 +173,12 @@ It runs on the Mac, from a checkout, and does this:
    The chat names the update by `version`.
    The script takes it from the tag of the [release](README.md#releases), because `package.json` doesn't have it.
    For `main`, it leaves `version` out, and the chat calls the update "the new pi-chat".
-   The script writes `config.json` after the steps before, so an install that fails leaves the chats on the install before.
+   The script writes `config.json` after the earlier steps, so an install that fails leaves the chats on the previous install.
 7. It removes the earlier installs that no running process names in its command line.
 8. It copies `herdr-app/mods/chat/` to `mods/pi-chat/` in the app home, and `herdr-app/mods/new-chat/` to `mods/new-pi-chat/`, with [`bin/copy-mods`](../../bin/copy-mods).
    The app home is `$HERDR_APP_HOME`, else `~/.config/herdr-app`.
    Herdr names a mod after its folder.
-   The command palette lists "New pi chat", so the script binds no key.
+   The command palette lists "New pi chat", so the script does not bind a key.
 
 The app tests install the mods with `bin/copy-mods` too, from the function `install_mods` in [`tests/e2e/lib.sh`](../../tests/e2e/lib.sh).
 They write `mods/pi-chat/config.json` themselves, with this checkout's `bin/herdr-chat-host`, because they test the code as it is.

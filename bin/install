@@ -55,7 +55,7 @@ SSH=${PI_CHAT_SSH:-ssh}
 quote() { printf "'%s'" "$(printf %s "$1" | sed "s/'/'\\\\''/g")"; }
 
 # The version in a program's output, such as 24.11.1 from "v24.11.1" or "herdr-app 0.1.21".
-version_of() { printf %s "$1" | grep -oE '[0-9]+(\.[0-9]+)+' | head -1; }
+version_of() { printf %s "$1" | grep -oE '[0-9]+(\.[0-9]+)+' | head -1 || true; }
 
 # Whether version $1 is $2 or later.
 at_least() {
@@ -96,13 +96,13 @@ done
 probe=$("$SSH" "$SERVER" sh -s <<EOF
 node=$(quote "$NODE")
 pi=$(quote "$PI")
-find() { "\${SHELL:-/bin/sh}" -lc "command -v \$1" </dev/null 2>/dev/null | tail -1; }
-[ -n "\$node" ] || node=\$(find node)
-[ -n "\$pi" ] || pi=\$(find pi)
+lookup() { "\${SHELL:-/bin/sh}" -lc "command -v \$1" </dev/null 2>/dev/null | tail -1; }
+[ -n "\$node" ] || node=\$(lookup node)
+[ -n "\$pi" ] || pi=\$(lookup pi)
 echo "node=\$node"
 echo "pi=\$pi"
-[ -z "\$node" ] || echo "node_version=\$("\$node" --version 2>/dev/null)"
-[ -z "\$pi" ] || echo "pi_version=\$(PATH="\$(dirname "\$node"):\$PATH" "\$pi" --version 2>/dev/null | tail -1)"
+[ -z "\$node" ] || echo "node_version=\$("\$node" --version </dev/null 2>/dev/null)"
+[ -z "\$pi" ] || echo "pi_version=\$(PATH="\$(dirname "\$node"):\$PATH" "\$pi" --version </dev/null 2>/dev/null | tail -1)"
 EOF
 ) || die "Can't reach $SERVER with $SSH. It has to log in without a password or a code."
 field() { printf '%s\n' "$probe" | sed -n "s/^$1=//p" | head -1; }
@@ -159,14 +159,14 @@ git -C "$REPO" archive "$REF" | tar -xf - -C "$WORK/tree"
 # The link `current` names the newest install.
 # Pi loads the lock extension through it, because the extension uses the host's code
 # (docs/dev/architecture.md, "What an install has to do").
-# The script writes config.json last, so a failed install leaves the chats on the install before.
+# The script writes config.json last, so a failed install leaves the chats on the previous install.
 STAMP="${VERSION:-main}-$(date -u +%Y%m%d%H%M%S)"
 STAGE=".local/share/pi-chat/installs/.new-$STAMP"
 # (COPYFILE_DISABLE: macOS's tar would add a ._ file of metadata for each file.)
 COPYFILE_DISABLE=1 tar -C "$WORK/tree" -cf - bin/herdr-chat-host host extension package.json node_modules |
   "$SSH" "$SERVER" "mkdir -p $STAGE && tar -xf - -C $STAGE" || die "Copying the host to $SERVER failed. Nothing was changed."
 
-"$SSH" "$SERVER" sh -s <<EOF || die "The install on $SERVER failed. The chats keep the install before."
+"$SSH" "$SERVER" sh -s <<EOF || die "The install on $SERVER failed. The chats keep the previous install."
 set -e
 node=$(quote "$NODE")
 pi=$(quote "$PI")
@@ -176,15 +176,16 @@ new="\$base/installs/$STAMP"
 mv "\$base/installs/.new-$STAMP" "\$new"
 export PATH="\$(dirname "\$node"):\$PATH"
 
-# The link `current`: a new link renamed over the old one, so that the path always exists.
+# The script renames a new link over the old link current, so that the path always exists.
+# (The commands here read nothing from stdin, which holds the rest of this script.)
 "\$node" -e 'const fs = require("fs"); fs.rmSync(process.argv[2], {force: true});
   fs.symlinkSync(process.argv[1], process.argv[2]); fs.renameSync(process.argv[2], process.argv[3]);' \
-  "installs/$STAMP" "\$base/.current.new" "\$base/current"
+  "installs/$STAMP" "\$base/.current.new" "\$base/current" </dev/null
 
 mkdir -p "\$HOME/.pi/agent/extensions"
 cp "\$new/extension/pi-chat-subagents-processes.ts" "\$HOME/.pi/agent/extensions/.pi-chat-subagents-processes.ts.new"
 mv "\$HOME/.pi/agent/extensions/.pi-chat-subagents-processes.ts.new" "\$HOME/.pi/agent/extensions/pi-chat-subagents-processes.ts"
-"\$pi" install "\$base/current/extension/herdr-chat-lock.ts" >/dev/null
+"\$pi" install "\$base/current/extension/herdr-chat-lock.ts" </dev/null >/dev/null
 
 # The file config.json holds the build of the host as it runs here, and the time on this computer.
 # A chat compares both with what its host reports (herdr-app/mods/chat/update.js).
@@ -197,15 +198,18 @@ const cfg = { host, node, pi, build, installedAt: Date.now() };
 if (version) cfg.version = version;
 fs.writeFileSync(file + ".new", JSON.stringify(cfg, null, 1) + "\n");
 fs.renameSync(file + ".new", file);' \
-  "\$HOME/.local/state/pi-chat/config.json" "\$new/bin/herdr-chat-host" "\$node" "\$pi" "\$version"
+  "\$HOME/.local/state/pi-chat/config.json" "\$new/bin/herdr-chat-host" "\$node" "\$pi" "\$version" </dev/null
 
-# The installs before, except those that a running host still uses.
-running=\$(ps -A -o args= 2>/dev/null || true)
-for d in "\$base"/installs/*/ "\$base"/installs/.new-*/; do
-  d=\${d%/}
-  [ -d "\$d" ] && [ "\$d" != "\$new" ] || continue
-  printf '%s\n' "\$running" | grep -qF "\$d/" || rm -rf "\$d"
-done
+# The earlier installs go, except those that a running host still uses.
+# Folders younger than an hour stay too, because another install may be writing them now.
+if running=\$(ps -A -o args= </dev/null); then
+  find "\$base/installs" -mindepth 1 -maxdepth 1 -type d -mmin +60 </dev/null | while IFS= read -r d; do
+    [ "\$d" != "\$new" ] || continue
+    printf '%s\n' "\$running" | grep -qF "\$d/" || rm -rf "\$d"
+  done
+else
+  echo "install: ps failed on the server, so the earlier installs stay." >&2
+fi
 EOF
 
 # --- this computer -----------------------------------------------------------------------------------------------

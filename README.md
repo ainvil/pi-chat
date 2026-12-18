@@ -34,7 +34,8 @@ pi-chat/bin/install me@devbox
 
 It installs the newest [release](docs/dev/README.md#releases).
 With `--main`, it installs the current `main` instead.
-A release has passed the app tests on macOS and on Linux, and a commit of `main` only those on Linux.
+A release has passed the app tests on macOS and on Linux.
+A commit of `main` has passed the app tests only on Linux.
 
 The script needs `git` and `npm` on the Mac, and it does this:
 
@@ -43,7 +44,7 @@ The script needs `git` and `npm` on the Mac, and it does this:
    If one is missing or too old, the script says so and changes nothing.
 2. It builds the release with its npm packages on the Mac.
 3. It copies the host to a new folder in `~/.local/share/pi-chat/installs/` on the server, so the server doesn't need access to this repo.
-   It writes `config.json` in `~/.local/state/pi-chat` there, and removes the installs before that no running host uses.
+   It writes `config.json` in `~/.local/state/pi-chat` there, and removes the earlier installs that no running host uses.
 4. It copies the pi extension `pi-chat-subagents-processes.ts` to `~/.pi/agent/extensions/` on the server.
    It registers the extension `herdr-chat-lock.ts` with `pi install`, which adds it to pi's settings there.
 5. It copies the mods into the Herdr app's `mods/` folder on the Mac, as `pi-chat` and `new-pi-chat`.
