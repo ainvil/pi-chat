@@ -353,7 +353,7 @@ function runScenario() {
     const upd = (ev) => out({ type: "message_update", usage: u(), assistantMessageEvent: ev });
     const blocks = [];
     if (spec.thinking != null) blocks.push({ kind: "thinking", text: spec.thinking });
-    if (spec.text != null) blocks.push({ kind: "text", text: spec.text });
+    if (spec.text != null) blocks.push({ kind: "text", text: spec.text, pauses: spec.pauses });
     for (const b of spec.blocks ?? []) blocks.push(b);
     for (const t of spec.tools ?? []) blocks.push({ kind: "tool", ...t });
     let aborted = false;
@@ -363,14 +363,24 @@ function runScenario() {
       if (b.kind === "thinking" || b.kind === "text") {
         const T = b.kind;
         upd({ type: `${T}_start`, contentIndex });
+        // A pause ends a delta right after its `after` text, then waits `ms`.
+        const pauses = (b.pauses ?? []).map((p) => {
+          const at = b.text.indexOf(p.after);
+          if (at < 0) throw new Error(`pause after ${JSON.stringify(p.after)}: not in the text`);
+          return { end: at + p.after.length, ms: p.ms };
+        }).sort((x, y) => x.end - y.end);
         let sent = "";
-        for (let i = 0; i < b.text.length; i += chunk) {
+        for (let i = 0; i < b.text.length; ) {
           if (ctx.aborted) { aborted = true; break; }
-          const delta = b.text.slice(i, i + chunk);
+          const pause = pauses.find((p) => p.end > i);
+          const end = Math.min(i + chunk, pause?.end ?? Infinity);
+          const delta = b.text.slice(i, end);
+          i = end;
           sent += delta;
           outTokens += 1;
           upd({ type: `${T}_delta`, contentIndex, delta });
           if (every) await sleep(every, ctx);
+          if (pause?.end === end) await sleep(pause.ms, ctx);
         }
         const finalText = aborted ? sent : b.text;
         upd({ type: `${T}_end`, contentIndex, content: finalText });
