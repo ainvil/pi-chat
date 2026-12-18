@@ -8,6 +8,8 @@ import { tmpdir } from "node:os";
 
 const VERSION = "1.5.0";
 const argv = process.argv.slice(2);
+// Like Pi: `ps` then shows `pi` instead of the arguments.
+process.title = "pi";
 if (argv.includes("--version") || argv.includes("-v")) {
   process.stdout.write(`${VERSION}\n`);
   process.exit(0);
@@ -189,7 +191,7 @@ function runScenario() {
   // writes every session it opens to HERDR_CHAT_HANDOFF.
   function reportHandoff() {
     const out = process.env.HERDR_CHAT_HANDOFF;
-    if (!out || process.env.HERDR_CHAT_HOST === "1" || !S.sessionFile) return;
+    if (!out || process.env.HERDR_CHAT_HOST === "1" || process.env.FAKE_PI_NO_LOCK === "1" || !S.sessionFile) return;
     mkdirSync(dirname(out), { recursive: true });
     writeFileSync(`${out}.${process.pid}.tmp`, JSON.stringify({ sessionFile: S.sessionFile, pid: process.pid, at: Date.now() }));
     renameSync(`${out}.${process.pid}.tmp`, out);

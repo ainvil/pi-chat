@@ -35,19 +35,35 @@ export function commandLine(pid: number): string[] | null {
   return r.status === 0 ? r.stdout.trim().split(/\s+/).filter(Boolean) : null;
 }
 
-/** Every process's command line. Rejects when they can't be read. */
-export function commandLines(): Promise<{ pid: number; args: string[] }[]> {
+/**
+ * Every process's command line followed by its environment, as one line each.
+ * The `ps` command shows the environment of the user's own processes only.
+ * Rejects when the processes can't be read.
+ */
+export function commandLinesWithEnv(): Promise<{ pid: number; line: string }[]> {
+  // Linux's ps takes BSD's `e` for the environment; macOS's ps takes `-E`.
+  const args = process.platform === "darwin" ? ["-Aww", "-E", "-o", "pid=,command="] : ["axeww", "-o", "pid=,args="];
   return new Promise((resolve, reject) => {
-    execFile("ps", ["-Ao", "pid=,args="], { timeout: 5000, maxBuffer: 16 * 1024 * 1024 }, (err, stdout) => {
+    execFile("ps", args, { timeout: 5000, maxBuffer: 64 * 1024 * 1024 }, (err, stdout) => {
       if (err) return reject(err);
-      const out: { pid: number; args: string[] }[] = [];
+      const out: { pid: number; line: string }[] = [];
       for (const line of String(stdout).split("\n")) {
         const m = /^\s*(\d+)\s+(.*)$/.exec(line);
-        if (m) out.push({ pid: Number(m[1]), args: m[2]!.split(/\s+/) });
+        if (m) out.push({ pid: Number(m[1]), line: m[2]! });
       }
       resolve(out);
     });
   });
+}
+
+/** Whether `line` holds `word` with whitespace or the line's ends on both sides. */
+export function hasWord(line: string, word: string): boolean {
+  for (let i = line.indexOf(word); i >= 0; i = line.indexOf(word, i + 1)) {
+    const before = i === 0 || /\s/.test(line[i - 1]!);
+    const after = i + word.length === line.length || /\s/.test(line[i + word.length]!);
+    if (before && after) return true;
+  }
+  return false;
 }
 
 /** An argv that runs `command args` with `env` set (the hand-off's TUI): `env K=V …` (unwrapEnv reads it back). */

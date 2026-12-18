@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { startHost, idle, sleep, piSession, text, ROOT, FAKE_PI } from "./harness.ts";
 import type { Host } from "./harness.ts";
 import { readLock } from "../../host/registry.ts";
-import { unwrapEnv } from "../../host/process.ts";
+import { hasWord, unwrapEnv } from "../../host/process.ts";
 
 const FAKE_HC = join(ROOT, "tests", "fake-hc", "hc.mjs");
 
@@ -40,9 +40,9 @@ function tuiLaunch(argv: string[]): { env: Record<string, string>; prog: string;
 }
 
 /** Runs the hand-off argv (fake-pi standing in for Pi's TUI, its env honoured) and drives it over RPC. */
-function runTui(h: Host, given: string[], opts: { reportSession?: boolean } = {}): { proc: ChildProcess; send: (cmd: object) => void; settled: (n: number) => Promise<void> } {
+function runTui(h: Host, given: string[], opts: { lock?: boolean } = {}): { proc: ChildProcess; send: (cmd: object) => void; settled: (n: number) => Promise<void> } {
   const launch = tuiLaunch(given);
-  const env: Record<string, string> = { ...(process.env as Record<string, string>), FAKE_PI_SPEED: "4", ...(opts.reportSession !== false ? launch.env : {}) };
+  const env: Record<string, string> = { ...(process.env as Record<string, string>), FAKE_PI_SPEED: "4", ...launch.env, ...(opts.lock === false ? { FAKE_PI_NO_LOCK: "1" } : {}) };
   delete env.HERDR_CHAT_HOST;
   assert.equal(launch.prog, FAKE_PI);
   const proc = spawn(launch.prog, ["--mode", "rpc", ...launch.args, "--session-dir", join(h.dir, "sessions")], { stdio: ["pipe", "pipe", "inherit"], env, cwd: h.cwd, timeout: 60_000 });
@@ -211,13 +211,13 @@ test("hand-off: the mod goes away before reporting a terminal; the host watches 
     await c.waitFor(idle, 10_000);
     const { argv } = await c.req("handoff");
     c.close(); // the mod is gone: nobody will report a terminal, nobody will send resume
-    // Pi's TUI without the lock extension: no report file, found by its argv.
-    const tui = runTui(h, argv, { reportSession: false });
+    // Pi's TUI without the lock extension: no report file, found by its environment (its process title hides its argv).
+    const tui = runTui(h, argv, { lock: false });
     tui.send({ id: "1", type: "prompt", message: "nobody watching" });
     await tui.settled(1);
     await sleep(1500);
     c = await h.connect();
-    assert.equal(c.state.phase, "handoff", "past the grace period, but `pi --session <file>` is running");
+    assert.equal(c.state.phase, "handoff", "past the grace period, but the TUI's Pi is running");
     c.close();
     tui.proc.stdin!.end();
     await exited(tui.proc);
@@ -268,4 +268,36 @@ test("hand-off: a reloaded mod sees the hand-off, ops name the way out, resume w
   } finally {
     await h.stop();
   }
+});
+
+test("hand-off: Return to chat while the TUI without the lock extension still runs warns about it", async () => {
+  const { h } = await handoffHost("ho-nolock-warn");
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    const { argv } = await c.req("handoff");
+    const tui = runTui(h, argv, { lock: false });
+    tui.send({ id: "1", type: "prompt", message: "in the TUI" });
+    await tui.settled(1);
+    await c.req("resume");
+    await c.waitFor(idle, 10_000);
+    const warning = c.items.find((i) => i.kind === "notice" && i.level === "warning" && /terminal UI is still running \(pid (\d+)\)/.test(i.text));
+    assert.ok(warning, "the host found the TUI by its environment");
+    assert.match(warning.text, new RegExp(`\\(pid ${tui.proc.pid}\\)`));
+    tui.proc.kill();
+    await exited(tui.proc);
+    h.artifact("handoff-nolock-warning");
+  } finally {
+    await h.stop();
+  }
+});
+
+test("hand-off: the process scan matches the variable as a whole word, spaces in its path included", () => {
+  const mark = "HERDR_CHAT_HANDOFF=/a b/handoff/c-1.json";
+  assert.ok(hasWord(`pi HOME=/x ${mark} TERM=xterm`, mark));
+  assert.ok(hasWord(`pi ${mark}`, mark), "at the end of the line");
+  assert.ok(hasWord(mark, mark), "the whole line");
+  assert.ok(!hasWord(`pi ${mark}.tmp`, mark), "a longer value");
+  assert.ok(!hasWord(`pi X${mark}`, mark), "a longer name");
+  assert.ok(hasWord(`pi ${mark}.tmp ${mark}`, mark), "a near miss, then the match");
 });
