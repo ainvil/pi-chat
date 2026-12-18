@@ -117,6 +117,10 @@ Behaviour that mirrors Pi 1.5:
 | `{"setModel": "provider/id"}` | Switches the model as an extension's `pi.setModel()` does: no event, so only `get_state` shows it |
 | `{"big": {bytes, toolCallId, type}}` | One oversized `tool_execution_update` (or `type`) whose text is `bytes` long (9 MiB default) |
 | `{"run": [Step, …]}` | A whole run nobody prompted (an autonomous run) |
+| `{"prompt": "text"}` | A run with this user message, as an extension's awaited `sendUserMessage`. The next step waits until the run settles. With `"noWait": true`, it stands for an unawaited `sendUserMessage`, and the next step runs at once |
+| `{"failNext": "type"}` | Pi's next answer to a request of this type is an error. A command can use it to make `get_state` fail after the command |
+| `{"newSession": true}` | An extension command's `ctx.newSession()`. It does what `new_session` does, `cancelNewSession` included, but as with Pi in RPC mode, the client is not told |
+| `{"switchSession": "path"}` | An extension command's `ctx.switchSession(path)`. It does what `switch_session` does, but the client is not told. If `switch_session` would refuse the path, the step does nothing |
 | `{"hang": ms?}` | Waits for an abort (or `ms`) |
 | `{"crash": code}` | Exits with that code at once |
 
