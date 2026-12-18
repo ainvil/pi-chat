@@ -20,7 +20,7 @@ if want dialogs; then
   for _ in 1 2; do # a window that isn't drawn can drop keys: check the field, retype slowly
     until_ '[ "$(d "d[\"dialog\"][\"value\"]")" = nightly ]' 3 && break
     note "the dialog field had \"$(d 'd["dialog"]["value"]')\": retyping"
-    cmd focus; sleep 0.3; keys 0:$PK backspace; type_slow nightly
+    cmd focus; sleep 0.3; keys a:$PK backspace; type_slow nightly
   done
   until_ '[ "$(d "d[\"dialog\"][\"value\"]")" = nightly ]' 1 || { by_command "the dialog's field took no keys"; cmd "click:dialog:value:nightly"; }
   shot dialogs-2-input 0.3
@@ -46,12 +46,12 @@ if want dialogs; then
   expect '[ "$(d "d[\"dialog\"][\"method\"]")" = input ]' "an input card is open" 8
   sleep 0.5
   keys "text:x"
-  until_ '[ "$(d "\"x\" in d[\"dialog\"][\"value\"]")" = true ]' 3 || { note "x didn't land: again, primed"; keys 56:shift "text:x"; until_ '[ "$(d "\"x\" in d[\"dialog\"][\"value\"]")" = true ]' 3 || true; }
+  until_ '[ "$(d "\"x\" in d[\"dialog\"][\"value\"]")" = true ]' 3 || { note "x didn't land: again, primed"; keys shift "text:x"; until_ '[ "$(d "\"x\" in d[\"dialog\"][\"value\"]")" = true ]' 3 || true; }
   [ "$(d '"x" in d["dialog"]["value"]')" = true ] && ok "its field has the keyboard" || fail "the field has \"$(d 'd["dialog"]["value"]')\", the composer \"$(d 'd["composer"]["text"]')\""
   "$REPO/bin/herdr-chat-host" op --chat "$CHAT" --state-dir "$STATE" dialog_answer "{\"dialog\": \"$(d 'd["dialog"]["id"]')\", \"cancelled\": true}" >>"$LOG" 2>&1 || fail "another client's answer"
   expect '[ "$(d "d[\"dialog\"]")" = null ]' "another client cancels the dialog: the card goes" 5
   keys "text:hi"
-  until_ '[ "$(d "\"hi\" in d[\"composer\"][\"text\"]")" = true ]' 3 || { note "hi didn't land: again, primed"; keys 56:shift "text:hi"; until_ '[ "$(d "\"hi\" in d[\"composer\"][\"text\"]")" = true ]' 3 || true; }
+  until_ '[ "$(d "\"hi\" in d[\"composer\"][\"text\"]")" = true ]' 3 || { note "hi didn't land: again, primed"; keys shift "text:hi"; until_ '[ "$(d "\"hi\" in d[\"composer\"][\"text\"]")" = true ]' 3 || true; }
   [ "$(d '"hi" in d["composer"]["text"]')" = true ] && ok "typing lands in the composer" || fail "the composer has \"$(d 'd["composer"]["text"]')\""
   cmd clear
 fi
@@ -586,7 +586,7 @@ EOF2
   drawn() { d 'd["composer"]["chipsDrawn"][0]'; }
   # The host gets the clipboard's image 3 s after it asks: a large screenshot's read and save.
   slowclip() { rm -f "$BASE/slowclip.ready"; python3 "$E2E/slowclip.py" "$PROJ/paste.png" 3 "$BASE/slowclip.ready" >>"$LOG" 2>&1 & until_ '[ -f "$BASE/slowclip.ready" ]' 5; }
-  paste() { cmd focus; sleep 0.3; keys 56:shift 9:ctrl; }
+  paste() { cmd focus; sleep 0.3; keys shift v:ctrl; }
   slowclip || fail "the box's clipboard holds the image"
   paste
   expect '[ "$(chips)" = 1 ] && [ "$(pending)" = 1 ]' "a pending chip, before the host has the image" 1
@@ -710,7 +710,7 @@ if want extras; then
   keys enter; until_ '[ "$(d "d[\"composer\"][\"text\"]")" != "make a draft" ]' 3 || cmd click:send
   expect '[ "$(d "d[\"composer\"][\"text\"]")" = "drafted by an extension: please review" ]' "the draft is in the composer" 10
   expect '[ "$(host | python3 -c "import json,sys; print(json.load(sys.stdin)[\"state\"][\"editorText\"])")" = None ]' "and acknowledged (the host cleared editorText)" 10
-  keys 0:$PK backspace; until_ '[ "$(d "d[\"composer\"][\"text\"]")" = "" ]' 3 || { cmd clear; until_ '[ "$(d "d[\"composer\"][\"text\"]")" = "" ]' 3; } # select all, delete (setup)
+  keys a:$PK backspace; until_ '[ "$(d "d[\"composer\"][\"text\"]")" = "" ]' 3 || { cmd clear; until_ '[ "$(d "d[\"composer\"][\"text\"]")" = "" ]' 3; } # select all, delete (setup)
   step "an <hc from> envelope shows as the sender, without the envelope"
   hc send "$(d 'd["host"]["address"]')" '<hc from="t9 reviewer">please summarise</hc>' >>"$LOG" 2>&1
   expect '[ "$(d "[i[\"from\"] for i in d[\"items\"] if i[\"kind\"]==\"user\"][-1]")" = "t9 reviewer" ]' "from: t9 reviewer" 15

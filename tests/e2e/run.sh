@@ -62,7 +62,7 @@ SPACE=$(echo "$MADE" | python3 -c 'import json,sys; print(json.load(sys.stdin)["
 SHELL_T=$(echo "$MADE" | python3 -c 'import json,sys; print(json.load(sys.stdin)["terminal"])')
 # The app matches script key bindings (the composer's Enter) only after it
 # has taken a key event with a pane focused: a lone Shift primes it.
-sleep 1; do_ pane.focus --terminal "$SHELL_T"; sleep 0.3; keys 56:shift
+sleep 1; do_ pane.focus --terminal "$SHELL_T"; sleep 0.3; keys shift
 
 # E2E_NO_FRAMES=1: minimize the private window, so nothing renders (as with a
 # locked screen): the frame checks must SKIP and the rest still pass.
@@ -81,7 +81,7 @@ EOF
 # Open a chat with tab.new directly (scenario $2): prints the chat id.
 open_chat() {
   local chat="c-$(openssl rand -hex 4)" env="{}"
-  do_ pane.focus --terminal "$SHELL_T"; keys 56:shift # see "primes it" above
+  do_ pane.focus --terminal "$SHELL_T"; keys shift # see "primes it" above
   case "${2:-}" in "") ;; /*) env="{\"FAKE_PI_SCENARIO\": \"$2\"}" ;; *) env="{\"FAKE_PI_SCENARIO\": \"$SCEN/$2.json\"}" ;; esac
   "$APP" do tab.new "{\"name\":\"$1\",\"space\":\"$SPACE\",\"mod\":\"pi-chat\",\"props\":{\"chat\":\"$chat\",\"cwd\":\"$PROJ\",\"hostEnv\":$env}}" >>"$LOG" 2>&1 || fail "tab.new $1"
   echo "$chat"
@@ -92,7 +92,7 @@ dumped_chats() { ls "$STATE/debug/" 2>/dev/null | sed -nE 's/^(c-[0-9a-f]{8})\.j
 # (by_command: the check is a SKIP).
 new_chat() {
   local before; before=$(dumped_chats)
-  do_ pane.focus --terminal "$SHELL_T"; sleep 0.4; keys 56:shift 35:cmd,alt
+  do_ pane.focus --terminal "$SHELL_T"; sleep 0.4; keys shift p:cmd,alt
   until_ '[ "$(dumped_chats)" != "$before" ]' 6 || { by_command "the new-chat key didn't land"; do_ mod.open --name new-pi-chat; }
   expect '[ "$(dumped_chats)" != "$before" ]' "the new-chat key opened a chat tab (its debug dump appeared)" 15
   CHAT=$(comm -13 <(echo "$before") <(dumped_chats) | head -1)
@@ -122,7 +122,7 @@ send_text() {
   keys enter
   until_ '[ "$(d "d[\"composer\"][\"text\"]")" = "" ]' 3 && return 0
   note "Enter didn't send \"$1\": again"
-  cmd focus; sleep 0.3; keys 56:shift enter
+  cmd focus; sleep 0.3; keys shift enter
   until_ '[ "$(d "d[\"composer\"][\"text\"]")" = "" ]' 3 && return 0
   note "Enter dropped again: the send button's code (pi-chat.click:send)"
   cmd click:send
@@ -135,7 +135,7 @@ press() {
   local k="$1" want="$2"
   keys "$k"
   until_ "$want" 3 && return 0
-  note "$k didn't land: again, primed"; cmd focus; sleep 0.3; keys 56:shift "$k"
+  note "$k didn't land: again, primed"; cmd focus; sleep 0.3; keys shift "$k"
   until_ "$want" 3 && return 0
   by_command "$k dropped twice: pi-chat.key:$k"; cmd "key:$([ "$k" = esc ] && echo escape || echo "$k")"
   until_ "$want" 3 || true
@@ -146,9 +146,9 @@ press() {
 # $5 = quick: one try of 1 s, no second press (a dialog that times out soon).
 keys_or() {
   local c
-  keys 56:shift $1
+  keys shift $1
   if [ "${5:-}" = quick ]; then until_ "$2" 1; else until_ "$2" 3; fi ||
-    { [ "${5:-}" != quick ] && note "$1 didn't land: again, primed" && cmd focus && sleep 0.3 && keys 56:shift $1 && until_ "$2" 3; } ||
+    { [ "${5:-}" != quick ] && note "$1 didn't land: again, primed" && cmd focus && sleep 0.3 && keys shift $1 && until_ "$2" 3; } ||
     { by_command "$1 dropped twice: $3"; IFS=';' read -ra c <<<"$3"; for x in "${c[@]}"; do cmd "$x"; done; }
   expect "$2" "$4" 5
 }
@@ -188,11 +188,11 @@ type_text() {
   want="$before$1"
   until_ '[ "$(d "d[\"composer\"][\"text\"]")" = "$want" ]' 3 && return 0
   note "composer had \"$(d 'd["composer"]["text"]')\" after typing \"$1\": retyping"
-  cmd clear; cmd focus; sleep 0.3; keys 56:shift; type_slow "$want" # shift primes the bindings (see "primes it")
+  cmd clear; cmd focus; sleep 0.3; keys shift; type_slow "$want" # shift primes the bindings (see "primes it")
   until_ '[ "$(d "d[\"composer\"][\"text\"]")" = "$want" ]' 3 && return 0
   # Still dropped (the undrawn window took no keys at all): put the text in by the mod's command.
   by_command "retyping didn't land either: pi-chat.type"
-  cmd clear; cmd "type:$want"; cmd focus; sleep 0.3; keys 56:shift
+  cmd clear; cmd "type:$want"; cmd focus; sleep 0.3; keys shift
   until_ '[ "$(d "d[\"composer\"][\"text\"]")" = "$want" ]' 3 || true
 }
 
