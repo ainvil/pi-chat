@@ -66,7 +66,7 @@ test("send: a message that nobody answers comes back, marked as maybe sent", asy
   assert.equal(chat.typed, "");
   await pass(3_000);
   assert.equal(chat.typed, "hello");
-  assert.match(chat.text, /no reply from the host \(it may have been sent\)/);
+  assert.match(chat.text, /(^|[^:] )send: no reply from the host \(it may have been sent\)/, "the hint names the request once");
 });
 
 test("send: a message that was on its way as the link broke comes back at once, marked as maybe sent", async () => {
