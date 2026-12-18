@@ -83,6 +83,26 @@ test("/reload while Pi runs: a new Pi on the same session, with the conversation
   }
 });
 
+// The status in Herdr: a reload ends the run or the error, and `hc wait` waits for that.
+for (const [what, scenario, before, status] of [
+  ["Pi runs", "abort.json", "build it", /^working/],
+  ["Pi has exited", "crash.json", "/die", /^error\(Pi exited \(code 3\)\)$/],
+] as const) test(`/reload while ${what}: Herdr shows the chat as idle`, async () => {
+  const h = await startHost({ name: "reload-status", scenario, speed: 1 });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    await c.req("send", { text: before });
+    await h.waitStatus(status);
+    await c.req("send", { text: "/reload" });
+    await c.waitFor((x) => idle(x) && x.state.error === null, 10_000, "idle after reload");
+    await h.waitStatus(/^idle$/);
+    h.artifact(`reload-status-${scenario.replace(".json", "")}`);
+  } finally {
+    await h.stop();
+  }
+});
+
 test("/reload again, and a message, while Pi is still exiting or starting: one Pi at a time, each request answered", async () => {
   // As with an extension whose session_shutdown and session_start handlers are slow.
   const h = await startHost({ name: "reload-twice", speed: 1, scenario: { exitDelayMs: 100, startup: [{ wait: 300 }], startupBlocksStdin: true } });

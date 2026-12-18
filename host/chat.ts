@@ -370,6 +370,8 @@ export class Chat {
     const refusal = this.setLock(sessionFile, stopped); // before the agent opens the session: another chat may start on it right now
     if (refusal) return this.refuse(sessionFile!, refusal);
     this.set({ phase: "starting", error: null, sessionFile, conflict: null, historyPending: sessionFile !== null });
+    // The run or the error that Herdr shows is over: the stopped Pi's events don't reach onEvent() to say so.
+    this.terminalState("idle");
     this.warm = warmRender().catch((e) => this.opts.log(`render warm-up failed: ${errText(e)}`)); // while the agent starts
     void this.boot(gen, sessionFile, stopped);
   }
