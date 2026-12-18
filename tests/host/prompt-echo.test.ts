@@ -105,3 +105,24 @@ test("pi: a rejection after send returned pending restores a composer draft via 
     await h.stop();
   }
 });
+
+test("pi: after /new, an extension's command that still waits for an answer doesn't take the next message's echo", async () => {
+  // Pi never echoes an extension's command. If the adapter kept it past /new, the echo of "hello" would confirm it,
+  // and the chat would show "hello" twice.
+  const h = await startHost({ name: "echo-pi-new-session", speed: 1, scenario: {
+    extensionCommands: { ask: [{ dialog: { method: "confirm", title: "Delete the branch?" } }] },
+    default: [{ assistant: { text: "done" } }],
+  } });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000, "started");
+    await c.req("send", { text: "/ask" });
+    await c.waitFor((x) => x.state.dialog?.title === "Delete the branch?", 5000, "the command's question");
+    await c.req("new_session");
+    await c.req("send", { text: "hello" });
+    await c.waitFor((x) => idle(x) && x.items.some((i) => i.kind === "assistant" && i.text === "done"), 10_000, "answered");
+    assert.deepEqual(c.items.filter((i) => i.kind === "user").map((u) => [u.text, u.source]), [["hello", "composer"]]);
+  } finally {
+    await h.stop();
+  }
+});

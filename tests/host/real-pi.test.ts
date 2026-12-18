@@ -531,7 +531,7 @@ test("real pi: after /new, /resume and /fork, the chat shows the notice and the 
   }
 });
 
-test("real pi: after /new, the old session's open question goes, and the new session's question stays", real, async () => {
+test("real pi: after /new, the old session's open question goes, the new session's question stays, and the next message shows once", real, async () => {
   // The command waits for its answer. Each session's extension asks as it starts, without waiting.
   const h = await start("extension-ask-session", { "extensions/ask.ts": `export default (pi) => {
     pi.registerCommand("delete-branch", { description: "Asks before it deletes the branch", handler: async (_args, ctx) => { await ctx.ui.confirm("Delete the branch?", "It has no upstream."); } });
@@ -545,6 +545,9 @@ test("real pi: after /new, the old session's open question goes, and the new ses
     await c.waitFor((x) => x.state.dialog?.title === "Delete the branch?", 10_000, "the command's question");
     await c.req("new_session");
     assert.deepEqual([c.state.dialogsPending, c.state.dialog?.title], [1, "Trust this folder?"]);
+    // Pi never echoes the command, so the echo of the next message must not confirm it.
+    await ask(h, "hello");
+    assert.deepEqual(h.items("user").map((u) => u.text), ["hello"]);
   } finally {
     await h.stop();
   }
