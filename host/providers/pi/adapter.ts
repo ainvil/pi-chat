@@ -272,6 +272,14 @@ export class PiAdapter {
     } catch {}
   }
 
+  /**
+   * Pi doesn't say when an extension switches its model or its session (`pi.setModel()`, `ctx.switchSession()`).
+   * An extension does so in a run or in a command, so the state is read again when a run settles or Pi has handled a command.
+   */
+  private refreshAfterExtensions(): void {
+    void this.inOrder(() => this.refreshState());
+  }
+
   /** Close stdin, wait, then kill the process tree. No `exited` event follows. Waits too for a Pi that an earlier call stopped. */
   async dispose(): Promise<void> {
     const pi = this.proc;
@@ -314,6 +322,7 @@ export class PiAdapter {
         // A prompt's echo comes inside its run.
         this.unechoed = this.unechoed.filter((u) => u.kind !== "prompt");
         this.emit({ type: "run_settled", aborted: ev.aborted === true });
+        this.refreshAfterExtensions();
         return;
       case "turn_end":
         this.emit({ type: "turn_end" });
@@ -523,6 +532,7 @@ export class PiAdapter {
       if (!st.isStreaming && !st.isCompacting && !(st.pendingMessageCount > 0)) {
         host.log("settled by get_state probe");
         host.emit({ type: "run_settled", aborted: false });
+        this.refreshAfterExtensions();
       } else {
         this.probe(Math.max(delay, 2000));
       }
@@ -575,7 +585,10 @@ export class PiAdapter {
         throw e;
       })) as Rec;
     const disposition = String(d?.disposition ?? "started");
-    if (disposition === "handled") forget(); // an extension command: no message
+    if (disposition === "handled") {
+      forget(); // an extension command: no message
+      this.refreshAfterExtensions();
+    }
     if (disposition === "started") this.probe(5000);
     return { disposition };
   }
