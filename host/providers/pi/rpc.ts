@@ -57,16 +57,22 @@ export class PiProcess {
     };
     framer.onOversized = (o) => this.oversized(o);
     this.child.stdout!.on("data", (d: Buffer) => framer.push(d));
-    let stdoutEnded = false;
+    // Report the exit once both stdout and stderr have ended, so the exit info holds
+    // pi's last stderr line, and the last stdout record has been routed.
+    let openStreams = 2;
     let exitArgs: [number | null, NodeJS.Signals | null] | null = null;
+    const streamEnded = () => {
+      openStreams--;
+      if (exitArgs && openStreams === 0) this.finishExit(exitArgs[0], exitArgs[1], spawnError);
+    };
     this.child.stdout!.on("end", () => {
       framer.finish();
-      stdoutEnded = true;
-      if (exitArgs) this.finishExit(exitArgs[0], exitArgs[1], spawnError);
+      streamEnded();
     });
     this.child.stderr!.on("data", (d: Buffer) => {
       this.stderrTail = (this.stderrTail + d.toString("utf8")).slice(-8192);
     });
+    this.child.stderr!.on("end", streamEnded);
     this.child.stdin!.on("error", () => {});
     let spawnError: string | undefined;
     this.child.on("error", (e) => {
@@ -74,9 +80,9 @@ export class PiProcess {
       if (this.pid === undefined) this.finishExit(null, null, spawnError);
     });
     this.child.on("exit", (code, signal) => {
-      // Let stdout drain before reporting the exit; a grandchild may hold it open.
+      // Let stdout and stderr drain before reporting the exit; a grandchild may hold them open.
       exitArgs = [code, signal];
-      if (stdoutEnded) this.finishExit(code, signal, spawnError);
+      if (openStreams === 0) this.finishExit(code, signal, spawnError);
       else setTimeout(() => this.finishExit(code, signal, spawnError), 250);
     });
   }
