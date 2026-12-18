@@ -785,13 +785,21 @@ export class Chat {
    */
   private dropQueue(): void {
     const q = this.agentQueue;
-    const texts = [...q.steering, ...q.followUp].map((x) => parseHcEnvelope(x).text);
-    // None of the queue will be echoed now.
-    for (const id of [...q.steeringIds, ...q.followUpIds]) if (id) this.unconfirmed.delete(id);
-    this.agentQueue = NO_QUEUE;
+    const texts = this.forgetQueue(q, [...q.steering, ...q.followUp]);
     if (texts.length) this.returnToComposer(texts);
     this.returnHeld();
     this.publishQueue();
+  }
+
+  /**
+   * The agent's queue `q` is gone, and `texts` were in it. None of its messages will be echoed, so
+   * the host forgets them; a held follow-up it sent as a prompt stays, since its echo may still come.
+   * The texts go back without an `hc send` envelope, as the queue's lane showed them.
+   */
+  private forgetQueue(q: EventOf<"queue_changed">, texts: string[]): string[] {
+    for (const id of [...q.steeringIds, ...q.followUpIds]) if (id) this.unconfirmed.delete(id);
+    this.agentQueue = NO_QUEUE;
+    return texts.map((x) => parseHcEnvelope(x).text);
   }
 
   /** The held follow-ups go back to the composer, unsent: the run was stopped or failed, or the agent went away. */
@@ -1229,10 +1237,9 @@ export class Chat {
     // The held follow-ups first: none of them may start a run when this one settles.
     const held = this.held.map((h) => h.text);
     this.held = [];
-    const restored = [...(await this.adapter.clearQueue()), ...held];
-    // The queue is gone (its texts go back to the composer): none of it will be echoed.
-    for (const [id, p] of this.unconfirmed) if (p.source === "queued") this.unconfirmed.delete(id);
-    this.agentQueue = NO_QUEUE;
+    // Its ids before `clear_queue`: the agent may report the emptied queue before it answers.
+    const queue = this.agentQueue;
+    const restored = [...this.forgetQueue(queue, await this.adapter.clearQueue()), ...held];
     this.publishQueue();
     this.clearDialogs(true);
     if (this.busy || this.expectRun > 0) {

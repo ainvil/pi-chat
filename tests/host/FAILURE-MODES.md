@@ -69,6 +69,8 @@ the test that has to catch it; "not covered" rows are known gaps.
 | Failure | Test |
 |---|---|
 | `abort` without `clear_queue` first: Pi runs the queued text after the abort | `steer-abort.test.ts` "abort mid-tool with a queue": commands are `clear_queue` then `abort`; no new run starts; `restored` has Pi's steers, then the host's held follow-up, which never reached Pi |
+| An abort puts a queued text back into the composer in its `<hc from>` envelope, unlike its lane | `steer-abort.test.ts` "abort with an hc envelope in Pi's queue": `restored` has the text without its envelope |
+| An abort forgets a held follow-up that the host sent as a prompt, so Pi's echo adds it to the timeline a second time | `steer-abort.test.ts` "abort before Pi echoes a held follow-up": one `queued` user item for it |
 | A tool left `running` after an abort | `steer-abort.test.ts` "abort mid-tool with a queue": the tool ends `error` |
 | Abort while a dialog is open hangs Pi | `steer-abort.test.ts` "Esc while a dialog is open" |
 | After `/new` during a run, the old run goes on, or its items land in the new session | `steer-abort.test.ts` "/new during a run": Pi gets `abort`, then `new_session`; the new timeline has only the next prompt and its answer |
