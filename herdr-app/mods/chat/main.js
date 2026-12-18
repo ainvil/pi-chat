@@ -1919,9 +1919,15 @@ export default class HerdrChat extends View {
   }
 
   // The conflict banner's Go to that chat: its own pane (the layout document), else its host's terminal.
+  // Its Go to that terminal: the terminal where Pi has the session open.
   goToConflict(cx) {
     const c = this.store.state.conflict;
     if (!c) return;
+    if (!c.chat) {
+      if (c.terminal) run("agent.focus", { terminal: c.terminal });
+      this.debug.mark();
+      return cx.notify();
+    }
     cx.spawn(async (cx) => {
       const { docs } = await readDocs();
       if (docs.length) this.docPanes = docs.flatMap(({ machine, doc }) => modPanes(doc, MOD, machine));
@@ -2047,7 +2053,7 @@ export default class HerdrChat extends View {
       const k = s.conflict ?? {};
       const where = k.chat ? "another chat" : `another Pi${k.pid ? ` (${k.terminal ? `terminal ${k.terminal}, ` : ""}pid ${k.pid})` : ""}`;
       if (!k.chat) return row(t.blocked, icon("alert", 13), `This session is open in ${where}. Quit it there, then check again.`,
-        [["conflict-again", "Check again", "restart"]]);
+        [...(k.terminal ? [["conflict-go", "Go to that terminal", "conflict:go"]] : []), ["conflict-again", "Check again", "restart"]]);
       return row(t.blocked, icon("alert", 13), `This session is open in ${where}. Two writers would corrupt it.`,
         [["conflict-go", "Go to that chat", "conflict:go"], ["conflict-take", "Take over", "conflict:take"]]);
     }
