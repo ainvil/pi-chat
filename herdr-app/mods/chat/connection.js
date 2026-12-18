@@ -217,7 +217,7 @@ export class Connection {
     }
     this.link = link;
     try {
-      await link.send({ t: "hello", v: 1, token: entry.token, client: "mod", deltas: true });
+      await link.send({ t: "hello", v: 2, token: entry.token, client: "mod", deltas: true });
       let welcomed = false;
       for (let texts; (texts = await link.next()) !== null; ) {
         const recs = [];

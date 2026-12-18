@@ -1377,7 +1377,7 @@ export default class HerdrChat extends View {
     if (!pk && !m && dlg && this.composer.dialogKeys && !this.composer.value.trim() && ["pichat_up", "pichat_down", "pichat_enter"].includes(a)) {
       const n = dlg.method === "select" ? (dlg.options ?? []).length : 2;
       if (a === "pichat_enter") {
-        if (dlg.method === "select") this.answer("value", dlg.options[this.dialog.sel], cx);
+        if (dlg.method === "select") this.answer("option", dlg.options[this.dialog.sel]?.id, cx);
         else this.answer("confirm", this.dialog.sel === 0, cx);
       } else if (n) { this.dialog.sel = (this.dialog.sel + (a === "pichat_up" ? -1 : 1) + n) % n; this.dialog.reveal(); }
     } else if (pk) {
@@ -1410,7 +1410,7 @@ export default class HerdrChat extends View {
     if (kind === "cancel") args = { dialog: d.id, cancelled: true };
     else if (kind === "confirm") args = { dialog: d.id, confirmed: Boolean(value) };
     else if (kind === "submit") args = { dialog: d.id, value: this.dialog.value() };
-    else args = { dialog: d.id, value };
+    else args = { dialog: d.id, option: value };
     this.lastAnswer = { ...args, at: Date.now() };
     this.fire("dialog_answer", args, cx);
     this.composer.focus();

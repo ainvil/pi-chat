@@ -25,7 +25,7 @@ This is an overview:
 | Messages | `user_message`, `custom`, `assistant_start`, `assistant_block_start`, `assistant_delta`, `assistant_block_end`, `assistant_end` |
 | Tools | `tool_call_start`, `tool_call_delta`, `tool_call`, `tool_started`, `tool_progress`, `tool_ended` |
 | Dialogs of extensions | `ask` |
-| Text around the chat | `status`, `widget`, `title`, `editor_text`, `notice` |
+| Text around the chat | `status`, `widget`, `title`, `extension_ui_cleared`, `editor_text`, `notice` |
 | Session | `session`, `model`, `thinking_levels`, `thinking`, `version`, `compaction`, `retry` |
 | Process | `exited` |
 
@@ -47,4 +47,11 @@ The table `PI_TOOLS` in `host/providers/pi/tools.ts` maps the names of Pi's tool
 - **Thinking levels:** each model has its own. Pi doesn't list them in its state, so the adapter asks for both together. Asked for a level that the model lacks, Pi uses another one and reports no error, so the adapter refuses such a level itself.
 - **Sessions:** Pi doesn't lock its session files. The host writes a lock next to the file, and the extension `extension/herdr-chat-lock.ts` makes Pi's TUI respect it.
 - **`/tui`:** the same extension writes down which session the TUI is on, so the chat continues on that one when the TUI ends.
+- **Extensions:** when Pi changes its session, it ends the old session's extensions and starts the new session's before it answers.
+  In RPC mode, it doesn't say that the old ones' statuses, widgets and title have to go, so the adapter clears them.
 - **Cost and context:** Pi reports both.
+- **Subagents, workflows and background processes:** Pi has none of them.
+  The extension `@tintinweb/pi-subagents` adds subagents and workflows, and `@aliou/pi-processes` adds background processes.
+  Both have panels for them in Pi's TUI.
+  In RPC mode, Pi drops such panels.
+  So the extension `extension/pi-chat-subagents-processes.ts` asks these two extensions for their lists, and sends the chat what is running, as plain text.

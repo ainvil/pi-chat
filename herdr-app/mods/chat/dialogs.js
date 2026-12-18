@@ -52,7 +52,7 @@ export class DialogCard {
     return this.field?.value() ?? "";
   }
 
-  // answer(kind, value, cx): kind "value" | "confirm" | "cancel" | "submit"
+  // answer(kind, value, cx): kind "option" (value: its id) | "confirm" | "cancel" | "submit"
   view(d, pending, t, answer, c) {
     const btn = (id, label, primary, fn) => h_flex().id(id).h(28).px(12).items_center().rounded(7).cursor_pointer()
       .border_1().border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.raised)
@@ -63,9 +63,9 @@ export class DialogCard {
       // The options scroll when they don't fit the chat; the hint stays under them.
       const options = v_flex().id(`dlg-options-${d.id}`).min_h(0).overflow_y_scroll().when(Boolean(this.scroll), (e) => e.track_scroll(this.scroll)).gap(4).children((d.options ?? []).map((o, i) => h_flex().id(`dlg-opt-${i}`).flex_none().min_h(30).px(10).py(5).gap(8).items_center()
         .rounded(7).border_1().border_color(i === this.sel ? t.accent : t.border).bg(t.background).cursor_pointer()
-        .hover((s) => s.bg(t.hover)).on_click((_e, cx) => answer("value", o, cx))
+        .hover((s) => s.bg(t.hover)).on_click((_e, cx) => answer("option", o.id, cx))
         .child(div().flex_none().w(16).text_size(11).text_color(t.dim).child(i < 9 ? String(i + 1) : ""))
-        .child(div().flex_1().min_w(0).text_size(12.5).text_color(t.foreground).child(o))));
+        .child(div().flex_1().min_w(0).text_size(12.5).text_color(t.foreground).child(o.text))));
       body = v_flex().min_h(0).gap(4).child(options)
         .child(div().flex_none().text_size(11).text_color(t.dim).child("↑↓ choose · Enter pick (with the composer empty)"));
     } else if (d.method === "confirm") {

@@ -13,7 +13,9 @@ The [README](README.md) says what the code can do today and what is missing.
   In the app, these mods are called `pi-chat` and `new-pi-chat`.
 - `herdr-app/types/`: Herdr's own types, for the type check of the mods.
 - `bin/herdr-chat-host`: the script that starts the host.
-- `extension/`: the extension that makes pi's own terminal UI respect a chat's lock on a session.
+- `extension/`: our two extensions for pi.
+  One makes pi's own terminal UI respect a chat's lock on a session.
+  The other lists the running subagents, workflows and processes in a chat.
 - `tests/host/`: `npm test`, the real host with a fake pi (`tests/fake-pi/`) and recorded sessions (`tests/fixtures/`).
   If pi is installed, `real-pi.test.ts` also runs the host with the real pi and a scripted model (`tests/real-pi/`).
 - `tests/view/`: also `npm test`, the chat view in Node, with stand-ins for the Herdr app (`tests/fake-herdr/`) and for the host.

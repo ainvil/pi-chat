@@ -92,7 +92,7 @@ test("auth: wrong token, no hello and junk are closed without a reply", async ()
         s.on("close", () => resolve({ data, closedMs: Date.now() - t0 }));
         s.on("error", () => {});
       });
-    const wrong = await tryLine(JSON.stringify({ t: "hello", v: 1, token: "0".repeat(64), client: "test" }) + "\n");
+    const wrong = await tryLine(JSON.stringify({ t: "hello", v: 2, token: "0".repeat(64), client: "test" }) + "\n");
     assert.equal(wrong.data, "");
     const junk = await tryLine("not json\n");
     assert.equal(junk.data, "");

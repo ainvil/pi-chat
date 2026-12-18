@@ -60,6 +60,9 @@ the test that has to catch it; "not covered" rows are known gaps.
 | A dialog racing the settle: dialog lost or status not `blocked` | `dialogs.test.ts` "an extension command's dialog outside a run": a dialog with no run; status `blocked`, answer still delivered |
 | A dialog's timeout: Pi resolves it but the card stays | `dialogs.test.ts` "a select and a confirm with a timeout": the confirm times out and disappears |
 | A confirm's No reaches Pi as a Yes, or as a cancelled dialog | `dialogs.test.ts` "a confirm: Yes and No reach Pi": Pi goes on with the step for each answer |
+| An extension gave its options colours, and can't find the answer among them | `dialogs.test.ts` "a select with coloured options": the chat shows plain text, Pi gets each option as the extension gave it |
+| An extension gets another option than the picked one, because the chat shows the same text for both | `dialogs.test.ts` "a select with coloured options": two options that differ only in their colour, each picked by its id |
+| An input's placeholder or an editor's prefill shows its colour codes as text | `dialogs.test.ts` "an input's placeholder and an editor's prefill" |
 
 ## Abort and queue
 
@@ -122,6 +125,8 @@ All of the Linux rows run on any OS (`HERDR_CHAT_PLATFORM=linux`, stand-ins on P
 | An error ends the host while it starts, and the chat's log doesn't have it | `connection.test.ts` "an error that ends a host's start": the log has the error with its stack |
 | A `/reload` while Pi runs leaves the old Pi running beside the new one, or starts an empty session | `lifecycle.test.ts` "/reload while Pi runs": the first Pi is gone, the second has the same session and the conversation |
 | After Pi exits or restarts, the chat still shows the statuses, widgets and title of its extensions, such as a list of running subagents | `lifecycle.test.ts` "an extension's status, widget and title go": when Pi exits by itself, and when `/reload` restarts it |
+| After `/new`, `/resume` or `/fork`, the chat still shows the statuses, widgets and title of the old session's extensions, even those that they set only as they ended | `lifecycle.test.ts` "after /new, /resume and /fork": only those of the new session's extensions are left |
+| A `/new`, `/resume` or `/fork` removes too much: what the new session's extensions set before Pi answered, or everything although the change was cancelled or failed | `lifecycle.test.ts` "after /new, the title of the new session's extension stays", "a session change that an extension cancels" |
 | Pi never answers at startup (an extension dialog in `session_start`) | `dialogs.test.ts` "startup dialog" |
 | Pi is slow or silent at startup with no dialog | not covered (the 10 s hint and the 45 s error) |
 | The chat's pane closes, and its host and Pi run on, or the host's hidden pane leaves a black tab | `panewatch.test.ts`: the host has the app close the tab (or only its own pane, if the tab has another one), then ends |
@@ -183,6 +188,21 @@ releases a mod's `net` socket once its build reloads or its view closes.
 | A card shows the full path of a file in the chat's folder | `tools.test.ts` "a path in the chat's folder" |
 | An extension's tool or an MCP call gets a title without its arguments, or one of several lines | `tools.test.ts` "a command of several lines" |
 | An extension's status or widget stays after the extension cleared it, or the others move or disappear when the extension changes one | `stream.test.ts` "an extension's status and widget" |
+
+## The lists of running subagents, workflows and processes (`subagents-processes-extension.test.ts`)
+
+| Failure | Test |
+|---|---|
+| The chat doesn't list a running subagent, workflow or process, or still lists one that has ended | "the chat lists each running subagent", "the chat lists each running workflow", "the chat lists each running process" |
+| The chat doesn't list a subagent that is resumed in the foreground, because pi-subagents doesn't send an event when the subagent starts again | "a subagent that is resumed in the foreground" |
+| A process that ignores its stop signal leaves the list while it still runs | "the chat lists each running process" |
+| A process that did not stop in time stays in the list after it has ended, because pi-processes doesn't notice (aliou/pi-processes#184) | "if a process did not stop in time and ends later" |
+| After somebody kills a process that did not stop in time, a newly started process disappears from the list | "it no longer checks a process once" |
+| A process leaves the list while one of its children still runs, or because it belongs to another user | "as long as one of its children runs", "another user's process" |
+| The list also has the subagents that another subagent or a workflow started | "it leaves out the subagents" |
+| A subagent that has no description shows as "Explore · undefined" | "without a description" |
+| The lists stay after `/new` | "all three lists go when the session ends" |
+| A new version of pi-subagents or pi-processes changes its events or its list, and the chat lists nothing | not covered (the tests run with stand-ins for both) |
 
 ## Terminal
 
@@ -275,6 +295,7 @@ CI installs a fixed version of Pi for them.
 |---|---|
 | A newer Pi drops or renames an RPC message, a command or a field, and chats break although the other tests pass | a test each for a new chat, tools, streaming and Esc, the queue, a resumed session, the session list, forks, models, compaction, skills, images, dialogs, what an extension sets, a run that an extension starts, and retries |
 | Pi doesn't say any more that a run is over, so every run ends 3 s late, through the `get_state` probe | "a new chat": the host's log has no "settled by get_state probe" |
+| A newer Pi ends and starts its extensions at another time, and after `/new`, `/resume` or `/fork` the chat shows the old session's statuses or lacks the new session's | "after /new, /resume and /fork" |
 | The session lock doesn't work with a newer Pi, and two Pis write one session | "a second chat can't open a session", "the lock extension" |
 | A newer Pi keeps its sessions in another folder, and the list of every folder's sessions misses some | not covered (this folder's list also reads the folder of the chat's own session) |
 | A newer Pi drops `turn_end`, and the usage changes only when the run ends | not covered |

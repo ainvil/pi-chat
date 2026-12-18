@@ -31,10 +31,11 @@ export type ModelInfo = { provider: string; id: string; name: string; reasoning:
 // ---------------------------------------------------------------- asks
 
 /**
- * An extension's dialog. The core strips ANSI from `title`, `message` and
- * `options`. A select answers `value` (the stripped option), a confirm
- * `confirmed`, input and editor `value`. `timeoutAt`: the agent resolves the
- * ask itself then, and the core drops it.
+ * An extension's dialog.
+ * The core strips the ANSI from its texts before the chat gets them.
+ * A select answers `value`: the option as it is in `options`, with its ANSI.
+ * A confirm answers `confirmed`, an input and an editor `value`.
+ * At `timeoutAt`, the agent resolves the ask itself, and the core drops it.
  */
 export type Ask = {
   id: string; kind: "select" | "confirm" | "input" | "editor"; title: string;
@@ -125,6 +126,8 @@ export type NormalizedEvent = Common &
     | { type: "status"; key: string; text: string | null }
     | { type: "widget"; key: string; placement: "aboveEditor" | "belowEditor"; lines: string[] | null }
     | { type: "title"; text: string | null }
+    /** The old session's extensions have ended: every status, every widget and the title go. What the new session's have set comes after it. */
+    | { type: "extension_ui_cleared" }
     | { type: "editor_text"; text: string | null }
     /** `once: "run"`: at most one such notice per run. */
     | { type: "notice"; level: NoticeItem["level"]; source: NoticeItem["source"]; text: string; once?: "run" }
