@@ -34,8 +34,8 @@ The mods always run in the app on the Mac.
   (`claim.ts`; protocol.md "One host per chat"). So two starts at once (a restart's
   two paths, two windows, a stale terminal list) give one host and one Pi on the session.
 - Writes the chat registry and a lock on the session file (`registry.ts`).
-  The Pi extension `extension/herdr-chat-lock.ts` reads that lock, so a Pi
-  TUI never writes a session a chat has open.
+  The Pi extension `extension/herdr-chat-lock.ts` takes and checks the same lock for Pi in a terminal.
+  So a chat doesn't open a session that Pi has open in a terminal, and Pi warns about a session that a chat has open.
 
 ## The mods (`herdr-app/mods/`)
 
@@ -109,7 +109,6 @@ So everything that the two programs would share has a name of our own:
 | What the chat view registers for all mods (`transport.js`, `main.js`) | `pi-chat.links`, `pi-chat.builds`, `pi-chat.hiddenPaneFallback` | Each program would close the other's connections whenever the app reloads its mod. |
 | The data folder in the app home, and the host's default state folder | `data/pi-chat`, `~/.local/state/pi-chat` | Both programs would write to one set of chats, settings and images. |
 | The labels on the terminals | `pi-chat.chat`, `pi-chat.tui`, `pi-chat.sync`, `pi-chat.editor` | Herdr-chat would end our hosts, because it doesn't know their chats. |
-| The installed lock extension | `pi-chat-lock.ts` | Installing or updating herdr-chat would replace our copy. |
 
 All other names are still herdr-chat's, so that git can match its fixes to our files.
 Two of them must stay, because herdr-chat's host and its lock extension use them too:
@@ -124,7 +123,7 @@ Two of them must stay, because herdr-chat's host and its lock extension use them
   It tells herdr-chat's extension that this Pi runs in a chat, so the extension does nothing there.
   Our extension `pi-chat-subagents-processes.ts` checks the same variable, so it also shows its lists in herdr-chat's chats.
 
-If both programs have installed their lock extension, Pi loads both copies, and each copy asks for itself.
+If both programs have installed their lock extension, Pi loads both, and each one asks for itself.
 So a person who starts Pi on a session that a chat has open, and who wants to keep Pi open, answers the same question twice.
 
 ## The hidden host pane
@@ -155,8 +154,11 @@ A script has to do this, with the app home in `$HERDR_APP_HOME`, else `~/.config
    The chat names the update by `version`.
    Take it from the tag of the [release](README.md#releases), because `package.json` doesn't have it.
 3. Bind a key to `mod.open:new-pi-chat` in Herdr's `keys.json`.
-4. Copy `extension/herdr-chat-lock.ts` to `~/.pi/agent/extensions/pi-chat-lock.ts`.
-   With it, Pi's TUI refuses to `/resume` a session that a chat has open.
+4. Run `pi install <folder>/extension/herdr-chat-lock.ts`, with the folder that holds `host/`.
+   Pi then loads the extension from there, because the extension uses the host's code.
+   A copy in `~/.pi/agent/extensions/` doesn't find that code, and Pi then refuses to start.
+   With the extension, a chat doesn't open a session that Pi has open in a terminal.
+   Pi's TUI refuses to `/resume` a session that a chat or another Pi has open.
    If Pi starts on such a session (`pi --session <file>`, `-c`), it asks whether to quit.
 5. Copy `extension/pi-chat-subagents-processes.ts` to `~/.pi/agent/extensions/`.
    With it, a chat lists the running subagents and workflows of [pi-subagents](https://github.com/tintinweb/pi-subagents) and the running processes of [pi-processes](https://github.com/aliou/pi-processes) above the composer.

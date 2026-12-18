@@ -8,7 +8,7 @@ import { chmodSync, copyFileSync, mkdirSync, writeFileSync, rmSync, realpathSync
 import { dirname, join, relative } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
-import { startHost, idle, sleep, piSession, text, Host, FAKE_PI } from "./harness.ts";
+import { startHost, startTerminalPi, idle, sleep, piSession, text, Host, FAKE_PI } from "./harness.ts";
 import { Attachments } from "../../host/attachments.ts";
 import { Chat } from "../../host/chat.ts";
 import { PiAdapter } from "../../host/providers/pi/adapter.ts";
@@ -274,6 +274,49 @@ test("conflict: a lock naming the holder's terminal is refused with it; Pi opens
   }
 });
 
+test("conflict: Pi in a terminal has the session open: the chat says so and doesn't open it; once Pi has quit, resume opens it with Pi's messages", async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-cf-terminal-")));
+  const session = join(dir, "sessions", "chat.jsonl");
+  const tui = await startTerminalPi({ dir, cwd: dir }, [FAKE_PI, "--session", session]);
+  await tui.prompt("first in the TUI");
+  const h = await startHost({ name: "cf-terminal", dir, speed: 4, session });
+  try {
+    const c = h.client;
+    await c.waitFor((x) => x.state.phase === "conflict", 10_000, "conflict");
+    assert.deepEqual(c.state.conflict, { chat: null, terminal: "t-pi", pid: tui.pi.pid });
+    await assert.rejects(c.req("send", { text: "hi" }), new RegExp(`open in Pi outside a chat \\(terminal t-pi, pid ${tui.pi.pid}\\)\\. Quit it there`));
+    await tui.prompt("second in the TUI");
+    await tui.quit();
+    await c.req("resume");
+    await c.waitFor(idle, 10_000);
+    assert.deepEqual(h.items("user").map((i) => i.text), ["first in the TUI", "second in the TUI"]);
+    assert.equal(readLock(session)!.chat, "c-test");
+    h.artifact("conflict-terminal");
+  } finally {
+    await h.stop();
+  }
+});
+
+test("conflict: Pi in a terminal opens a session that a chat has, and stays: the chat keeps the lock, and Pi takes it with its next message once the chat has closed", async () => {
+  const h = await startHost({ name: "cf-terminal-second", speed: 4 });
+  try {
+    await h.client.waitFor(idle, 10_000);
+    await h.client.req("send", { text: "from the chat" });
+    await h.client.waitFor(answered("from the chat"), 5000);
+    const file = h.client.state.sessionFile;
+    const tui = await startTerminalPi(h, [FAKE_PI, "--session", file]);
+    await tui.prompt("beside the chat");
+    assert.equal(readLock(file)!.pid, h.proc.pid);
+    await h.stop();
+    await tui.prompt("without the chat");
+    assert.equal(readLock(file)!.pid, tui.pi.pid);
+    await tui.quit();
+    assert.equal(readLock(file), null);
+  } finally {
+    await h.stop();
+  }
+});
+
 test("conflict: a lock that doesn't name a chat is held outside any chat: take_over can't end its holder, and works once it is gone", async () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-cf-outside-")));
   const session = join(dir, "sessions", "chat.jsonl");
@@ -403,7 +446,7 @@ test("switch_session: an extension may ask the person first: the chat keeps both
   writeFileSync(process.env.FAKE_PI_SCENARIO, JSON.stringify({ beforeSwitch: [{ dialog: { method: "confirm", title: "Leave this session?" } }] }));
   // The chat runs in the test's own process, where the test can let an hour pass at once.
   const chat = new Chat({
-    chat: "c-a", cwd: dir, session: own, terminal: null, log: () => {},
+    chat: "c-a", cwd: dir, session: own, log: () => {},
     adapter: new PiAdapter({ cwd: dir, command: FAKE_PI, args: [] }), attachments: new Attachments(join(dir, "attachments")),
   });
   const until = async (done: () => unknown) => { while (!done()) await new Promise((r) => setImmediate(r)); };
@@ -477,7 +520,7 @@ test("conflict: Pi itself opens a session that another chat has (a `--session` i
     assert.equal(readLock(file)!.chat, "c-a", "chat A keeps the session");
     const [pi] = a.piCommands().filter((x) => x.type === "_start" && x.ppid === b!.proc.pid);
     assert.equal(pidAlive(pi.pid), false, "B's Pi is gone");
-    await assert.rejects(b.client.req("new_session"), /opened a session that another chat has, instead of a new one/);
+    await assert.rejects(b.client.req("new_session"), /opened a session that another Pi has open, instead of a new one/);
     assert.equal(b.client.state.phase, "conflict");
     await b.client.req("take_over");
     await b.client.waitFor(answered("hi"), 10_000, "chat B has the session's history");

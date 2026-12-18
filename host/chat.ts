@@ -14,7 +14,7 @@ import { splitSkills, typedText } from "./skill.ts";
 import { parseHcEnvelope } from "./sender.ts";
 import type { SkillLead, SkillRef } from "./skill.ts";
 import type { Command } from "./commands.ts";
-import { takeLock, releaseLock, lockHolder, pidAlive, processStamp, readRegistry } from "./registry.ts";
+import { takeLock, releaseLock, lockHolder, pidAlive, readRegistry } from "./registry.ts";
 import type { LockInfo } from "./registry.ts";
 import { ChatClient } from "./client.ts";
 import { FileIndex } from "./files.ts";
@@ -35,6 +35,8 @@ const MAX_SNAPSHOT_BYTES = 6 * 1024 * 1024;
 const SEND_REPLY_WAIT_MS = 1500;
 const STARTUP_DIALOG_HINT_MS = 10_000;
 const STARTUP_TIMEOUT_MS = 45_000;
+/** How long `resume` waits for the TUI to end. Herdr ends the program of a terminal that it closes within about a second. */
+const TUI_END_MS = 3000;
 const COMMAND_HINT_MS = 10_000;
 /** The error for a request that stops the agent, if another request starts or stops an agent before the old one is gone. */
 const REPLACED = "Another request replaced this one while Pi was stopping.";
@@ -113,7 +115,6 @@ export type ChatOptions = {
   cwd: string;
   session: string | null;
   adapter: PiAdapter;
-  terminal: string | null;
   /** Where images from tool results and user messages are saved (<stateDir>/images/<chat>). */
   imageDir?: string | null;
   /** The composer's pasted and dropped images (<stateDir>/attachments/<chat>). The folder outlives this host: main.ts removes it once the chat's pane is gone. */
@@ -405,7 +406,7 @@ export class Chat {
   private conflictText(c: Conflict): string {
     if (c.chat === this.opts.chat) return `This session is open in a second host of this chat (pid ${c.pid}).`;
     if (c.chat) return `This session is open in another chat${c.terminal ? ` (terminal ${c.terminal})` : ""}.`;
-    return `This session is open in Pi outside a chat (pid ${c.pid}).`;
+    return `This session is open in Pi outside a chat (${c.terminal ? `terminal ${c.terminal}, ` : ""}pid ${c.pid}).`;
   }
 
   private conflictWayOut(c: Conflict): string {
@@ -535,9 +536,8 @@ export class Chat {
 
   /** Takes the session's lock, unless another live process holds it: returns that one. Throws if the lock can't be taken. */
   private takeLock(file: string): Conflict | null {
-    const stamp = processStamp(process.pid);
     try {
-      return conflictWith(takeLock(file, { pid: process.pid, chat: this.opts.chat, terminal: this.opts.terminal, startedAt: Date.now(), stamp: stamp === "gone" ? null : stamp }));
+      return conflictWith(takeLock(file, this.opts.chat));
     } catch (e) {
       throw new Error(`Can't open this session, because the chat can't lock it: ${errText(e)}`, { cause: e });
     }
@@ -706,6 +706,8 @@ export class Chat {
         this.set({ title: ev.text ? stripAnsi(ev.text) : null });
         return;
       case "extension_ui_cleared":
+        // Like Pi's terminal UI, this doesn't answer the old session's asks: their extensions have ended.
+        this.clearDialogs(false);
         this.clearExtensionUi();
         return;
       case "editor_text":
@@ -1367,7 +1369,7 @@ export class Chat {
       this.start(null);
       await this.whenStarted();
       const phase = this.state.phase as Phase; // start() changed it
-      if (phase === "conflict") throw new Error("Pi opened a session that another chat has, instead of a new one. The arguments in `pi.args` make it do so.");
+      if (phase === "conflict") throw new Error("Pi opened a session that another Pi has open, instead of a new one. The arguments in `pi.args` make it do so.");
       return;
     }
     const agent = this.requireAgent();
@@ -1562,6 +1564,16 @@ export class Chat {
     return this.processHolder(this.state.handoff?.argv ?? []);
   }
 
+  /** Waits until `tuiHolder` finds no TUI process, for up to TUI_END_MS. Returns the pid of one that still runs then. */
+  private async waitForTuiEnd(): Promise<number | null> {
+    const t0 = Date.now();
+    for (;;) {
+      const pid = await this.tuiHolder();
+      if (pid === null || Date.now() - t0 > TUI_END_MS) return pid;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  }
+
   /** A process whose argv names the TUI's session (its last argument) and the agent's program. */
   private processHolder(argv: string[]): Promise<number | null> {
     const token = argv.at(-1);
@@ -1615,27 +1627,34 @@ export class Chat {
   /**
    * Restarts the agent on the session. After a hand-off: on the session the
    * TUI ended on (a fork or /resume there), when it reported one. `auto`: the
-   * hand-off watch saw the TUI end.
+   * hand-off watch saw the TUI end. Without it, the TUI may be ending just now:
+   * "Return to chat" closes its terminal and resumes at the same moment. If the
+   * TUI runs on and holds the session's lock, the hand-off goes on too.
    */
   async resume(opts: { auto?: boolean } = {}): Promise<void> {
     this.stopHandoffWatch();
-    const fromHandoff = this.state.phase === "handoff";
+    const handoff = this.state.phase === "handoff" ? this.state.handoff : null;
     let file = this.state.sessionFile;
-    if (fromHandoff) {
-      const since = this.state.handoff?.since;
-      const holder = opts.auto ? null : await this.tuiHolder();
+    if (handoff) {
+      const tui = opts.auto ? null : await this.waitForTuiEnd();
       // Another request, such as a second click, has ended this hand-off meanwhile: wait for the agent that it started.
-      if (this.state.handoff?.since !== since) return this.whenStarted();
+      if (this.state.handoff?.since !== handoff.since) return this.whenStarted();
       const r = this.readHandoffFile();
+      const last = typeof r?.sessionFile === "string" && existsSync(r.sessionFile) ? r.sessionFile : file;
+      if (tui && last && lockHolder(last, this.opts.chat)?.pid === tui) {
+        this.watchHandoff();
+        throw new Error(`Pi still has this session open in the terminal UI${handoff.terminal ? ` (terminal ${handoff.terminal})` : ""}. Quit it there to come back.`);
+      }
       const hf = this.handoffPath();
       if (hf) rmSync(hf, { force: true });
-      if (typeof r?.sessionFile === "string" && r.sessionFile !== file && existsSync(r.sessionFile)) {
-        file = r.sessionFile;
+      if (last !== file) {
+        file = last;
         this.set({ sessionFile: file });
         this.opts.onSessionFile?.(file);
         this.notice("info", "Continuing on the session the terminal UI ended on.");
       }
-      if (holder) this.notice("warning", `Pi's terminal UI is still running (pid ${holder}). Quit it there: two Pi processes writing one session corrupt it.`);
+      // It doesn't have the session's lock: it may run without the lock extension.
+      if (tui) this.notice("warning", `Pi's terminal UI is still running (pid ${tui}). Quit it there: two Pi processes writing one session corrupt it.`);
       this.set({ handoff: null });
     }
     this.start(file);

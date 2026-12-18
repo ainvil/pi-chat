@@ -107,6 +107,7 @@ images, the agent), `serve` claims the chat (`host/claim.ts`):
 Two Pi processes that write one session file corrupt it, and Pi doesn't lock the file.
 So the host writes a lock beside it, `<session>.herdr-chat.lock` (`host/registry.ts` `takeLock`): `{pid, chat, terminal, startedAt, stamp}`.
 The `stamp` is the process's start time, like a claim's `started`.
+The `terminal` is the process's `$HC_TERMINAL_ID`, or null outside Herdr.
 
 - A host takes the lock before its Pi opens the session, both when it starts Pi and at `switch_session`.
   It removes the lock once its Pi has ended or has left the session.
@@ -124,6 +125,16 @@ The `stamp` is the process's start time, like a claim's `started`.
 - Pi can also open a session by itself, through an extension's command or a `--continue` in the user's Pi arguments.
   If the host can't have the lock of that session, it stops Pi, and the chat is in phase `conflict` or `error`, as above.
   The host learns of a switch by an extension's command only when it next asks Pi for its state.
+- Pi outside a chat, as in a terminal, takes the same lock if it has the extension `extension/herdr-chat-lock.ts`.
+  The lock's `chat` is then null.
+  Pi takes the lock when it opens a session.
+  If the session's folder doesn't exist yet, Pi takes the lock when the first run starts.
+  Pi removes the lock when it ends or opens another session, but keeps it through `/reload`.
+  If another live process has the lock, Pi refuses a `/resume` into that session.
+  If Pi starts on such a session, it asks whether to quit.
+  If the user stays, Pi warns again at each run.
+  Without a UI (`pi -p`), Pi only prints an error, and then goes on.
+  If Pi can't write the lock, it shows the error, and goes on too.
 
 ## Records: client → host
 
@@ -449,7 +460,7 @@ conflict: { chat: string | null; terminal: string | null; pid: number } | null;
   // start time the lock records, `stamp`). chat may be this same chat: a second host of it, whose claim
   // this one didn't see ("One host per chat": it's in another state dir, or was deleted), which the mod's
   // sweep ends. If that lock has no `stamp`, its pid must still run `serve --chat` for the chat;
-  // chat: null = the lock doesn't name a chat
+  // chat: null = Pi has the session open outside a chat, as in a terminal (extension/herdr-chat-lock.ts)
 queue: { steering: string[]; followUp: string[];
          steeringFrom?: (string | null)[]; followUpFrom?: (string | null)[] };
   // aligned with the texts: the `from` of an `hc send` report (e.g. "t7 review"), null = the user. Present only when some entry has a sender.
@@ -462,9 +473,9 @@ queue: { steering: string[]; followUp: string[];
 |---|---|---|---|
 | `handoff` | | `{sessionFile, argv}` | as before, plus: `state.handoff` is set and the host watches the hand-off. Pi's argv is now `["env", "HERDR_CHAT_HANDOFF=<stateDir>/handoff/<chat>.json", "pi", "--session", <file>]`. Asking again during a hand-off returns the same argv. Refused in `conflict` |
 | `handoff_started` | `terminal` (the TUI terminal's hc address) | `{}` | from then on the host polls `hc get <terminal> --json` every 2 s. Idempotent: a reloaded mod can send it again. Error if not in a hand-off |
-| `resume` | | `{}` | works at any time. From a hand-off: reads `<stateDir>/handoff/<chat>.json`; if its `sessionFile` differs and exists, resumes that one (registry updated, an info notice). If the TUI still runs, resumes anyway with a warning notice. In `conflict`: re-checks, stays in conflict (no error) if still held |
-| `take_over` | | `{}` | in `conflict` with another chat: connects to it through its registry, sends `shutdown` (unless that host is already ending), waits for its pid to exit (15 s), then opens the session. Errors: "…outside a chat (pid N). Quit it there, then use resume." when `conflict.chat` is null; "Can't reach the other chat…" / "…did not close…" |
-| `new_session` | | `{}` | in `conflict`: leaves it and starts a new session. Fails if the user's Pi arguments (`--continue`) make Pi open a session that another chat has |
+| `resume` | | `{}` | works at any time. From a hand-off: reads `<stateDir>/handoff/<chat>.json`; if its `sessionFile` differs and exists, resumes that one (registry updated, an info notice). Waits up to 3 s for the TUI to end. If it still runs then: an error if it holds the session's lock, and the hand-off goes on; else resumes anyway with a warning notice. In `conflict`: re-checks, stays in conflict (no error) if still held |
+| `take_over` | | `{}` | in `conflict` with another chat: connects to it through its registry, sends `shutdown` (unless that host is already ending), waits for its pid to exit (15 s), then opens the session. Errors: "…outside a chat (terminal t7, pid N). Quit it there, then use resume." when `conflict.chat` is null; "Can't reach the other chat…" / "…did not close…" |
+| `new_session` | | `{}` | in `conflict`: leaves it and starts a new session. Fails if the user's Pi arguments (`--continue`) make Pi open a session that another Pi has open |
 | `switch_session` | `path` | `{}` | a path another chat holds → stops the agent, phase `conflict` on that path (timeline emptied). In `conflict`: tries `path` |
 
 ## Requests that overlap a restart

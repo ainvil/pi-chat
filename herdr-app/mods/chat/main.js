@@ -2042,7 +2042,7 @@ export default class HerdrChat extends View {
     }
     if (s.phase === "conflict") {
       const k = s.conflict ?? {};
-      const where = k.chat ? "another chat" : `another Pi${k.pid ? ` (pid ${k.pid})` : ""}`;
+      const where = k.chat ? "another chat" : `another Pi${k.pid ? ` (${k.terminal ? `terminal ${k.terminal}, ` : ""}pid ${k.pid})` : ""}`;
       if (!k.chat) return row(t.blocked, icon("alert", 13), `This session is open in ${where}. Quit it there, then check again.`,
         [["conflict-again", "Check again", "restart"]]);
       return row(t.blocked, icon("alert", 13), `This session is open in ${where}. Two writers would corrupt it.`,

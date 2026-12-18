@@ -126,7 +126,7 @@ export type NormalizedEvent = Common &
     | { type: "status"; key: string; text: string | null }
     | { type: "widget"; key: string; placement: "aboveEditor" | "belowEditor"; lines: string[] | null }
     | { type: "title"; text: string | null }
-    /** The old session's extensions have ended: every status, every widget and the title go. What the new session's have set comes after it. */
+    /** The old session's extensions have ended: every status, every widget, the title and every open ask go. What the new session's have set and asked comes after it. */
     | { type: "extension_ui_cleared" }
     | { type: "editor_text"; text: string | null }
     /** `once: "run"`: at most one such notice per run. */
