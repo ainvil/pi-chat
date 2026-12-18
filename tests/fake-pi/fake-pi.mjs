@@ -581,6 +581,18 @@ function runScenario() {
     wake(run);
   }
 
+  // Opens another session with `open`, then answers with `reply`. As in Pi, the old session's extensions end before that
+  // and the new session's start after it, all before the reply. Other commands are answered meanwhile.
+  // A scenario without such steps gets it all at once, because `handoff.test.ts` sends a prompt right behind `new_session`.
+  function changeSession(open, reply) {
+    stopRun(async () => {
+      if (scenario.sessionShutdown) await runSteps(scenario.sessionShutdown, makeCtx("extension"));
+      open();
+      if (scenario.sessionStart) await runSteps(scenario.sessionStart, makeCtx("extension"));
+      reply();
+    });
+  }
+
   function enqueue(kind, text, images) {
     (kind === "followUp" ? S.followUp : S.steering).push({ text, images });
     emitQueue();
@@ -722,21 +734,19 @@ function runScenario() {
     },
     new_session(rec) {
       if (scenario.cancelNewSession) return respond(rec.id, "new_session", { cancelled: true });
-      stopRun(() => {
+      changeSession(() => {
         S.sessionName = null;
         openSession(undefined);
         S.lastUsage = null;
-        respond(rec.id, "new_session", { cancelled: false });
-      });
+      }, () => respond(rec.id, "new_session", { cancelled: false }));
     },
     switch_session(rec) {
       const p = rec.sessionPath;
       if (!p || (!existsSync(p) && !scenario.sessions?.[p])) return respond(rec.id, "switch_session", undefined, `Session not found: ${p}`);
-      stopRun(() => {
+      changeSession(() => {
         S.sessionName = scenario.sessions?.[p]?.name ?? null;
         openSession(p, scenario.sessions?.[p]?.history);
-        respond(rec.id, "switch_session", { cancelled: false });
-      });
+      }, () => respond(rec.id, "switch_session", { cancelled: false }));
     },
     // Pi's fork: the person's messages (entry ids from the session file), and a
     // new session file holding what came before one of them (Pi switches to it).
@@ -748,7 +758,7 @@ function runScenario() {
       const i = entries.findIndex((e) => e.id === rec.entryId && e.message.role === "user");
       if (i < 0) return respond(rec.id, "fork", undefined, `Entry not found: ${rec.entryId}`);
       if (scenario.cancelFork) return respond(rec.id, "fork", { text: "", cancelled: true });
-      stopRun(() => {
+      changeSession(() => {
         const parent = S.sessionFile;
         S.sessionName = null;
         openSessionFile(undefined);
@@ -759,8 +769,7 @@ function runScenario() {
         }
         for (const e of entries.slice(0, i)) persist(e.message);
         S.lastUsage = null;
-        respond(rec.id, "fork", { text: textOfContent(entries[i].message.content), cancelled: false });
-      });
+      }, () => respond(rec.id, "fork", { text: textOfContent(entries[i].message.content), cancelled: false }));
     },
     set_session_name(rec) {
       S.sessionName = rec.name || null;
