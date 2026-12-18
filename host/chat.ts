@@ -783,10 +783,7 @@ export class Chat {
    */
   private dropQueue(): void {
     const q = this.agentQueue;
-    const texts = [...q.steering, ...q.followUp].map((x) => parseHcEnvelope(x).text);
-    // None of the queue will be echoed now.
-    for (const id of [...q.steeringIds, ...q.followUpIds]) if (id) this.unconfirmed.delete(id);
-    this.agentQueue = NO_QUEUE;
+    const texts = this.forgetQueue(q, [...q.steering, ...q.followUp]);
     if (texts.length) this.returnToComposer(texts);
     this.returnHeld();
     this.publishQueue();
