@@ -124,7 +124,8 @@ The `terminal` is the process's `$HC_TERMINAL_ID`, or null outside Herdr.
   On a file system without hard links, two hosts can still both take the lock.
 - Pi can also open a session by itself, through an extension's command or a `--continue` in the user's Pi arguments.
   If the host can't have the lock of that session, it stops Pi, and the chat is in phase `conflict` or `error`, as above.
-  The host learns of a switch by an extension's command only when it next asks Pi for its state.
+  Pi doesn't say that it has opened another session, so the host asks Pi for its state after each extension's command.
+  If Pi is on another session, the chat shows that session, as after `/new`.
 - Pi outside a chat, as in a terminal, takes the same lock if it has the extension `extension/herdr-chat-lock.ts`.
   The lock's `chat` is then null.
   Pi takes the lock when it opens a session.

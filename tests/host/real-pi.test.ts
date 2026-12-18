@@ -494,6 +494,59 @@ test("real pi: after /new, /resume and /fork, the chat shows only what the new s
   }
 });
 
+test("real pi: an extension's command that starts a new session moves the chat there, and /reload keeps it there", real, async () => {
+  // The /handoff command is the one in pi's docs (extensions.md, "Session replacement lifecycle and footguns"); /fresh only starts the session.
+  const h = await start("extension-new-session", { "extensions/handoff.ts": `export default (pi) => {
+    pi.registerCommand("fresh", { handler: async (_args, ctx) => { await ctx.newSession(); } });
+    pi.registerCommand("handoff", { handler: async (_args, ctx) => {
+      await ctx.newSession({ withSession: async (ctx) => { await ctx.sendUserMessage("Continue from the replacement session"); } });
+    } });
+  };` });
+  try {
+    const c = h.client;
+    await ask(h, "first message");
+    const first = c.state.sessionFile;
+    await c.req("send", { text: "/fresh" });
+    await c.waitFor((x) => idle(x) && x.state.sessionFile !== first && !x.items.length, 10_000, "/fresh: the new session");
+    const second = c.state.sessionFile;
+    await ask(h, "second message");
+    await c.req("send", { text: "/reload" });
+    await c.waitFor((x) => idle(x) && x.items.length === 2, 20_000, "reloaded");
+    assert.equal(c.state.sessionFile, second);
+    assert.deepEqual(shown(c.items), [["user", "second message"], ["assistant", '["second message"]']]);
+
+    await c.req("send", { text: "/handoff" });
+    await c.waitFor((x) => idle(x) && x.state.sessionFile !== second && x.items.length === 2, 20_000, "/handoff: the new session");
+    const third = c.state.sessionFile;
+    await c.req("send", { text: "/reload" });
+    await c.waitFor((x) => idle(x) && x.items.length === 2, 20_000, "reloaded");
+    assert.equal(c.state.sessionFile, third);
+    assert.deepEqual(shown(c.items), [["user", "Continue from the replacement session"], ["assistant", '["Continue from the replacement session"]']]);
+  } finally {
+    await h.stop();
+  }
+});
+
+test("real pi: an extension's command that starts a run in its new session without waiting for it: the chat shows the run until it ends", real, async () => {
+  // As /handoff in pi's docs, but the command doesn't wait for the message it sends. The run lasts while `sleep 2` runs.
+  const h = await start("extension-unawaited-run", { "extensions/later.ts": `export default (pi) => {
+    pi.registerCommand("later", { handler: async (_args, ctx) => {
+      await ctx.newSession({ withSession: async (ctx) => { void ctx.sendUserMessage('bash {"command":"sleep 2"}'); } });
+    } });
+  };` });
+  try {
+    const c = h.client;
+    await ask(h, "first message");
+    const first = c.state.sessionFile;
+    await c.req("send", { text: "/later" });
+    await c.waitFor((x) => x.state.sessionFile !== first, 10_000, "the new session");
+    assert.equal(c.state.phase, "working");
+    await c.waitFor((x) => idle(x) && x.items.some((i: any) => i.kind === "assistant" && i.text === "Done."), 20_000, "the run's end");
+  } finally {
+    await h.stop();
+  }
+});
+
 test("real pi: after /new, /resume and /fork, the chat shows the notice and the error of an extension that starts", real, async () => {
   // As in pi's example claude-rules.ts, the extension shows a notice as a session starts. Then it fails.
   // The old session's extension shows a notice as it ends. The chat drops that notice after the change.
