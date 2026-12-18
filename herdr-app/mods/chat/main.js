@@ -35,7 +35,7 @@ import { bare, machineOf, qualify } from "./machine.js";
 import { getDoc, hideHost, locate } from "./hostpane.js";
 import { SHORTCUTS, actionName, chordOf, errors as keyErrors, keyHint, loadShortcuts, shortcuts, withKey } from "./shortcuts.js";
 import { keepKeys } from "./keymap.js";
-import { Connection, NotTaken, readConfig, readRegistry, registeredHost, runsHost } from "./connection.js";
+import { Connection, NotTaken, protocolGap, readConfig, readRegistry, registeredHost, runsHost } from "./connection.js";
 import { Store } from "./store.js";
 import { Timeline } from "./timeline.js";
 import { lineOf, row, toolOutput } from "./cards.js";
@@ -1654,6 +1654,11 @@ export default class HerdrChat extends View {
       case "conflict:take": return this.fire("take_over", {}, cx);
       case "statuses": return this.setStatusesOpen(!this.statusesOpen, cx);
       case "update:restart": this.updater.want(); break;
+      case "protocol:restart": {
+        const host = this.conn.hostTerminal();
+        if (host) this.replaceHost(host, "update", cx);
+        break;
+      }
       case "branch": {
         const what = this.store.state.git?.name;
         if (!what) return;
@@ -2039,6 +2044,11 @@ export default class HerdrChat extends View {
     if (c.status === "stopped") return row(t.blocked, icon("alert", 13), "The chat's host stopped. The session is kept.", restart("Restart"));
     if (c.status === "unreachable") return row(t.blocked, spinner(12), `${c.error} The chat connects again once the server answers.`);
     if (c.status === "failed") return row(t.ansi1, icon("alert", 13), c.error ?? "Couldn't start the host", restart("Retry"));
+    if (c.status === "incompatible") {
+      // An updated server needs a new host; an updated computer reloads the chat by itself.
+      const button = c.gap?.hostOlder && c.hostTerminal();
+      return row(t.ansi1, icon("alert", 13), c.error, button ? [["protocol-restart", "Restart", "protocol:restart"]] : []);
+    }
     if (c.status === "starting") return row(t.muted, spinner(12), "Starting Pi…");
     if (c.status === "connecting" && !this.store.loaded) return row(t.muted, spinner(12), c.error ? `Connecting… (${c.error})` : "Connecting…");
     if (c.status === "reconnecting" || c.status === "connecting") return row(t.blocked, spinner(12), "Reconnecting…");
@@ -2059,6 +2069,8 @@ export default class HerdrChat extends View {
     }
     const u = this.updater.bar(c.welcome);
     if (u) return row(t.muted, icon("rotate", 13), u.text, u.button ? [["update-restart", "Restart", "update:restart"]] : []);
+    const gap = c.status === "connected" ? protocolGap(c.welcome?.v, this.place?.machine ?? null) : null;
+    if (gap) return row(t.muted, icon("info", 13), gap.text);
     return null;
   }
 

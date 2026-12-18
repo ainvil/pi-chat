@@ -93,6 +93,10 @@ export class Host {
   /** What the view asked for, in order. */
   asked: [op: string, args: Record<string, any>][] = [];
   build = { version: "1.0.0", build: "b1" };
+  /** The protocol version that the host speaks (protocol.md "Versions"). */
+  v: number = PROTOCOL;
+  /** Whether it refuses a client too far from its version; hosts from before version checks don't. */
+  checksVersion = true;
   pid = 4242;
   port = 4100;
   connections = 0;
@@ -130,10 +134,14 @@ export class Host {
   private async receive(socket: Socket, rec: any): Promise<void> {
     if (rec.t === "hello") {
       if (rec.token !== "secret") return socket.end();
+      if (this.checksVersion && !(Math.abs(rec.v - this.v) <= 1)) {
+        socket.send(JSON.stringify({ t: "refused", v: this.v, reason: "another version" }));
+        return socket.end();
+      }
       this.socket = socket;
       this.seq = 0;
       this.connections++;
-      this.send({ t: "welcome", v: 1, chat: this.chat, host: { pid: this.pid, ...this.build } });
+      this.send({ t: "welcome", v: this.v, chat: this.chat, host: { pid: this.pid, ...this.build } });
       this.send({ t: "snapshot", seq: ++this.seq, state: this.state, items: this.items, hasOlder: this.hasOlder });
     }
     if (rec.t !== "req") return;
@@ -196,6 +204,8 @@ export type ChatOptions = {
   width?: number;
   height?: number;
 };
+
+const { PROTOCOL } = await import("../../herdr-app/mods/chat/connection.js");
 
 const registry = (chat: string): string => `${app.appHome}/data/pi-chat/chats/${chat}.json`;
 
