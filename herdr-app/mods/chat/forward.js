@@ -52,13 +52,33 @@ const logName = (server) => `ssh-${server.id}.log`;
 const logPath = (server) => `${stateDir()}/${logName(server)}`;
 
 /** What the shared ssh has written into its file, as bytes: none if it has no file. */
-const logBytes = (server) => fs.readFile(logPath(server)).catch(() => new Uint8Array());
+const logBytes = async (server) => ((await fs.exists(logPath(server))) ? fs.readFile(logPath(server)) : new Uint8Array());
 
 /** What the shared ssh has written into its file from byte `from` on. */
 async function readLog(server, from = 0) {
   const bytes = await logBytes(server);
-  // A file shorter than `from` was emptied meanwhile (checkHost), so all it holds is new.
+  // A file shorter than `from` was emptied meanwhile (readingLog), so all it holds is new.
   return Buffer.from(bytes.subarray(bytes.length < from ? 0 : from)).toString("utf8").replace(/\r/g, "");
+}
+
+// Server id → the number of calls that read the shared ssh's file now. The last one to end empties the file: a chat
+// whose host is gone checks it again every two seconds, and each check adds a line.
+const readers = new Map();
+
+/** Calls `use`, and empties the shared ssh's file once no other call reads it. */
+async function readingLog(server, use) {
+  readers.set(server.id, (readers.get(server.id) ?? 0) + 1);
+  try {
+    return await use();
+  } finally {
+    const left = readers.get(server.id) - 1;
+    if (left) readers.set(server.id, left);
+    else {
+      readers.delete(server.id);
+      // The ssh appends, so it goes on at the start.
+      if (await fs.exists(logPath(server))) await fs.writeFile(logPath(server), "");
+    }
+  }
 }
 
 // The same answer comes from a server that allows no forwards and from one that allows forwards to other ports only.
@@ -90,12 +110,14 @@ async function findServer(name) {
 async function checkOrOpen(server) {
   // Without this check, ssh would start a shell on the server if the connection is open already, even with -N.
   if ((await askSsh(server, "check")).code === 0) return;
-  // A new ssh starts a new file, so the file only holds what the ssh that runs now has said.
-  await fs.unlink(logPath(server)).catch(() => {});
-  let r = await ssh(server, [...LOGIN, ...SHARED, "-E", logName(server)]);
+  let r = await readingLog(server, async () => {
+    // A new ssh starts a new file, so the file only holds what the ssh that runs now has said.
+    if (await fs.exists(logPath(server))) await fs.unlink(logPath(server));
+    const login = await ssh(server, [...LOGIN, ...SHARED, "-E", logName(server)]);
+    // Why the login failed is in the file. What a ProxyCommand says goes to stderr, as before.
+    return login.code === 0 ? login : { ...login, stderr: (await readLog(server)) + login.stderr };
+  });
   if (r.code === 0) return;
-  // Why the login failed is in the file. What a ProxyCommand says goes to stderr, as before.
-  r = { ...r, stderr: (await readLog(server)) + r.stderr };
   // With ControlPersist, ssh doesn't pass on what a ProxyCommand or a jump host says. So log in again without it, to
   // learn why that one failed.
   if (r.stderr.includes(PROXIED)) {
@@ -132,10 +154,6 @@ async function openForward(server, hostPort) {
   }
 }
 
-// Server id → the number of checks of a host on it that run now. The last one to end empties the shared ssh's file:
-// a chat whose host is gone checks it again every two seconds, and each check adds a line.
-const checks = new Map();
-
 /**
  * Throws if the host doesn't answer. Without this check, each try to connect to a host that hangs would leave a
  * connection behind in the shared ssh. In the end, that ssh would run out of open files, and no chat on the server
@@ -146,8 +164,7 @@ async function checkHost(server, hostPort) {
   const fail = (reason) => {
     throw new Error(`The chat can't reach its host on ${server.name}: ${reason}`);
   };
-  checks.set(server.id, (checks.get(server.id) ?? 0) + 1);
-  try {
+  await readingLog(server, async () => {
     const from = (await logBytes(server)).length;
     // This ssh opens a connection to the host and sends nothing (-n). A host that works closes such a connection at
     // once. If the host hangs, exec() stops this ssh at the time limit, and the shared ssh then closes the connection.
@@ -161,14 +178,7 @@ async function checkHost(server, hostPort) {
     // The shared ssh has written its line by the time this ssh ends. If chats on the server check their hosts at the
     // same moment, each also reads the others' lines.
     fail(refusals(await readLog(server, from)) || errorText(r, "ssh -W"));
-  } finally {
-    const left = checks.get(server.id) - 1;
-    if (left) checks.set(server.id, left);
-    else {
-      checks.delete(server.id);
-      await fs.writeFile(logPath(server), "").catch(() => {}); // the ssh appends, so it goes on at the start
-    }
-  }
+  });
 }
 
 /**
