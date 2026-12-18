@@ -218,6 +218,15 @@ function runScenario() {
     extensionEvent("session_start", { reason });
   }
 
+  function canSwitchTo(path) {
+    return !!path && (existsSync(path) || !!scenario.sessions?.[path]);
+  }
+
+  function openSwitched(path) {
+    S.sessionName = scenario.sessions?.[path]?.name ?? null;
+    replaceSession("resume", () => openSession(path, scenario.sessions?.[path]?.history));
+  }
+
   function openNewSession() {
     S.sessionName = null;
     replaceSession("new", () => openSession(undefined));
@@ -511,16 +520,15 @@ function runScenario() {
       // An extension's awaited `sendUserMessage`: a run with this message, done before the next step.
       await startRun({ text: String(step.prompt) });
     } else if (step.newSession) {
-      // An extension command's `ctx.newSession()`: as new_session, but Pi tells the client nothing in RPC mode.
-      if (scenario.sessionShutdown) await runSteps(scenario.sessionShutdown, makeCtx("extension"));
-      openNewSession();
-      if (scenario.sessionStart) await runSteps(scenario.sessionStart, makeCtx("extension"));
+      // An extension command's `ctx.newSession()`. Pi runs it as new_session, but in RPC mode it tells the client nothing.
+      if (!scenario.cancelNewSession) await new Promise((done) => changeSession(openNewSession, done));
     } else if (step.switchSession) {
-      // An extension command's `ctx.switchSession(path)`: as switch_session, and again the client is not told.
-      if (scenario.sessionShutdown) await runSteps(scenario.sessionShutdown, makeCtx("extension"));
-      S.sessionName = null;
-      replaceSession("resume", () => openSession(String(step.switchSession)));
-      if (scenario.sessionStart) await runSteps(scenario.sessionStart, makeCtx("extension"));
+      // An extension command's `ctx.switchSession(path)`. Pi runs it as switch_session, and again the client is not told.
+      const p = String(step.switchSession);
+      if (canSwitchTo(p)) {
+        await runSteps(scenario.beforeSwitch, makeCtx("switch"));
+        await new Promise((done) => changeSession(() => openSwitched(p), done));
+      }
     } else if (step.compaction) {
       const c = step.compaction;
       S.isCompacting = true;
@@ -779,12 +787,9 @@ function runScenario() {
     // beforeSwitch: what an extension's handler does before Pi leaves the session, such as asking the person.
     async switch_session(rec) {
       const p = rec.sessionPath;
-      if (!p || (!existsSync(p) && !scenario.sessions?.[p])) return respond(rec.id, "switch_session", undefined, `Session not found: ${p}`);
+      if (!canSwitchTo(p)) return respond(rec.id, "switch_session", undefined, `Session not found: ${p}`);
       await runSteps(scenario.beforeSwitch, makeCtx("switch"));
-      changeSession(() => {
-        S.sessionName = scenario.sessions?.[p]?.name ?? null;
-        replaceSession("resume", () => openSession(p, scenario.sessions?.[p]?.history));
-      }, () => respond(rec.id, "switch_session", { cancelled: false }));
+      changeSession(() => openSwitched(p), () => respond(rec.id, "switch_session", { cancelled: false }));
     },
     // Pi's fork: the person's messages (entry ids from the session file), and a
     // new session file holding what came before one of them (Pi switches to it).
