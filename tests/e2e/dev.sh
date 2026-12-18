@@ -28,7 +28,7 @@ git -C "$PROJ" init -q && git -C "$PROJ" add -A && git -C "$PROJ" -c user.email=
 MADE=$("$APP" do space.new --name project --folder "$PROJ")
 SPACE=$(echo "$MADE" | python3 -c 'import json,sys; print(json.load(sys.stdin)["space"])')
 SHELL_T=$(echo "$MADE" | python3 -c 'import json,sys; print(json.load(sys.stdin)["terminal"])')
-sleep 1; "$APP" do pane.focus --terminal "$SHELL_T" >/dev/null; sleep 0.3; keys 56:shift
+sleep 1; "$APP" do pane.focus --terminal "$SHELL_T" >/dev/null; sleep 0.3; keys shift
 # Its environment for dev-ctl.sh and the box's verbs, written whole (a reader never sees half of it).
 write_env() {
   { declare -p HERDR_APP_HOME HC_SESSION XDG_STATE_HOME XDG_CONFIG_HOME XDG_DATA_HOME | sed 's/^declare -x/export/'
