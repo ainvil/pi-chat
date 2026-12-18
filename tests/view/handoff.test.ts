@@ -162,8 +162,8 @@ test("while Herdr doesn't list the server's terminals, the chat doesn't take Pi'
   await pass(2_500);
   assert.equal(resumes(chat), 0, "reopened before the app lists them");
   await chat.click("Return to chat");
-  assert.match(chat.text, /Close Pi's terminal UI\?/, "it may still run, so the chat asks");
-  await chat.click("Cancel");
+  assert.match(chat.text, /Herdr doesn't list the terminals of box now/);
+  assert.deepEqual([resumes(chat), app.ran.filter(([name]) => name === "terminal.kill").length], [0, 0], "it may still run, so Pi doesn't start a second time");
   app.terminals = listed;
   await chat.click("Show it");
   await pass(1_000);

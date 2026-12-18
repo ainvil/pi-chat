@@ -1918,7 +1918,7 @@ export default class HerdrChat extends View {
   returnToChat(cx) {
     const term = this.reportedTerminal() ?? this.handoff?.terminal ?? null;
     const live = term && terminals().some((t) => t.address === term && t.state === "live");
-    if (live || (term && !this.listsTerminals())) {
+    if (live) {
       this.confirmClose = Date.now();
       this.debug.mark();
       cx.notify();
@@ -1930,6 +1930,8 @@ export default class HerdrChat extends View {
   closeTui(cx) {
     const term = this.reportedTerminal() ?? this.handoff?.terminal ?? null;
     this.confirmClose = null;
+    // Herdr couldn't end the TUI now, and a resume would start a second Pi on its session.
+    if (term && !this.listsTerminals()) return this.flash(`Herdr doesn't list the terminals of ${this.conn.machine} now, so the chat can't close Pi's terminal UI. Try again in a moment.`, cx);
     if (term) run("terminal.kill", { terminal: term });
     if (this.handoff?.overlay) closeOverlay(this.handoff.overlay);
     this.log(`return to chat${term ? `: closed ${term}` : ""}`);
