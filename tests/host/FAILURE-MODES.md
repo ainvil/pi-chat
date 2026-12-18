@@ -187,6 +187,21 @@ releases a mod's `net` socket once its build reloads or its view closes.
 | An extension's tool or an MCP call gets a title without its arguments, or one of several lines | `tools.test.ts` "a command of several lines" |
 | An extension's status or widget stays after the extension cleared it, or the others move or disappear when the extension changes one | `stream.test.ts` "an extension's status and widget" |
 
+## The lists of running subagents, workflows and processes (`subagents-processes-extension.test.ts`)
+
+| Failure | Test |
+|---|---|
+| The chat doesn't list a running subagent, workflow or process, or still lists one that has ended | "the chat lists each running subagent", "the chat lists each running workflow", "the chat lists each running process" |
+| The chat doesn't list a subagent that is resumed in the foreground, because pi-subagents doesn't send an event when the subagent starts again | "a subagent that is resumed in the foreground" |
+| A process that ignores its stop signal leaves the list while it still runs | "the chat lists each running process" |
+| A process that did not stop in time stays in the list after it has ended, because pi-processes doesn't notice (aliou/pi-processes#184) | "if a process did not stop in time and ends later" |
+| After somebody kills a process that did not stop in time, a newly started process disappears from the list | "it no longer checks a process once" |
+| A process leaves the list while one of its children still runs, or because it belongs to another user | "as long as one of its children runs", "another user's process" |
+| The list also has the subagents that another subagent or a workflow started | "it leaves out the subagents" |
+| A subagent that has no description shows as "Explore · undefined" | "without a description" |
+| The lists stay after `/new` | "all three lists go when the session ends" |
+| A new version of pi-subagents or pi-processes changes its events or its list, and the chat lists nothing | not covered (the tests run with stand-ins for both) |
+
 ## Terminal
 
 | Failure | Test |
