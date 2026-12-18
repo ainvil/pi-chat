@@ -546,8 +546,8 @@ export class Chat {
   }
 
   /**
-   * The agent ended, so its extensions' statuses, widgets and title go.
-   * The next agent doesn't know of them, so it would never clear them.
+   * The extensions ended, with the agent or with their session, so their statuses, widgets and title go.
+   * The extensions that start next don't know of them, so they would never clear them.
    */
   private clearExtensionUi(): void {
     this.set({ statuses: [], widgets: [], title: null });
@@ -667,6 +667,9 @@ export class Chat {
       }
       case "title":
         this.set({ title: ev.text ? stripAnsi(ev.text) : null });
+        return;
+      case "extension_ui_cleared":
+        this.clearExtensionUi();
         return;
       case "editor_text":
         this.set({ editorText: ev.text });
@@ -1301,7 +1304,6 @@ export class Chat {
     } catch {}
     const t = this.newTimeline();
     t.load(this.historyWithSkills(events));
-    // Extension statuses and widgets are UI state; they survive a session change like in the TUI.
     this.replaceTimeline(t);
     this.set({ usage: null, editorText: null, phase: "idle" });
     // Another session: the last one's "done" (or error) isn't this one's.

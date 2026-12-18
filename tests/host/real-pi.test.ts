@@ -465,6 +465,35 @@ test("real pi: what an extension sets shows in the chat, and so does its error",
   }
 });
 
+test("real pi: after /new, /resume and /fork, the chat shows only what the new session's extensions set", real, async () => {
+  // The old session's extension sets the title as it ends, and the new one's sets the status as it starts. Pi answers the host after both.
+  const h = await start("extension-sessions", { "extensions/branch.ts": `export default (pi) => {
+    pi.on("session_start", (_event, { ui }) => ui.setStatus("branch", "main"));
+    pi.on("session_shutdown", (_event, { ui }) => ui.setTitle("Bye"));
+  };` });
+  try {
+    const c = h.client;
+    await ask(h, "one");
+    const first = c.state.sessionFile;
+    const changes: [string, () => Promise<unknown>][] = [
+      ["/new", () => c.req("new_session")],
+      ["/resume", () => c.req("switch_session", { path: first })],
+      ["/fork", async () => c.req("fork", { point: (await c.req("fork_points")).points[0].id })],
+    ];
+    for (const [how, change] of changes) {
+      await c.req("send", { text: "/decorate" });
+      await c.waitFor((x) => x.state.editorText, 10_000, `the composer's text before ${how}`);
+      assert.deepEqual([c.state.statuses.length, c.state.widgets.length, c.state.title], [2, 1, "Release 1.2.3"], `before ${how}`);
+      await change();
+      const { statuses, widgets, title } = c.state;
+      assert.deepEqual({ statuses, widgets, title }, { statuses: [{ key: "branch", spans: [{ text: "main" }] }], widgets: [], title: null }, `after ${how}`);
+    }
+    h.artifact("real-extension-sessions");
+  } finally {
+    await h.stop();
+  }
+});
+
 test("real pi: a run that an extension starts shows who started it", real, async () => {
   const h = await start("extension-run");
   try {
