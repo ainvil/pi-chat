@@ -31,7 +31,9 @@ test("pi: /skill:name shows a pill at once, Pi's expanded echo keeps it, and a r
     // The pill comes from Pi's skill list, which loads just after the agent starts.
     await c.waitFor((x) => idle(x) && x.state.commands.some((m: any) => m.source === "skill" && m.name === "skill:diagnose"), 10_000, "started, its skills listed");
     const sent = c.req("send", { text: "/skill:diagnose the crash\non save" });
-    await c.waitFor((x) => users(x).length === 1, 150, "shown at once");
+    // A host that waited for Pi's echo would show the message after 1000 ms.
+    // An 800 ms window fails that host and leaves room for a busy runner.
+    await c.waitFor((x) => users(x).length === 1, 800, "shown at once");
     assert.deepEqual([users(c)[0].text, users(c)[0].skills], ["the crash\non save", [{ name: "diagnose", command: "skill:diagnose" }]], "a pill before the echo");
     await sent;
     await c.waitFor((x) => idle(x) && x.items.some((i) => i.kind === "assistant" && i.text === "done"), 10_000, "answered");
