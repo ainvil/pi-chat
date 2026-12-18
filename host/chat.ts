@@ -3,7 +3,7 @@
 import { mkdirSync, writeFileSync, rmSync, readFileSync, existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { execFile } from "node:child_process";
-import { commandLines, programName, unwrapEnv } from "./process.ts";
+import { commandLinesWithEnv, hasWord, programName, unwrapEnv } from "./process.ts";
 import { randomUUID } from "node:crypto";
 import { Timeline, toWire } from "./timeline.ts";
 import type { Item, WireItem, UserSource, ImageBlock, NoticeItem } from "./timeline.ts";
@@ -1608,15 +1608,21 @@ export class Chat {
     }
   }
 
-  /** A process whose argv names the TUI's session (its last argument) and the agent's program. */
+  /**
+   * A process of the agent's program that has the hand-off's variable in its environment.
+   * Pi sets its process title to `pi`, so `ps` doesn't show its arguments, but it shows its environment.
+   * The variable (HERDR_CHAT_HANDOFF=<stateDir>/handoff/<chat>.json) names this chat, and Pi's children inherit it.
+   */
   private processHolder(argv: string[]): Promise<number | null> {
-    const token = argv.at(-1);
-    const program = unwrapEnv(argv).argv[0]; // the TUI's own program, past its env (process.ts withEnv)
-    if (!token || !program) return Promise.resolve(null);
+    const { env, argv: cmd } = unwrapEnv(argv);
+    const mark = Object.entries(env).map(([k, v]) => `${k}=${v}`)[0];
+    const program = cmd[0]; // the TUI's own program, past its env (process.ts withEnv)
+    if (!mark || !program) return Promise.resolve(null);
     const names = new Set(["pi", programName(program)]);
-    return commandLines().then((procs) => {
-      for (const { pid, args } of procs) {
-        if (pid === process.pid || !args.includes(token)) continue;
+    return commandLinesWithEnv().then((procs) => {
+      for (const { pid, line } of procs) {
+        if (pid === process.pid || !hasWord(line, mark)) continue;
+        const args = line.split(/\s+/);
         if (args.some((a) => CHAT_HOST.test(a))) continue; // a chat host, not a TUI
         if (args.slice(0, 3).some((a) => names.has(programName(a)))) return pid;
       }

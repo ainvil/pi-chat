@@ -9,6 +9,8 @@ import { pathToFileURL } from "node:url";
 
 const VERSION = "1.5.0";
 const argv = process.argv.slice(2);
+// Like Pi: `ps` then shows `pi` instead of the arguments.
+process.title = "pi";
 if (argv.includes("--version") || argv.includes("-v")) {
   process.stdout.write(`${VERSION}\n`);
   process.exit(0);

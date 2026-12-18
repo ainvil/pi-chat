@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { startHost, startTerminalPi, idle, sleep, piSession, text, ROOT, FAKE_PI, tempDir } from "./harness.ts";
 import type { Host } from "./harness.ts";
 import { lockPath, readLock } from "../../host/registry.ts";
+import { hasWord } from "../../host/process.ts";
 
 const FAKE_HC = join(ROOT, "tests", "fake-hc", "hc.mjs");
 
@@ -179,12 +180,12 @@ test("hand-off: the mod goes away before reporting a terminal; the host watches 
     await c.waitFor(idle, 10_000);
     const { argv } = await c.req("handoff");
     c.close(); // the mod is gone: nobody will report a terminal, nobody will send resume
-    // Pi's TUI without the lock extension: no report file, found by its argv.
+    // Pi's TUI without the lock extension: no report file, found by its environment (its process title hides its argv).
     const tui = await startTerminalPi(h, argv, { extension: false });
     await tui.prompt("nobody watching");
     await sleep(1500);
     c = await h.connect();
-    assert.equal(c.state.phase, "handoff", "past the grace period, but `pi --session <file>` is running");
+    assert.equal(c.state.phase, "handoff", "past the grace period, but the TUI's Pi is running");
     c.close();
     await tui.quit();
     const t0 = Date.now();
@@ -280,4 +281,14 @@ test("hand-off: a TUI without the lock extension that runs on after Return to ch
   } finally {
     await h.stop();
   }
+});
+
+test("hand-off: the process scan matches the variable as a whole word, spaces in its path included", () => {
+  const mark = "HERDR_CHAT_HANDOFF=/a b/handoff/c-1.json";
+  assert.ok(hasWord(`pi HOME=/x ${mark} TERM=xterm`, mark));
+  assert.ok(hasWord(`pi ${mark}`, mark), "at the end of the line");
+  assert.ok(hasWord(mark, mark), "the whole line");
+  assert.ok(!hasWord(`pi ${mark}.tmp`, mark), "a longer value");
+  assert.ok(!hasWord(`pi X${mark}`, mark), "a longer name");
+  assert.ok(hasWord(`pi ${mark}.tmp ${mark}`, mark), "a near miss, then the match");
 });
