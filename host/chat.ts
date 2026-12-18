@@ -900,7 +900,7 @@ export class Chat {
       ? `Compacted the conversation: ${Math.round((ev.tokensBefore ?? 0) / 1000)}k → ${Math.round((ev.tokensAfter ?? 0) / 1000)}k tokens.`
       : ev.outcome === "aborted"
         ? "Compaction cancelled."
-        : `Compaction failed: ${ev.error ?? "unknown error"}`;
+        : ev.error ?? "Compaction failed.";
     const level = ev.outcome === "failed" ? "error" : "info";
     if (this.compactionNotice) this.timeline.updateNotice(this.compactionNotice, { text, level });
     else this.timeline.addNotice(level, "compaction", text);

@@ -312,3 +312,15 @@ test("a failed compaction shows one notice that says once that it failed", async
     await h.stop();
   }
 });
+
+test("a failed automatic compaction shows pi's message as it is", async () => {
+  const error = "Auto-compaction failed: the model is unavailable";
+  const h = await startHost({ name: "compact-auto-fail", speed: 4, scenario: { timers: [{ after: 300, steps: [{ compaction: { reason: "threshold", error } }] }] } });
+  try {
+    const c = h.client;
+    await c.waitFor((x) => compactionNotices(x).some(([level]: string[]) => level === "error"), 10_000, "failed");
+    assert.deepEqual(compactionNotices(c), [["error", error]]);
+  } finally {
+    await h.stop();
+  }
+});

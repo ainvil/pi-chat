@@ -340,9 +340,9 @@ test("real pi: a compaction, the user's or pi's own, shows while it runs and rep
     };
     const compact = "/compact keep the numbers";
     assert.equal(await compaction(compact, "Compacting the conversation…", false), "keep the numbers");
-    assert.equal(notices(h)[0].text, "Compaction cancelled."); // the notice after it calls this an error (ainvil/pi-chat#50)
-    // The next compaction has to wait: pi's error for the cancelled one comes a few milliseconds late,
-    // and the host would take it for an error of the new one (also ainvil/pi-chat#50).
+    await delay(500); // pi's error answer for the cancelled compaction comes after compaction_end
+    assert.deepEqual(notices(h).map((n: any) => n.text), ["Compaction cancelled."]);
+    assert.deepEqual(c.toasts.filter((t: any) => /Compaction/.test(t.text)), []);
     await ask(h, "three");
     assert.deepEqual(sentToModel(h), ["one", "two", "three"]);
     await compaction(compact, "Compacting the conversation…", true);

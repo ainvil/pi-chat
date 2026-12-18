@@ -397,8 +397,7 @@ export class PiAdapter {
         this.emit({
           type: "compaction", phase: "end", outcome: ev.result ? "done" : ev.aborted ? "aborted" : "failed",
           ...(ev.result ? { tokensBefore: ev.result.tokensBefore ?? 0, tokensAfter: ev.result.estimatedTokensAfter ?? 0 } : {}),
-          // Pi starts the message with "Compaction failed: ", and the chat says that already.
-          ...(ev.errorMessage !== undefined && ev.errorMessage !== null ? { error: String(ev.errorMessage).replace(/^Compaction failed: /, "") } : {}),
+          ...(ev.errorMessage !== undefined && ev.errorMessage !== null ? { error: String(ev.errorMessage) } : {}),
         });
         return;
       case "auto_retry_start":
