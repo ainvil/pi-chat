@@ -291,6 +291,23 @@ export class PiAdapter {
     } catch {}
   }
 
+  /**
+   * Pi doesn't say when an extension switches its model or its session (`pi.setModel()`, `ctx.switchSession()`).
+   * An extension does so in a run or in a command. `prompt` reads the state after a command, and this reads it when a run settles.
+   */
+  private refreshAfterExtensions(): void {
+    void this.inOrder(async () => {
+      if (!this.proc) return;
+      try {
+        await this.readState(10_000);
+      } catch (e) {
+        // If Pi has exited, the chat's notice of the exit says so.
+        if (!this.proc || (e instanceof AgentError && e.agentExited)) return;
+        this.emit({ type: "notice", level: "warning", source: "host", text: `The chat couldn't ask Pi for its model and session after the run: ${e instanceof Error ? e.message : String(e)}. If an extension switched them, the chat still shows the old ones.` });
+      }
+    });
+  }
+
   /** Close stdin, wait, then kill the process tree. No `exited` event follows. Waits too for a Pi that an earlier call stopped. */
   async dispose(): Promise<void> {
     const pi = this.proc;
@@ -333,6 +350,7 @@ export class PiAdapter {
         // A prompt's echo comes inside its run.
         this.unechoed = this.unechoed.filter((u) => u.kind !== "prompt");
         this.emit({ type: "run_settled", aborted: ev.aborted === true });
+        this.refreshAfterExtensions();
         return;
       case "turn_end":
         this.emit({ type: "turn_end" });
@@ -551,6 +569,7 @@ export class PiAdapter {
       if (!st.isStreaming && !st.isCompacting && !(st.pendingMessageCount > 0)) {
         host.log("settled by get_state probe");
         host.emit({ type: "run_settled", aborted: false });
+        this.refreshAfterExtensions();
       } else {
         this.probe(Math.max(delay, 2000));
       }

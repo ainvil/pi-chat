@@ -114,6 +114,7 @@ Behaviour that mirrors Pi 1.5:
 | `{"retry": {errorMessage, attempt, maxAttempts, delayMs, success, wait}}` | `auto_retry_start`, then `auto_retry_end` |
 | `{"compaction": {reason, duration, tokensBefore, tokensAfter, error}}` | `compaction_start`, then `compaction_end` |
 | `{"extensionError": {path, event, error}}` | `extension_error` |
+| `{"setModel": "provider/id"}` | Switches the model as an extension's `pi.setModel()` does: no event, so only `get_state` shows it |
 | `{"big": {bytes, toolCallId, type}}` | One oversized `tool_execution_update` (or `type`) whose text is `bytes` long (9 MiB default) |
 | `{"run": [Step, …]}` | A whole run nobody prompted (an autonomous run) |
 | `{"prompt": "text"}` | A run with this user message, as an extension's awaited `sendUserMessage`. The next step waits until the run settles. With `"noWait": true`, it stands for an unawaited `sendUserMessage`, and the next step runs at once |

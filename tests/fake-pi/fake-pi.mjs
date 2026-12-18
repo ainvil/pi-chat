@@ -559,6 +559,13 @@ function runScenario() {
       out({ type: "auto_retry_start", attempt: r.attempt ?? 1, maxAttempts: r.maxAttempts ?? 3, delayMs: r.delayMs ?? 2000, errorMessage: r.errorMessage ?? "529 overloaded" });
       await sleep(r.wait ?? 50, ctx);
       out({ type: "auto_retry_end", success: r.success ?? true, attempt: (r.attempt ?? 1) + 1, ...(r.success === false ? { finalError: r.errorMessage ?? "529 overloaded" } : {}) });
+    } else if (step.setModel) {
+      // An extension's pi.setModel(): Pi switches the model and writes it to the session, but sends no event in RPC mode.
+      const m = findModel(step.setModel);
+      if (!m) throw new Error(`fake-pi: no model ${step.setModel}`);
+      S.model = m;
+      persistEntry({ type: "model_change", provider: m.provider, modelId: m.id });
+      setLevel(S.thinkingLevel);
     } else if (step.extensionError) {
       out({ type: "extension_error", extensionPath: step.extensionError.path ?? "/ext/test.ts", event: step.extensionError.event ?? "tool_call", error: step.extensionError.error ?? "boom" });
     } else {
