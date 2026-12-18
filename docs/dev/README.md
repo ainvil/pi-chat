@@ -20,6 +20,8 @@ A scripted model ([tests/real-pi/](../../tests/real-pi/scripted-model.ts)) answe
 They use the pi that is installed, and are skipped if there is none.
 CI installs a fixed version of pi for them, and they fail there if pi is missing.
 Before we use a newer pi, we raise that version in [ci.yml](../../.github/workflows/ci.yml), and CI shows whether the host works with it.
+In the same way, [real-extensions.test.ts](../../tests/host/real-extensions.test.ts) runs the real pi with the extensions pi-subagents and pi-processes, and checks the lists of running subagents, workflows and processes that a chat shows.
+CI installs a fixed version of each, and we raise it there too.
 
 With `LIVE=1`, a few more tests run the real pi with your login, on a cheap model.
 

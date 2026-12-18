@@ -18,6 +18,7 @@ The [README](README.md) says what the code can do today and what is missing.
   The other lists the running subagents, workflows and processes in a chat.
 - `tests/host/`: `npm test`, the real host with a fake pi (`tests/fake-pi/`) and recorded sessions (`tests/fixtures/`).
   If pi is installed, `real-pi.test.ts` also runs the host with the real pi and a scripted model (`tests/real-pi/`).
+  If pi-subagents and pi-processes are installed too, `real-extensions.test.ts` checks a chat's lists of what runs with them.
 - `tests/view/`: also `npm test`, the chat view in Node, with stand-ins for the Herdr app (`tests/fake-herdr/`) and for the host.
 - `tests/e2e/` and `tests/box/`: tests of the chat view in the real Herdr app, on a Mac or in Docker.
 - `docs/dev/`: start with [architecture.md](docs/dev/architecture.md).
