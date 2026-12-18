@@ -293,7 +293,7 @@ export class PiAdapter {
 
   /**
    * Pi doesn't say when an extension switches its model or its session (`pi.setModel()`, `ctx.switchSession()`).
-   * An extension does so in a run or in a command, so the state is read again when a run settles or Pi has handled a command.
+   * An extension does so in a run or in a command. `prompt` reads the state after a command, and this reads it when a run settles.
    */
   private refreshAfterExtensions(): void {
     void this.inOrder(() => this.refreshState());
@@ -647,10 +647,7 @@ export class PiAdapter {
         throw e;
       })) as Rec;
     const disposition = String(d?.disposition ?? "started");
-    if (disposition === "handled") {
-      forget(); // an extension command: no message
-      this.refreshAfterExtensions();
-    }
+    if (disposition === "handled") forget(); // an extension command: no message
     if (disposition === "started") this.probe(5000);
     return { disposition };
   }
