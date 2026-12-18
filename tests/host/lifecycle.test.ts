@@ -335,6 +335,31 @@ test("an extension's command that starts a new session moves the chat there, and
   }
 });
 
+test("/new while an extension's command runs in its new session: the chat ends on the session of /new", async () => {
+  // The chat stops the command's run before /new, so the command ends while the chat changes the session.
+  const h = await startHost({ name: "ext-new-during-command", speed: 4, scenario: {
+    extensionCommands: { handoff: [{ newSession: true }, { prompt: "slow handoff" }] },
+    prompts: [{ match: "slow", steps: [{ wait: 16_000 }, { assistant: { text: "done slowly" } }] }],
+  } });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    const sent = c.req("send", { text: "/handoff" });
+    await c.waitFor((x) => x.items.some((i: any) => i.text === "slow handoff"), 5000, "the command's run");
+    await c.req("new_session");
+    await sent;
+    await c.req("send", { text: "after new" });
+    await c.waitFor((x) => idle(x) && x.items.at(-1)?.text === "ok: after new", 5000, "the answer in the session of /new");
+    const file = c.state.sessionFile;
+    await c.req("send", { text: "/reload" });
+    await c.waitFor((x) => idle(x) && x.items.length === 2, 5000, "reloaded");
+    assert.equal(c.state.sessionFile, file);
+    assert.deepEqual(c.items.map((i: any) => i.text), ["after new", "ok: after new"]);
+  } finally {
+    await h.stop();
+  }
+});
+
 test("after /new, the old session's open question goes, and the new session's questions stay unless answered", async () => {
   // The old session's command asks and waits. Each new session's extension asks two questions as it starts, without
   // waiting for the answers, then takes a while before Pi answers the host. The test answers one of them meanwhile.
