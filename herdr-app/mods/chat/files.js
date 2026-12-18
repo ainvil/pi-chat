@@ -7,6 +7,7 @@
 // this computer).
 
 import { appHome, exec, readTextFile } from "herdr";
+import { hcError } from "./hcerror.js";
 import { bare } from "./machine.js";
 import { hcOutput } from "./util.js";
 
@@ -26,12 +27,13 @@ async function herdrNvim() {
   }
 }
 
-// Throws if the server can't be reached.
+// Throws if the server can't be reached or its login shell fails, so that only a real answer is kept.
 async function editorArgv(machine) {
   let argv = editors.get(machine);
   if (!argv) {
-    const { stdout } = await exec("/bin/sh", ASK_EDITOR, { on: machine });
-    argv = (stdout.split("\n").at(-1).trim() || "vi").split(/\s+/);
+    const r = await exec("/bin/sh", ASK_EDITOR, { on: machine });
+    if (r.code !== 0) throw hcError(r, "the login shell");
+    argv = (r.stdout.split("\n").at(-1).trim() || "vi").split(/\s+/);
     editors.set(machine, argv);
   }
   return argv;

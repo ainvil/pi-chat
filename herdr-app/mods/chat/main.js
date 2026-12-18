@@ -1615,7 +1615,7 @@ export default class HerdrChat extends View {
       // reads only under home; readTextFile reads anywhere: null when absent, an error for a folder (and for
       // a binary or a big file, which open).
       cx.spawn(async (cx) => {
-        const why = await readTextFile(this.absPath(to.path), { on: this.place?.machine }).then((t) => (t === null ? "no such file" : null),
+        const why = await readTextFile(this.absPath(to.path), { on: this.place?.machine ?? null }).then((t) => (t === null ? "no such file" : null),
           (e) => (/directory|os error 21\b/i.test(message(e)) ? "it's a folder" : null));
         if (why) this.flash(`Not opening ${to.path}: ${why}`, cx);
         else this.openFile(to.path, to.line, cx);

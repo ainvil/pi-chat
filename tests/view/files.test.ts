@@ -106,17 +106,17 @@ test("a file link in an answer of a chat on a server opens the server's file, an
   assert.equal(app.hc.filter(([command]) => command === "run").length, length);
 });
 
-test("a server that can't be reached: the chat says why, and asks for the editor again at the next click", async () => {
-  let reached = false;
+test("a server that can't be reached, or whose login shell fails: the chat says why, and asks for the editor again at the next click", async () => {
+  const answers = [() => { throw new Error("box4 is unreachable"); }, () => failed("sh: /bin/zsh: not found"), () => ok("\nnvim")];
   app.onExec = (_command, args) => {
     if (!asksEditor(args)) return undefined;
-    if (!reached) throw new Error("box4 is unreachable");
-    return ok("\nnvim");
+    return answers.shift()!();
   };
   const chat = await openChat({ items, machine: "box4" });
   await chat.click("Open src/a.ts");
   assert.match(chat.text, /open \/work\/src\/a\.ts: box4 is unreachable/);
-  reached = true;
+  await chat.click("Open src/a.ts");
+  assert.match(chat.text, /open \/work\/src\/a\.ts: sh: \/bin\/zsh: not found/);
   await chat.click("Open src/a.ts");
   assert.deepEqual(app.hc.at(-1)!.slice(-3), ["nvim", "+12", "/work/src/a.ts"]);
 });
