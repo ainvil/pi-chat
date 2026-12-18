@@ -131,7 +131,7 @@ export function historyEvents(messages: Rec[]): NormalizedEvent[] {
     const ts = num(m.timestamp) ?? Date.now();
     switch (m.role) {
       case "user":
-        out.push({ type: "user_message", ...userText(contentText(m.content)), images: countImages(m.content), imageBlocks: imageBlocks(m.content), source: "composer", ts });
+        out.push({ type: "user_message", ...userText(echoText(m.content)), images: countImages(m.content), imageBlocks: imageBlocks(m.content), source: "composer", ts });
         break;
       case "assistant":
         out.push({ ...assistantEnd(m), ts });

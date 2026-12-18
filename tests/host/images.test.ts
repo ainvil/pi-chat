@@ -56,6 +56,7 @@ test("images: prompts downscaled to 2000 px, tool-result and user images saved a
   const h = await startHost({ name: "image-files", speed: 4, scenario });
   let toolImage: string;
   let userSizes: unknown;
+  let userText: string;
   try {
     const c = h.client;
     await c.waitFor(idle, 10_000);
@@ -82,6 +83,8 @@ test("images: prompts downscaled to 2000 px, tool-result and user images saved a
     if (SHRINKS) assert.ok(size.w === 2000 && (size.h === 26 || size.h === 27), `the user item has the sent image's size: ${JSON.stringify(size)}`);
     else assert.deepEqual(size, { w: 3000, h: 40 }, "the user item has the sent image's size");
     userSizes = user.imageSizes;
+    userText = user.text;
+    assert.equal(userText, "what is in this png");
 
     const tool = c.items.find((i) => i.kind === "tool");
     assert.equal(tool.title, "Read shot.png");
@@ -110,6 +113,7 @@ test("images: prompts downscaled to 2000 px, tool-result and user images saved a
     assert.equal(user.imagePaths.length, 1);
     assert.ok(existsSync(user.imagePaths[0]));
     assert.deepEqual(user.imageSizes, userSizes);
+    assert.equal(user.text, userText!, "the text comes back without an \"[image]\" line");
     assert.ok(!existsSync(toolImage!) || toolImage === tool.images[0], "stale files from the last run are removed");
     const files = readdirSync(join(again.stateDir, "images", "c-test")).sort();
     assert.deepEqual(files, [`${tool.id}-1.png`, `${user.id}-1.png`].sort());
