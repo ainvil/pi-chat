@@ -7,7 +7,7 @@ import { cx } from "../fake-herdr/context.ts";
 import { Element } from "../fake-herdr/element.ts";
 import { Field } from "../fake-herdr/gpui-base.ts";
 import { Screen } from "../fake-herdr/screen.ts";
-import type { ChatState } from "../../host/chat.ts";
+import type { ClientState } from "../../host/chat.ts";
 import { builtins } from "../../host/commands.ts";
 import { deltaKind, makeDelta } from "../../host/delta.ts";
 import type { AssistantItem, NoticeItem, ThinkingItem, WireItem } from "../../host/timeline.ts";
@@ -59,7 +59,7 @@ export const tool = (command: string, more: Partial<Wire<"tool">> = {}): Wire<"t
 export const notice = (text: string, more: Partial<NoticeItem> = {}): NoticeItem => ({ ...base("notice"), level: "warning", source: "notify", text, ...more });
 
 const COMMANDS = builtins({ utility: ["pi", "--no-session"], tuiCommands: [{ name: "tree", description: "Browse the session" }] });
-const IDLE: ChatState = {
+const IDLE: ClientState = {
   phase: "idle", error: null, cwd: "/work", sessionFile: "/sessions/s1.jsonl", sessionName: null, agentVersion: "1.10.0",
   model: { provider: "anthropic", id: "claude-haiku", name: "Claude Haiku", reasoning: true, contextWindow: 200_000, input: ["text"] },
   thinking: "medium", thinkingLevels: ["off", "medium", "high"], usage: null, queue: { steering: [], followUp: [] }, dialog: null, dialogsPending: 0,
@@ -86,7 +86,7 @@ export function later() {
 /** A chat's host, as the view meets it: a terminal, an entry in the registry and a WebSocket (docs/dev/protocol.md). */
 export class Host {
   chat: string;
-  state: ChatState;
+  state: ClientState;
   items: WireItem[];
   hasOlder: boolean;
   answers: Record<string, Answer>;
@@ -100,6 +100,8 @@ export class Host {
   pid = 4242;
   port = 4100;
   connections = 0;
+  /** The id that the view sent on each connection. */
+  views: unknown[] = [];
   private socket: Socket | null = null;
   private seq = 0;
 
@@ -141,6 +143,7 @@ export class Host {
       this.socket = socket;
       this.seq = 0;
       this.connections++;
+      this.views.push(rec.view);
       this.send({ t: "welcome", v: this.v, chat: this.chat, host: { pid: this.pid, ...this.build } });
       this.send({ t: "snapshot", seq: ++this.seq, state: this.state, items: this.items, hasOlder: this.hasOlder });
     }
@@ -165,7 +168,7 @@ export class Host {
   }
 
   /** Something changed: the view gets what is new, a streaming item only as what it gained. */
-  async patch({ state = {}, upsert = [], remove = [] }: { state?: Partial<ChatState>; upsert?: WireItem[]; remove?: string[] }): Promise<void> {
+  async patch({ state = {}, upsert = [], remove = [] }: { state?: Partial<ClientState>; upsert?: WireItem[]; remove?: string[] }): Promise<void> {
     Object.assign(this.state, state);
     const sent = upsert.map((item) => {
       const i = this.items.findIndex((x) => x.id === item.id);
@@ -190,7 +193,7 @@ export class Host {
 export type ChatOptions = {
   chat?: string;
   items?: WireItem[];
-  state?: Partial<ChatState>;
+  state?: Partial<ClientState>;
   hasOlder?: boolean;
   /** The host's answers to the view's requests, by op. */
   answers?: Record<string, Answer>;

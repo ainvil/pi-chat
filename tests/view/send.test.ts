@@ -138,3 +138,17 @@ test("text from an extension: it goes into the composer once, after what is type
   assert.equal(chat.typed, "my draft\n\nfrom the extension\n\nand more");
   assert.equal(chat.host.requests("ack_editor_text").length, 2);
 });
+
+test("text from the host: after a reconnect the view doesn't add it again, but confirms it again", async () => {
+  const chat = await openChat();
+  await chat.host.patch({ state: { editorText: "came back" } });
+  assert.equal(chat.typed, "came back");
+  // The link drops before the host gets the confirmation, so the next snapshot still has the text.
+  chat.host.hangUp();
+  await pass(300);
+  assert.equal(chat.typed, "came back");
+  assert.equal(chat.host.requests("ack_editor_text").length, 2);
+  const [first, second] = chat.host.views;
+  assert.ok(first, "the view has an id");
+  assert.equal(second, first, "and keeps it when it reconnects");
+});
