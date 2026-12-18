@@ -64,7 +64,7 @@ PY
 
   step "remote: New pi chat in the server's space"
   before=$(dumped_chats)
-  do_ pane.focus --terminal "$SRV_T"; sleep 0.4; keys 56:shift
+  do_ pane.focus --terminal "$SRV_T"; sleep 0.4; keys shift
   do_ mod.open --name new-pi-chat
   expect '[ "$(dumped_chats)" != "$before" ]' "New pi chat opened a chat tab in the server's space" 15
   CHAT=$(comm -13 <(echo "$before") <(dumped_chats) | head -1)
