@@ -1,6 +1,6 @@
 // The chat registry (<stateDir>/chats/<chat>.json) and the session lock
 // (<sessionFile>.herdr-chat.lock).
-import { mkdirSync, writeFileSync, renameSync, readFileSync, unlinkSync, chmodSync } from "node:fs";
+import { mkdirSync, writeFileSync, renameSync, readFileSync, unlinkSync, chmodSync, linkSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { commandLine, startStamp } from "./process.ts";
 
@@ -43,8 +43,12 @@ export function readRegistry(stateDir: string, chat: string): RegistryEntry | nu
   }
 }
 
-/** `stamp`: the holder's processStamp. Null when `ps` couldn't say, and absent in a lock that herdr-chat wrote before its 0.6. */
-export type LockInfo = { pid: number; chat: string; terminal: string | null; startedAt: number; stamp?: string | null };
+/**
+ * The `chat` is null when Pi has the session open outside a chat (extension/herdr-chat-lock.ts). The `terminal` is the
+ * holder's, or null if it runs outside Herdr. The `stamp` is the holder's processStamp: null when `ps` couldn't say, and
+ * absent in a lock that herdr-chat wrote before its 0.6.
+ */
+export type LockInfo = { pid: number; chat: string | null; terminal: string | null; startedAt: number; stamp?: string | null };
 
 /**
  * The session's lock. Herdr-chat's host writes the same file, and its lock extension reads it as ours does. The name must
@@ -69,7 +73,7 @@ export function pidAlive(pid: number): boolean {
  * process. null: `ps` couldn't say (it didn't run).
  */
 export function processStamp(pid: number): string | "gone" | null {
-  // This process's never changes: read once (claim.ts reads it at start, setLock again for each session the chat opens).
+  // This process's never changes: read once (claim.ts reads it at start, chat.ts for each session the chat opens).
   if (pid === process.pid) return (ownStamp ??= startStamp(pid));
   return startStamp(pid);
 }
@@ -87,7 +91,7 @@ export function processRuns(pid: number, stamp: string | null | undefined): bool
 }
 
 /** Whether `pid` runs `herdr-chat-host serve` for `chat` (its command line); false when `ps` can't say. */
-export function servesChat(pid: number, chat: string): boolean {
+function servesChat(pid: number, chat: string): boolean {
   const args = commandLine(pid) ?? [];
   const at = args.indexOf("--chat");
   return args.includes("serve") && at >= 0 && args[at + 1] === chat;
@@ -101,20 +105,110 @@ export function readLock(sessionFile: string): LockInfo | null {
   }
 }
 
-/** Takes the lock. Returns the other live holder if there is one (the lock is taken anyway). */
-export function takeLock(sessionFile: string, info: LockInfo): LockInfo | null {
-  const prev = readLock(sessionFile);
-  const other = prev && prev.pid !== info.pid && processRuns(prev.pid, prev.stamp) ? prev : null;
+/**
+ * Whether another live process holds the lock `l`, as a host of `chat` sees it: its pid runs, with the start time
+ * the lock recorded (a host that died leaves its lock; its pid may go to another process). One of this
+ * same chat counts too: a chat has one host (claim.ts), so a live one that isn't this process is
+ * a second writer (the mod's orphan sweep ends it). This host didn't see its claim, because it's
+ * in another state folder or somebody deleted it. If such a lock records no start time (`ps`
+ * couldn't say), its pid must still run this chat's host (its command line).
+ * Pi outside a chat asks with null.
+ */
+function heldByOther(l: LockInfo, chat: string | null): boolean {
+  if (l.pid === process.pid || !processRuns(l.pid, l.stamp)) return false;
+  return chat === null || l.chat !== chat || !!l.stamp || servesChat(l.pid, chat);
+}
+
+/** The session's lock if another live process holds it, as a host of `chat` sees it. Pi outside a chat asks with null. */
+export function lockHolder(sessionFile: string, chat: string | null): LockInfo | null {
+  const l = readLock(sessionFile);
+  return l && heldByOther(l, chat) ? l : null;
+}
+
+/**
+ * Takes the lock for this process, unless another live process holds it: returns that one's lock and leaves it in place.
+ * Of several processes that take a lock at the same moment, exactly one gets it, if the file system has hard links.
+ * Throws if this process can't write the lock: a chat must not open the session without it.
+ */
+export function takeLock(sessionFile: string, chat: string | null): LockInfo | null {
+  const path = lockPath(sessionFile);
+  const stamp = processStamp(process.pid);
+  const terminal = process.env.HC_TERMINAL_ID ?? null;
+  const info: LockInfo = { pid: process.pid, chat, terminal, startedAt: Date.now(), stamp: stamp === "gone" ? null : stamp };
+  const mine = `${path}.${process.pid}.mine`;
+  atomicWrite(mine, JSON.stringify(info) + "\n", 0o644);
   try {
-    atomicWrite(lockPath(sessionFile), JSON.stringify(info) + "\n", 0o644);
-  } catch {}
-  return other;
+    return linkLock(path, mine, chat);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).syscall !== "link") throw e;
+    // The file system has no hard links. Without them, two processes that look at the same moment can both find the
+    // lock free and take it.
+    const other = lockHolder(sessionFile, chat);
+    if (!other) renameSync(mine, path);
+    return other;
+  } finally {
+    rmSync(mine, { force: true });
+  }
+}
+
+/**
+ * Links `mine`, this process's lock, to `path`. If another live process has its lock there, returns that one instead.
+ *
+ * A link fails if `path` exists, so only one process gets a free lock. A dead process's lock has to be replaced, and
+ * deleting it first would let two processes through: the slower one would delete the lock that the faster one has just
+ * linked. So a process first takes `<path>.next` in this same way, and only the one that has it may replace the lock.
+ * It renames `.next` over the lock, which frees `.next` in the same step. A process that dies before that leaves a
+ * `.next` that is a dead process's lock too.
+ *
+ * A chat's claim (claim.ts) is a folder of numbered files instead. The session's lock has to stay one file, since
+ * herdr-chat reads and writes it too.
+ */
+function linkLock(path: string, mine: string, chat: string | null): LockInfo | null {
+  const next = `${path}.next`;
+  const until = Date.now() + 2000;
+  for (;;) {
+    try {
+      linkSync(mine, path);
+      return null;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+    }
+    const found = readText(path);
+    if (found === null) continue; // its process has just let go of it
+    let l: LockInfo | null = null; // stays null if the file is empty, as it can be after the server has lost power
+    try { l = JSON.parse(found); } catch {}
+    if (l && heldByOther(l, chat)) return l;
+    const other = linkLock(next, mine, chat);
+    if (other) {
+      // That process is replacing the lock, which takes it a moment. After that, the lock names the process that has it.
+      if (Date.now() < until) continue;
+      return other; // it's stuck: suspended, say
+    }
+    // It's still the lock found above. No other process can replace it now, because that takes `.next`. (Only
+    // herdr-chat's host can: it overwrites a dead process's lock.) Asking again whether the lock's process runs
+    // wouldn't do: that one can let go of the lock and end just before the answer, and a third process can take the
+    // free lock.
+    if (readText(path) === found) {
+      renameSync(next, path);
+      return null;
+    }
+    unlinkSync(next);
+  }
+}
+
+/** The file's text, or null if there is no file. */
+function readText(path: string): string | null {
+  try {
+    return readFileSync(path, "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw e;
+  }
 }
 
 /** Removes the lock only if this process holds it. */
 export function releaseLock(sessionFile: string, pid = process.pid): void {
-  const prev = readLock(sessionFile);
-  if (prev && prev.pid !== pid) return;
+  if (readLock(sessionFile)?.pid !== pid) return;
   try {
     unlinkSync(lockPath(sessionFile));
   } catch {}

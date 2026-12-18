@@ -1,29 +1,45 @@
-import { appHome, readTextFile, terminals } from "herdr";
+import { appHome, home, readTextFile, terminals } from "herdr";
 import { openLink } from "./transport.js";
-import { MOD, hcOutput, message } from "./util.js";
+import { withForward } from "./forward.js";
+import { qualify } from "./machine.js";
+import { MOD, hcOutput, message, stateDir } from "./util.js";
 
-export const stateDir = () => `${appHome()}/data/pi-chat`;
-export const registryPath = (chat) => `${stateDir()}/chats/${chat}.json`;
+export { stateDir };
 
-async function readJson(path) {
+// On a server, the host's files are in its default state folder (host/main.ts), and so are config.json and
+// settings.json. The path is relative: readTextFile() doesn't expand `~`, and a relative path starts in the
+// server's home folder.
+export const SERVER_STATE = ".local/state/pi-chat";
+
+/** The state folder on `machine` (null: this computer). */
+export const stateDirOn = (machine = null) => (machine ? SERVER_STATE : stateDir());
+export const registryPath = (chat, machine = null) => `${stateDirOn(machine)}/chats/${chat}.json`;
+
+/** A text file on `machine` (null: this computer), or null if it's absent. */
+const readOn = (path, machine) => (machine ? readTextFile(path, { on: machine }) : readTextFile(path));
+
+async function readJson(path, machine = null) {
   try {
-    return JSON.parse((await readTextFile(path)) ?? "{}") ?? {};
+    return JSON.parse((await readOn(path, machine)) ?? "{}") ?? {};
   } catch {
     return {};
   }
 }
 
 /** Where the person's settings live (README "Configuration"); install never writes it. */
-export const settingsPath = () => `${stateDir()}/settings.json`;
+export const settingsPath = (machine = null) => `${stateDirOn(machine)}/settings.json`;
+
+/** Where install writes the host's, node's and pi's paths. */
+export const configPath = (machine = null) => (machine ? `${SERVER_STATE}/config.json` : `${appHome()}/mods/${MOD}/config.json`);
 
 /**
- * What install wrote (mods/pi-chat/config.json: the host, node and pi) with the
- * person's settings over it. Pi's (`pi`): {command, args, env, tui}, `tui` an
- * argv or null.
+ * What install wrote (config.json: the host, node and pi) with the person's
+ * settings over it, both on `machine` (null: this computer). Pi's (`pi`):
+ * {command, args, env, tui}, `tui` an argv or null.
  */
-export async function readConfig() {
-  const cfg = await readJson(`${appHome()}/mods/${MOD}/config.json`);
-  const mine = await readJson(settingsPath());
+export async function readConfig(machine = null) {
+  const cfg = await readJson(configPath(machine), machine);
+  const mine = await readJson(settingsPath(machine), machine);
   const list = (v) => (Array.isArray(v) ? v.map(String) : typeof v === "string" && v ? [v] : null);
   const a = mine.pi && typeof mine.pi === "object" ? mine.pi : {};
   const pi = {
@@ -36,9 +52,9 @@ export async function readConfig() {
   return { host: cfg.host ?? null, node: cfg.node ?? null, version: cfg.version ?? null, build: cfg.build ?? null, installedAt: cfg.installedAt ?? null, showCost: mine.cost !== false, pi };
 }
 
-export async function readRegistry(chat) {
+export async function readRegistry(chat, machine = null) {
   try {
-    const text = await readTextFile(registryPath(chat));
+    const text = await readOn(registryPath(chat, machine), machine);
     return text ? JSON.parse(text) : null;
   } catch {
     return null;
@@ -59,8 +75,9 @@ export function runsHost(t) {
 // labelled with the chat (a core restart reuses addresses). A chat has one host
 // (host/claim.ts), and only that host writes the registry, so a terminal that
 // only carries the chat's label (one that is starting or refusing) is not it.
-export function registeredHost(entry) {
-  const a = entry?.terminal;
+// The registry of a host on a server (`machine`) names its terminal without the server's prefix.
+export function registeredHost(entry, machine = null) {
+  const a = qualify(machine, entry?.terminal);
   return (a && terminals().find((t) => t.address === a && t.state === "live" && runsHost(t) && t.labels?.["pi-chat.chat"] === entry.chat)) || null;
 }
 
@@ -90,7 +107,9 @@ const LAST_LINES = 25;
 export class NotTaken extends Error {}
 
 export class Connection {
-  // opts: {chat, cwd, place: () => ({space, tab}) | null (a host starts only once the chat's tab is known), session, hostEnv, onRecord(rec, cx), onChange(cx), log}
+  // The options: {chat, cwd (null: the home folder of the chat's machine), place: () => ({space, tab, machine}) | null (a host
+  // starts only once the chat's tab is known; `machine`: the server whose space holds it, null for this computer),
+  // session, hostEnv, onRecord(rec, cx), onChange(cx), log}
   constructor(opts) {
     this.o = opts;
     this.status = "connecting"; // connecting | starting | connected | reconnecting | stopped | failed
@@ -101,6 +120,7 @@ export class Connection {
     this.closed = false;
     this.attempt = 0;
     this.entry = null; // the chat's registry entry as of the last connection attempt (hostTerminal)
+    this.machine = null; // the machine whose registry `entry` is: the chat's (null until its tab is known, and for this computer)
     this.started = null; // {address, at}: the host this connection started, until the chat connects or the start fails
     this.failure = null; // why that start failed, for the person, until Retry (restart) or until the chat connects
     this.welcome = null;
@@ -120,7 +140,7 @@ export class Connection {
 
   /** The chat's host terminal (the registry's, as of the last connection attempt), while it runs; null otherwise. */
   hostTerminal() {
-    return registeredHost(this.entry);
+    return registeredHost(this.entry, this.machine);
   }
 
   /** Why the start counts as failed, for the person; null while the chat waits for this host, or for another one that has the chat. */
@@ -202,18 +222,23 @@ export class Connection {
   }
 
   // One connection attempt and, when it works, its whole read loop.
+  // Until the chat's tab is known, the chat looks for its host on this computer only: a chat on a server waits for it.
   async once(cx) {
-    const entry = await readRegistry(this.o.chat);
+    const machine = this.o.place?.()?.machine ?? null;
+    const entry = await readRegistry(this.o.chat, machine);
     this.entry = entry;
+    this.machine = machine;
     if (!entry?.port || !entry?.pid) {
       await this.ensureHost(cx, entry);
       return;
     }
     let link;
     try {
-      link = await openLink(entry);
+      // A host on a server listens on 127.0.0.1 there: the chat reaches it through an SSH forward (forward.js).
+      link = machine ? await withForward(machine, entry.wsPort, (port) => openLink({ wsPort: port })) : await openLink(entry);
     } catch (e) {
-      await this.ensureHost(cx, entry);
+      this.o.log?.(`connect: ${message(e)}`);
+      await this.ensureHost(cx, entry, machine ? message(e) : null);
       return;
     }
     this.link = link;
@@ -266,7 +291,8 @@ export class Connection {
   // be starting, or between clients) or the one we started may not be in yet.
   // Two starts at once can still happen (two windows on one core): the host
   // refuses to be a chat's second (host/claim.ts), so this only saves a process.
-  async ensureHost(cx, entry) {
+  // The argument `why` says why the chat couldn't reach the host, for the person (the SSH forward's error), or is null.
+  async ensureHost(cx, entry, why = null) {
     // A start that failed stays failed (its error shown) until Retry (restart) or until the chat connects.
     const error = this.failure ?? (this.started && !this.hostTerminal() ? await this.checkStart() : null);
     if (error) {
@@ -274,7 +300,7 @@ export class Connection {
       return;
     }
     if (this.hostTerminal() || this.started) {
-      this.set(this.connects ? "reconnecting" : "starting", null, cx);
+      this.set(this.connects ? "reconnecting" : "starting", why, cx);
       return;
     }
     if (!this.autoStart) {
@@ -286,13 +312,17 @@ export class Connection {
       this.set("connecting", "waiting for the chat's tab", cx);
       return;
     }
+    // A chat on a server: its host runs there (`hc run --on`), and finds its files in its default state folder there.
+    const machine = place.machine ?? null;
     this.set("starting", null, cx);
-    const cfg = await readConfig();
+    const cfg = await readConfig(machine);
     const { host, pi } = cfg;
     if (!host) {
-      this.failStart(`mods/${MOD}/config.json has no "host"`, cx);
+      this.failStart(machine ? `${configPath(machine)} on ${machine} has no "host". Install the host there.` : `mods/${MOD}/config.json has no "host"`, cx);
       return;
     }
+    // The command `hc run` starts a terminal on a server in that server's home folder, and the host takes its terminal's folder.
+    const cwd = this.o.cwd || (machine ? null : home());
     const env = { ...pi.env, ...(this.o.hostEnv ?? {}) };
     if (cfg.node) env.HERDR_CHAT_NODE = cfg.node;
     const session = this.o.session ?? entry?.sessionFile ?? null;
@@ -302,9 +332,12 @@ export class Connection {
       // labels yet: the app would adopt it as a visible pane. The chat adds
       // its pane, hidden, to the layout document, then labels it (main.js
       // keepHostHidden). --keep: the core keeps it, as adoption would.
-      "run", "--bg", "--json", "--keep", "--no-parent", "--cwd", this.o.cwd,
+      // On a server, the host gets neither this computer's state folder nor its app home: it uses its default state
+      // folder, and doesn't watch for its chat's pane (host/panewatch.ts). The sweep (main.js sweepOrphans) ends it once its chat has no pane.
+      "run", ...(machine ? ["--on", machine] : []), "--bg", "--json", "--keep", "--no-parent", ...(cwd ? ["--cwd", cwd] : []),
       "--label", `pi-chat.chat=${this.o.chat}`,
-      "--", "/usr/bin/env", ...Object.entries(env).map(([k, v]) => `${k}=${v}`), host, "serve", "--chat", this.o.chat, "--cwd", this.o.cwd, "--state-dir", stateDir(), "--app-home", appHome(),
+      "--", "/usr/bin/env", ...Object.entries(env).map(([k, v]) => `${k}=${v}`), host, "serve", "--chat", this.o.chat, ...(cwd ? ["--cwd", cwd] : []),
+      ...(machine ? [] : ["--state-dir", stateDir(), "--app-home", appHome()]),
       ...(session ? ["--session", session] : []),
       // Pi's command and arguments (readConfig).
       ...(pi.command ? ["--pi", pi.command] : []),
@@ -315,7 +348,7 @@ export class Connection {
       address = JSON.parse(await hcOutput(...args)).address;
     } catch (e) {
       this.o.log?.(`hc run host: ${message(e)}`);
-      this.failStart(startError(e, this.o.cwd), cx);
+      this.failStart(startError(e, cwd), cx);
       return;
     }
     this.o.log?.(`hc run host: ${address}`);

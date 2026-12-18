@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import type * as Herdr from "../../herdr-app/types/herdr.d.ts";
 import { allPanes, app, endTerminal, failed, ok, startTerminal } from "./app.ts";
-import type { Result, Terminal } from "./app.ts";
+import type { Node, Result, Terminal } from "./app.ts";
 
 /** The app's copy of a mod is this checkout's folder, as after an install. */
 const INSTALLED: Record<string, string> = { "pi-chat": "chat", "new-pi-chat": "new-chat" };
@@ -29,7 +29,9 @@ export const closeOverlay: typeof Herdr.closeOverlay = (id) => {
   return null;
 };
 
-export const readTextFile: typeof Herdr.readTextFile = async (path) => {
+/** A file on a server is in `app.files` as "<server>:<path>", its path as the server's `readTextFile()` takes it. */
+export const readTextFile: typeof Herdr.readTextFile = async (path, options = {}) => {
+  if (options.on) return app.files.get(`${options.on}:${path}`) ?? null;
   const text = app.files.get(path);
   if (text !== undefined) return text;
   const [, mod = "", name] = path.startsWith(`${app.appHome}/mods/`) ? path.slice(app.appHome.length).match(/^\/mods\/([^/]+)\/(.+)$/) ?? [] : [];
@@ -47,6 +49,10 @@ export const nextCommand: typeof Herdr.nextCommand = async () => {
   while (!app.commands.length) await new Promise<void>((resolve) => (app.wakeCommand = resolve));
   return app.commands.shift()!;
 };
+
+/** This computer, then each server that one of the spaces is on. The app has read the layout of each. */
+export const machines: typeof Herdr.machines = () =>
+  [null, ...new Set(app.spaces.map((s) => s.machine).filter((m): m is string => Boolean(m)))].map((name) => ({ name, layout: "ready" as const }));
 
 export const spaces = (() => app.spaces.map((s) => ({
   ...s, folder: s.folder ?? "", machine: s.machine ?? null, tabs: s.tabs.map((t) => ({ id: t.id, name: t.name, named: t.named ?? false })),
@@ -109,10 +115,14 @@ function setLabel(terminal: Terminal, label: string): void {
   terminal.labels[key] = value;
 }
 
+// With --on, the terminal runs on that server, and its address has the server's name as a prefix.
 function runTerminal(args: string[]): Terminal {
   const split = args.indexOf("--");
   const options = args.slice(0, split);
-  const terminal = startTerminal({ argv: args.slice(split + 1), cwd: options[options.indexOf("--cwd") + 1]! });
+  const on = options.includes("--on") ? options[options.indexOf("--on") + 1]! : null;
+  const cwd = options.includes("--cwd") ? options[options.indexOf("--cwd") + 1]! : undefined;
+  const terminal = startTerminal({ argv: args.slice(split + 1), ...(cwd ? { cwd } : {}) });
+  if (on) terminal.address = `${on}/${terminal.address}`;
   options.forEach((arg, i) => { if (options[i - 1] === "--label") setLabel(terminal, arg); });
   return terminal;
 }
@@ -126,12 +136,29 @@ export const exec: typeof Herdr.exec = async (command, args = [], options = {}) 
   return ok();
 };
 
-/** The requests that hostpane.js sends through `hc connect`: the last of the shell's quoted lines is the request. */
+/**
+ * The requests that hostpane.js sends through `hc connect`: the last of the shell's quoted lines is the request.
+ * Each machine has a document of its own (`on`), with the spaces that are on it. In `app.spaces`, the ids of a
+ * server's spaces, tabs, panes and terminals have the server's name as a prefix, and its document leaves it out.
+ */
 function layoutDocument(script: string): { result: unknown } | { error: unknown } {
   const lines = [...script.matchAll(/'((?:[^']|'\\'')*)'/g)].map((m) => m[1]!.replaceAll("'\\''", "'")).filter((s) => s.startsWith("{"));
-  const { method, params } = JSON.parse(lines.at(-1)!) as { method: string; params: { value?: { spaces: typeof app.spaces }; version?: number } };
-  if (method === "doc.get") return { result: { value: { spaces: structuredClone(app.spaces) }, version: app.docVersion } };
+  const { method, params } = JSON.parse(lines.at(-1)!) as { method: string; params: { on?: string; value?: { spaces: typeof app.spaces }; version?: number } };
+  const on = params.on ?? null;
+  if (on && !app.spaces.some((s) => s.machine === on)) return { error: { message: `unknown machine "${on}"`, data: { kind: "machine_unknown" } } };
+  const mine = (s: (typeof app.spaces)[number]) => (s.machine ?? null) === on;
+  if (method === "doc.get") return { result: { value: { spaces: app.spaces.filter(mine).map((s) => renamed(structuredClone(s), bare)) }, version: app.docVersion } };
   if (params.version !== app.docVersion) return { error: { message: "the document changed", data: { kind: "conflict" } } };
-  app.spaces = params.value!.spaces;
+  const written = params.value!.spaces.map((s) => renamed(s, (id) => (on ? `${on}/${id}` : id)));
+  app.spaces = [...app.spaces.filter((s) => !mine(s)), ...written.map((s) => (on ? { ...s, machine: on } : s))];
   return { result: { version: ++app.docVersion } };
+}
+
+const bare = (id: string) => id.slice(id.indexOf("/") + 1);
+
+/** A space with each id and terminal address renamed. */
+function renamed(space: (typeof app.spaces)[number], name: (id: string) => string): (typeof app.spaces)[number] {
+  const node = (n: Node): Node => ({ ...n, id: name(n.id), ...(n.content?.terminal ? { content: { ...n.content, terminal: name(n.content.terminal) } } : {}),
+    ...(n.children ? { children: n.children.map(node) } : {}) });
+  return { ...space, id: name(space.id), tabs: space.tabs.map((t) => ({ ...t, id: name(t.id), root: node(t.root) })) };
 }

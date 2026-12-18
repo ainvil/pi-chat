@@ -768,14 +768,18 @@ export class PiAdapter {
    * The old ones can set something after the command too, such as a title as they end. So emitExtensionUi asks Pi each
    * time which session it is on, and only what came from the final session is shown again. If the chat switches to the
    * session that it is already on, this can't tell the old ones from the new ones, so all that came after the command stays.
+   *
+   * Neither the command nor get_state has a time limit. An extension may ask the person before Pi changes the session,
+   * and the person takes as long as they need. The host locks the session that Pi is on, so it has to learn which one
+   * that is, however late Pi answers.
    */
   private async changeSession(command: string, args: Rec, cancelled: string): Promise<Rec> {
     const shown: ExtensionUi[] = [];
     this.sessionChanges.add(shown);
     try {
-      const d = (await this.require().request(command, args, 30_000)) as Rec;
+      const d = (await this.require().request(command, args, 0)) as Rec;
       if (d?.cancelled) throw new Error(cancelled);
-      const { st } = await this.readState(15_000);
+      const { st } = await this.readState(0);
       this.emit({ type: "extension_ui_cleared" });
       // No session yet: Pi answers in order, so this came after its answer to the command.
       for (const { ev, session } of shown) if (session === undefined || session === st.sessionId) this.emit(ev);

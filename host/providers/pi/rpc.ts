@@ -142,7 +142,7 @@ export class PiProcess {
     return true;
   }
 
-  /** A command with a correlated reply. `timeoutMs: 0` waits forever (prompt, abort, compact). */
+  /** A command with a correlated reply. A `timeoutMs` of 0 waits forever (prompt, abort, compact, and what changes the session). */
   request(type: string, args: Record<string, unknown> = {}, timeoutMs = 30_000): Promise<unknown> {
     const id = `h${++this.nextId}`;
     return new Promise((resolve, reject) => {
