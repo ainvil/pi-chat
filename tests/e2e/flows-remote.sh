@@ -24,7 +24,10 @@ PY
       srv hc kill "$t" >/dev/null 2>&1
     done
     srv hc server stop >/dev/null 2>&1
-    for p in $(pgrep -f '(hc|herdr-core) (serve|hold)'); do env_of "$p" | grep -qx "XDG_STATE_HOME=$SRV/state" && kill "$p"; done
+    # (Under run.sh's set -e, the function must not return the status of a process that belongs to another core.)
+    for p in $(pgrep -f '(hc|herdr-core) (serve|hold)'); do
+      if env_of "$p" | grep -qx "XDG_STATE_HOME=$SRV/state"; then kill "$p" 2>/dev/null || true; fi
+    done
   }
   trap 'srv_cleanup; cleanup' EXIT
   # The server's own document of the app's layout, and its terminal $1's panes there: "<tab> <pane> hidden|shown".
