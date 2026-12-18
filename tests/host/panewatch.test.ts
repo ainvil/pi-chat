@@ -14,8 +14,11 @@ const SHELL = { id: "p3", content: { terminal: "t1" } };
 
 type Tab = { h: Host; asked: unknown[]; panes: (...panes: object[]) => void; logged: (re: RegExp) => Promise<void> };
 
-/** A host in terminal t7 with these labels. A test sets what the chat's tab holds with `panes`; `asked` is what the host asked the app to do. */
-async function inTab(name: string, labels: Record<string, string>, run: (t: Tab) => Promise<void>): Promise<void> {
+/**
+ * A host in terminal t7 with these labels. A test sets what the chat's tab holds with `panes`; `asked` is what the host asked the app to do.
+ * With `server`, the host runs as on a server: without --app-home.
+ */
+async function inTab(name: string, labels: Record<string, string>, run: (t: Tab) => Promise<void>, server = false): Promise<void> {
   // A short name: a socket's path can't be longer than 103 characters on macOS.
   const appHome = realpathSync(mkdtempSync(join(tmpdir(), "pich-")));
   const hc = join(appHome, "hc"), doc = join(hc, "doc.json");
@@ -28,15 +31,17 @@ async function inTab(name: string, labels: Record<string, string>, run: (t: Tab)
   panes(CHAT, HOST);
   const asked: unknown[] = [];
   const app = createServer((s) => s.on("data", (d) => (asked.push(JSON.parse(String(d))), s.write("{}\n")))).listen(join(appHome, "herdr-app.sock"));
-  const h = await startHost({ name, appHome, env: { HC_TERMINAL_ID: "t7", HERDR_CHAT_HC: join(ROOT, "tests", "fake-hc", "hc.mjs"), FAKE_HC_DIR: hc } });
-  const logged = async (re: RegExp) => {
-    const log = () => readFileSync(join(h.stateDir, "logs", `${h.chat}.log`), "utf8");
-    for (const t0 = Date.now(); !re.test(log()); await sleep(20)) if (Date.now() - t0 > 5000) throw new Error(`the host's log never matched ${re}:\n${log()}`);
-  };
+  // The server closes even if the host doesn't start: an open server keeps `npm test` from ending.
+  let h: Host | undefined;
   try {
-    await run({ h, asked, panes, logged });
+    const host = (h = await startHost({ name, appHome: server ? undefined : appHome, env: { HC_TERMINAL_ID: "t7", HERDR_CHAT_HC: join(ROOT, "tests", "fake-hc", "hc.mjs"), FAKE_HC_DIR: hc } }));
+    const logged = async (re: RegExp) => {
+      const log = () => readFileSync(join(host.stateDir, "logs", `${host.chat}.log`), "utf8");
+      for (const t0 = Date.now(); !re.test(log()); await sleep(20)) if (Date.now() - t0 > 5000) throw new Error(`the host's log never matched ${re}:\n${log()}`);
+    };
+    await run({ h: host, asked, panes, logged });
   } finally {
-    await h.stop();
+    await h?.stop();
     app.close();
   }
 }
@@ -68,4 +73,14 @@ test("pane watch: a host that no chat started (its terminal hasn't the chat's la
     assert.equal(h.exitCode, null);
     assert.deepEqual(asked, []);
   });
+});
+
+test("pane watch: a host on a server (no --app-home) ends when the chat's pane closes, and asks the app nothing", async () => {
+  await inTab("pane-server", { "pi-chat.chat": "c-test" }, async ({ h, asked, panes, logged }) => {
+    await logged(/pane watch: .* armed/);
+    panes(HOST);
+    assert.equal(await h.exited, 0);
+    assert.deepEqual(asked, []);
+    assert.equal(h.registry?.pid, null);
+  }, true);
 });

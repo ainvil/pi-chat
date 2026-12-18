@@ -7,7 +7,7 @@
 
 import { exec, hc } from "herdr";
 import * as fs from "fs/promises";
-import { stateDir } from "./connection.js";
+import { stateDir } from "./util.js";
 
 // For each ssh that logs in. The ssh that logs in to a jump host doesn't get these options, only ~/.ssh/config.
 const LOGIN = [
@@ -31,8 +31,9 @@ const SHARED = [
 const PROXIED = "UNKNOWN port 65535";
 
 // The path of the socket is relative to the data folder, because macOS allows only 104 bytes, and ssh adds 17.
+// The variable PI_CHAT_SSH names another program in place of ssh: the app tests run a stand-in (tests/e2e/fake-ssh.mjs).
 const ssh = (server, args, ...command) =>
-  exec("ssh", ["-S", `ssh-${server.id}`, ...args, server.target, ...command], { cwd: stateDir(), timeout: 30_000 });
+  exec("/bin/sh", ["-c", 'exec "${PI_CHAT_SSH:-ssh}" "$@"', "ssh", "-S", `ssh-${server.id}`, ...args, server.target, ...command], { cwd: stateDir(), timeout: 30_000 });
 
 // Without `-F none`, a `forward` would also add the forwards that the person has in ~/.ssh/config.
 const askSsh = (server, command, ...args) => ssh(server, ["-F", "none", "-O", command, ...args]);

@@ -27,8 +27,8 @@ const typed = (text: string) => {
 
 type Rec = Record<string, any>;
 
-/** What an extension has set, and the id of the session that Pi was on right after that (undefined until Pi has answered). */
-type ExtensionUi = { ev: EventOf<"status" | "widget" | "title">; session?: string };
+/** What an extension has set or asked, and the id of the session that Pi was on right after that (undefined until Pi has answered). */
+type ExtensionUi = { ev: EventOf<"status" | "widget" | "title" | "ask">; session?: string };
 
 function str(v: unknown): string | undefined {
   return typeof v === "string" ? v : undefined;
@@ -435,7 +435,7 @@ export class PiAdapter {
       case "confirm":
       case "input":
       case "editor":
-        this.emit({
+        this.emitExtensionUi({
           type: "ask",
           ask: {
             id, kind: ev.method, title: String(ev.title ?? ""),
@@ -632,6 +632,11 @@ export class PiAdapter {
   }
 
   answer(askId: string, a: AskAnswer): void {
+    // An answered question is over: a session change under way doesn't show it again.
+    for (const shown of this.sessionChanges) {
+      const i = shown.findIndex((ui) => ui.ev.type === "ask" && ui.ev.ask.id === askId);
+      if (i >= 0) shown.splice(i, 1);
+    }
     this.proc?.write({ type: "extension_ui_response", id: askId, ...a });
   }
 
@@ -762,20 +767,24 @@ export class PiAdapter {
 
   /**
    * Has Pi change its session. Before Pi answers, it ends the old session's extensions and starts the new session's.
-   * Pi's terminal UI clears what the old ones showed, but in RPC mode Pi doesn't say that it has to go. So this clears
-   * everything, then shows again what the new ones have set.
+   * Pi's terminal UI clears what the old ones showed and closes their open questions, but in RPC mode Pi doesn't say
+   * that these have to go. So this clears everything, then shows again what the new ones have set and asked.
    *
    * The old ones can set something after the command too, such as a title as they end. So emitExtensionUi asks Pi each
    * time which session it is on, and only what came from the final session is shown again. If the chat switches to the
    * session that it is already on, this can't tell the old ones from the new ones, so all that came after the command stays.
+   *
+   * Neither the command nor get_state has a time limit. An extension may ask the person before Pi changes the session,
+   * and the person takes as long as they need. The host locks the session that Pi is on, so it has to learn which one
+   * that is, however late Pi answers.
    */
   private async changeSession(command: string, args: Rec, cancelled: string): Promise<Rec> {
     const shown: ExtensionUi[] = [];
     this.sessionChanges.add(shown);
     try {
-      const d = (await this.require().request(command, args, 30_000)) as Rec;
+      const d = (await this.require().request(command, args, 0)) as Rec;
       if (d?.cancelled) throw new Error(cancelled);
-      const { st } = await this.readState(15_000);
+      const { st } = await this.readState(0);
       this.emit({ type: "extension_ui_cleared" });
       // No session yet: Pi answers in order, so this came after its answer to the command.
       for (const { ev, session } of shown) if (session === undefined || session === st.sessionId) this.emit(ev);

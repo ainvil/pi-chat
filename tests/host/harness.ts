@@ -10,6 +10,8 @@ import { basename, join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { ChatClient } from "../../host/client.ts";
+import { unwrapEnv } from "../../host/process.ts";
+import { PiProcess } from "../../host/providers/pi/rpc.ts";
 import { readRegistry } from "../../host/registry.ts";
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -18,6 +20,7 @@ export const SCENARIOS = join(ROOT, "tests", "fake-pi", "scenarios");
 export const FIXTURES = join(ROOT, "tests", "fixtures");
 export const ARTIFACTS = join(ROOT, "tests", "artifacts", "host");
 export const HOST_ENTRY = join(ROOT, "host", "main.ts");
+export const LOCK_EXTENSION = join(ROOT, "extension", "herdr-chat-lock.ts");
 
 export type HostOptions = {
   name: string;
@@ -42,6 +45,13 @@ export function sleep(ms: number): Promise<void> {
 /** Strips OSC/CSI from the host's screen output. */
 export function plain(screen: string): string {
   return screen.replace(/\u001b\][^\u0007\u001b]*(\u0007|\u001b\\)/g, "").replace(/\u001b\[[0-9;?]*[A-Za-z~]/g, "").replace(/\r/g, "");
+}
+
+/** This process's environment without the variables of the Herdr terminal that the tests may run in. */
+function envOutsideHerdr(): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !k.startsWith("HC_") && !k.startsWith("HERDR_")) env[k] = v;
+  return env;
 }
 
 /**
@@ -86,8 +96,7 @@ export class Host {
 
   /** Starts the host process only (no wait): for tests that start several at once. */
   spawn(): this {
-    const env: Record<string, string> = {};
-    for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !k.startsWith("HC_") && !k.startsWith("HERDR_")) env[k] = v;
+    const env = envOutsideHerdr();
     env.FAKE_PI_LOG = this.piLog;
     env.FAKE_PI_SPEED = String(this.opts.speed ?? 4);
     if (this.opts.scenario) {
@@ -259,6 +268,43 @@ export async function startHost(opts: HostOptions): Promise<Host> {
   return new Host(opts).start();
 }
 
+const terminalPis: PiProcess[] = [];
+after(() => terminalPis.forEach((pi) => pi.killNow()));
+
+/** The person's own Pi in the Herdr terminal `t-pi`: fake-pi stands in for it, driven over RPC. */
+export type TerminalPi = {
+  pi: PiProcess;
+  /** Sends a message and waits for the end of its run. */
+  prompt: (message: string) => Promise<void>;
+  quit: () => Promise<unknown>;
+};
+
+/** Runs `argv` (a hand-off's, or fake-pi with its arguments), by default with the lock extension, and waits until it has opened its session. */
+export async function startTerminalPi(at: { dir: string; cwd: string }, argv: string[], opts: { extension?: boolean } = {}): Promise<TerminalPi> {
+  const { env: own, argv: [command, ...args] } = unwrapEnv(argv);
+  if (opts.extension !== false) args.push("-e", LOCK_EXTENSION);
+  const pi = new PiProcess({
+    command: command!, args: ["--mode", "rpc", ...args, "--session-dir", join(at.dir, "sessions")], cwd: at.cwd,
+    env: { ...envOutsideHerdr(), HC_TERMINAL_ID: "t-pi", FAKE_PI_SPEED: "4", ...own },
+  });
+  terminalPis.push(pi);
+  let settled = () => {};
+  pi.onEvent = (rec) => void (rec.type === "agent_settled" && settled());
+  await pi.request("get_state");
+  return {
+    pi,
+    prompt: async (message) => {
+      const end = new Promise<void>((r) => (settled = r));
+      await pi.request("prompt", { message });
+      await end;
+    },
+    quit: () => {
+      pi.child.stdin!.end();
+      return pi.waitExit();
+    },
+  };
+}
+
 export const idle = (c: ChatClient) => c.state.phase === "idle";
 
 /** A Pi session file as Pi writes it (header, then entries), last written at `t`. */
@@ -271,7 +317,7 @@ export function piSession(path: string, cwd: string, t: string, messages: object
 export const text = (role: string, t: string) => ({ role, content: [{ type: "text", text: t }], timestamp: 1 });
 
 /** The variables that our Pi extensions read. */
-export type ExtensionEnv = { HERDR_CHAT_HOST?: string; HERDR_CHAT_HANDOFF?: string };
+export type ExtensionEnv = { HERDR_CHAT_HOST?: string; HERDR_CHAT_HANDOFF?: string; HC_TERMINAL_ID?: string };
 type Handler = (event: unknown, ctx: unknown) => unknown;
 
 /**
@@ -280,7 +326,7 @@ type Handler = (event: unknown, ctx: unknown) => unknown;
  * The environment stays set until the test ends.
  */
 export async function loadExtension(t: TestContext, file: string, env: ExtensionEnv = {}): Promise<{ handlers: Record<string, Handler>; events: EventEmitter }> {
-  for (const k of ["HERDR_CHAT_HOST", "HERDR_CHAT_HANDOFF"] as const) {
+  for (const k of ["HERDR_CHAT_HOST", "HERDR_CHAT_HANDOFF", "HC_TERMINAL_ID"] as const) {
     const was = process.env[k];
     const set = (v: string | undefined) => void (v === undefined ? delete process.env[k] : (process.env[k] = v));
     set(env[k]);
