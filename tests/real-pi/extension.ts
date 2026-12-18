@@ -1,7 +1,7 @@
 // A pi extension for tests/host/real-pi.test.ts.
 // It does what an extension can do in a chat: it opens dialogs, sets a status and a widget, fails, sends messages
 // and holds up a compaction.
-import type { ExtensionAPI, ExtensionUIContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 export default function extension(pi: ExtensionAPI) {
   pi.registerCommand("ask", {
@@ -38,17 +38,14 @@ export default function extension(pi: ExtensionAPI) {
       throw new Error("no such server");
     },
   });
-  // These two send their message only after a yes.
-  // The command is over by then, so the run that the message starts is the extension's own.
-  // If a command starts a run at once, the chat often doesn't say who started it (ainvil/pi-chat#52).
-  const onYes = (ui: ExtensionUIContext, send: () => void) => void ui.confirm("Send the message?", "").then((yes) => yes && send());
+  // These two start a run as they end, so the run is the extension's own, not the command's.
   pi.registerCommand("remind", {
     description: "Starts a run with a message of the extension's own type",
-    handler: async (_args, { ui }) => onYes(ui, () => pi.sendMessage({ customType: "reminder", content: "The build is red.", display: true }, { triggerTurn: true })),
+    handler: async () => pi.sendMessage({ customType: "reminder", content: "The build is red.", display: true }, { triggerTurn: true }),
   });
   pi.registerCommand("say", {
     description: "Sends a user message, which waits for the end of a run",
-    handler: async (args, { ui }) => onYes(ui, () => pi.sendUserMessage(args, { deliverAs: "followUp" })),
+    handler: async (args) => pi.sendUserMessage(args, { deliverAs: "followUp" }),
   });
   pi.on("session_before_compact", async ({ customInstructions }, { ui }) => ({ cancel: !(await ui.confirm("Compact now?", customInstructions ?? "")) }));
 }
