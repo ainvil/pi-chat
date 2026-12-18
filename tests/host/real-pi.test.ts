@@ -227,9 +227,8 @@ test("real pi: a chat that starts again on its session shows the same conversati
     await ask(live, [step("edit", { path: "notes.md", edits: [{ oldText: "one", newText: "two" }] }), step("bash", { command: "echo broken; exit 3" })].join("\n"));
     await extensionSends(live, "/remind");
     await c.waitFor((x) => idle(x) && live.items("assistant").length === 3, 15_000, "the answer to the extension's message");
-    // The next message isn't compared: the chat adds "[image]" to its text when it starts again (ainvil/pi-chat#53).
-    before = conversation(live.items());
     await ask(live, "what is this?", [image]);
+    before = conversation(live.items());
     await c.req("set_name", { name: "Notes" });
     file = c.state.sessionFile;
   } finally {
