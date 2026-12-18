@@ -195,6 +195,8 @@ PY
   expect connected "the chat connects again once the server is back" 90
   [ "$(host_now)" = "$HOST_T" ] && [ "$(srv_reg "$CHAT" pid)" = "$PID" ] && srv_live "$HOST_T" &&
     ok "the same host ($HOST_T, pid $PID) ran on" || fail "host $(host_now), pid $(srv_reg "$CHAT" pid), before $HOST_T $PID"
+  [ "$(d 'd["fallback"]')" = null ] && srv_hidden "$HOST_T" && ok "the host's pane is still hidden, without the fallback for a Herdr that can't hide panes" ||
+    fail "the chat's fallback: $(d 'd["fallback"]'), the host's pane: $(srv_node_of "${HOST_T#box/}")"
   [ "$(srv hc ls --json | grep -o "pi-chat.chat\":\"$CHAT\"" | wc -l)" = "$RUNS" ] && ok "the server runs no second host for this chat" ||
     fail "the server's terminals of chat $CHAT: $(srv hc ls --json)"
   "$REPO/bin/herdr-chat-host" inspect --chat "$CHAT" --state-dir "$SRV_STATE" >"$ART/remote-away-host.json"
