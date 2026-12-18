@@ -67,6 +67,39 @@ test("conflict: a second chat on a session is refused; take_over closes the firs
   }
 });
 
+test("conflict: take_over after the first chat has left the session: it opens the session, and the first chat keeps running", async () => {
+  const a = await startHost({ name: "cf-left-a", chat: "c-a", speed: 4 });
+  let b: Host | null = null;
+  try {
+    await a.client.waitFor(idle, 10_000);
+    await a.client.req("send", { text: "from chat A" });
+    await a.client.waitFor(answered("from chat A"), 5000);
+    const file = a.client.state.sessionFile;
+
+    b = await new Host({ name: "cf-left-b", dir: a.dir, chat: "c-b", session: file, speed: 4 }).start();
+    const c = b.client;
+    await c.waitFor((x) => x.state.phase === "conflict", 10_000, "conflict");
+
+    await a.client.req("new_session");
+    await a.client.waitFor(idle, 10_000);
+    assert.notEqual(a.client.state.sessionFile, file);
+    const t0 = Date.now();
+    while (readLock(file) && Date.now() - t0 < 5000) await sleep(50);
+    assert.equal(readLock(file), null, "chat A let go of the session");
+    const answer = a.client.req("send", { text: "in A's new session" });
+
+    await c.req("take_over");
+    await c.waitFor((x) => idle(x) && x.items.some((i) => i.text === "ok: from chat A"), 10_000, "chat B has the session's history");
+    assert.equal(readLock(file)!.chat, "c-b");
+    await answer;
+    await a.client.waitFor(answered("in A's new session"), 5000);
+    assert.equal(a.client.bye, null, "chat A's host is still running");
+  } finally {
+    await b?.stop();
+    await a.stop();
+  }
+});
+
 test("conflict: an extension's command that moves Pi to another chat's session stops Pi, and the chat is refused", async () => {
   const a = await startHost({ name: "cf-ext-a", chat: "c-a", speed: 4 });
   let b: Host | null = null;
