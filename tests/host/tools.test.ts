@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { presentTool } from "../../host/tools.ts";
+import { LIMITS, Timeline, type ToolItem } from "../../host/timeline.ts";
 
 const card = (name: string, args: unknown) => presentTool(name, args, "/w");
 
@@ -28,4 +29,30 @@ test("tool cards: a command of several lines, an extension's tool and an MCP cal
   assert.deepEqual(card("web_search", { max: 3, query: "herdr mods" }), { title: "web_search herdr mods", detail: { type: "generic", tool: "web_search" } });
   assert.deepEqual(card("mcp", { server: "github", tool: "search_issues", args: "{}" }), { title: "mcp github · search_issues", detail: { type: "generic", server: "github", tool: "search_issues" } });
   assert.deepEqual(card("todo", {}), { title: "todo", detail: { type: "generic", tool: "todo" } });
+});
+
+test("tool cards: the args grow with each piece the model writes, until the call is complete", () => {
+  const tl = new Timeline("/w");
+  const pieces = ['{"path":', '"story.md"', ',"content":"', "Once upon"];
+  tl.apply({ type: "tool_call_start", index: 0, callId: "c1", name: "write" });
+  const card = () => tl.items.find((i) => i.kind === "tool") as ToolItem;
+  let sent = "";
+  for (const delta of pieces) {
+    tl.apply({ type: "tool_call_delta", index: 0, delta });
+    sent += delta;
+    assert.equal(card().args, sent);
+  }
+  // The complete call replaces the partial JSON.
+  const args = { path: "story.md", content: "Once upon a time" };
+  tl.apply({ type: "tool_call", index: 0, callId: "c1", name: "write", args });
+  assert.equal(card().args, JSON.stringify(args, null, 2));
+});
+
+test("tool cards: the partial args stop growing at the args limit", () => {
+  const tl = new Timeline("/w");
+  tl.apply({ type: "tool_call_start", index: 0, callId: "c1", name: "write" });
+  const piece = "x".repeat(1000);
+  for (let i = 0; i < 10; i++) tl.apply({ type: "tool_call_delta", index: 0, delta: piece });
+  const card = tl.items.find((i) => i.kind === "tool") as ToolItem;
+  assert.equal(card.args, "x".repeat(LIMITS.args));
 });

@@ -332,8 +332,9 @@ export class Timeline {
         if (prev.length < LIMITS.args) c.toolArgsText.set(ev.index, prev + ev.delta);
         const tid = c.blocks.get(ev.index);
         const t = tid ? this.byId.get(tid) : undefined;
-        if (t && t.kind === "tool" && !t.args) {
-          // Show the partial JSON until the call is complete.
+        // Show the partial JSON until the call is complete. While the args hold
+        // exactly the pieces before this one, they are still the partial JSON.
+        if (t && t.kind === "tool" && t.args === prev) {
           t.args = (c.toolArgsText.get(ev.index) ?? "").slice(0, LIMITS.args);
           this.dirty.add(t.id);
         }
