@@ -19,7 +19,8 @@ import { PaneWatch } from "./panewatch.ts";
 import { hostBuild } from "./build.ts";
 
 const USAGE = `herdr-chat-host serve   --chat <id> --cwd <dir> --state-dir <dir> [--session <file>] [--app-home <dir>] [--pi <cmd>] [-- <pi args>]
-  (--app-home: the Herdr app's home; once its chat's pane is gone, the host asks that app to close its hidden pane and exits. Without it, the host runs on)
+  (--app-home: the Herdr app's home; once its chat's pane is gone, the host asks that app to close its hidden pane and exits.
+   Without it, as on a server, the host only exits. Either way only in a terminal with its chat's label pi-chat.chat)
   (--pi <cmd> or HERDR_CHAT_PI picks the pi binary)
 herdr-chat-host inspect --chat <id> --state-dir <dir> [--wait 'phase=idle,items>=3'] [--timeout <s>]
   (inspect/send/op wait up to --timeout seconds, default 10 s for connecting and 30 s for --wait, for a starting host)
@@ -141,8 +142,9 @@ async function serve(a: Args): Promise<void> {
   // Only then is the chat closed: any other end (a restart, its kill, a take-over) leaves a composer
   // that still holds the attachments.
   const appHome = a.flags.get("app-home")?.[0];
-  const watch = terminalId && appHome
-    ? new PaneWatch({ chat: chatId, terminal: terminalId, appHome: resolve(appHome),
+  // A host on a server has no --app-home, and watches too: the core it runs in holds the server's layout document.
+  const watch = terminalId
+    ? new PaneWatch({ chat: chatId, terminal: terminalId, appHome: appHome ? resolve(appHome) : null,
         hc: process.env.HERDR_CHAT_HC || "hc", log, onGone: () => {
           attachments.clear();
           void exit(0);

@@ -73,8 +73,10 @@ For a chat on a server, the mod does these things on the server:
 - It hides the host's pane in the server's document (`hostpane.js`).
 - It sends the host the list of open chats from the server's document, so that the host keeps the pasted images of those chats.
 
-Without `--app-home`, the host doesn't watch for its chat's pane (`host/panewatch.ts`).
-Once the chat's tab is closed, the next sweep of another open chat ends the host.
+The host on the server watches for its chat's pane too (`host/panewatch.ts`).
+It reads the server's layout document from the core it runs in, which the app writes for that server's spaces.
+Once the chat's pane is gone, the host exits.
+It can't reach the app to close its hidden pane, so that pane goes with the host's terminal.
 
 ## The SSH forward to a server
 
@@ -136,7 +138,8 @@ whole story: [research/split-glitch.md](research/split-glitch.md).
 
 Closing the chat's pane closes the tab: the host watches the layout document
 on herdr-core's event stream and, once its chat's pane is gone, closes its
-own pane and exits ([`host/panewatch.ts`](../../host/panewatch.ts)).
+own pane and exits ([`host/panewatch.ts`](../../host/panewatch.ts)). A host
+on a server only exits (above).
 Quitting the app doesn't change the document, so the host keeps running.
 
 ## What an install has to do

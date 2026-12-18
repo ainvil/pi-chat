@@ -117,7 +117,10 @@ PY
   send_text "and again"
   expect '[ "$(phase)" = idle ] && [ "$(count_kind user)" -gt "$USERS" ]' "the chat still answers" 40
 
+  step "remote: closing the chat's tab ends its host on the server"
   do_ tab.close --id "$(d 'd["place"]["tab"]')"
+  # The host's pane watch reads the server's layout document. The sweep would take a minute, and it runs only in an open chat.
+  expect '! srv hc get "${HOST_T#box/}" --json | grep -q "\"state\":\"live\""' "the host on the server ended with its chat's tab" 15
   srv_cleanup
   trap cleanup EXIT
 fi
