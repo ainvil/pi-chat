@@ -5,8 +5,7 @@
 // All chats on a server share one connection: an `ssh` in the background that listens on a socket in the data
 // folder (a ControlMaster). An `ssh -O …` doesn't connect to the server. It asks that `ssh` for something and ends.
 
-import { exec, hc } from "herdr";
-import { Buffer } from "buffer";
+import { exec, hc, readTextFile } from "herdr";
 import * as fs from "fs/promises";
 import { hcError } from "./hcerror.js";
 import { stateDir } from "./util.js";
@@ -51,14 +50,15 @@ function errorText(r, command) {
 const logName = (server) => `ssh-${server.id}.log`;
 const logPath = (server) => `${stateDir()}/${logName(server)}`;
 
-/** What the shared ssh has written into its file, as bytes: none if it has no file. */
-const logBytes = async (server) => ((await fs.exists(logPath(server))) ? fs.readFile(logPath(server)) : new Uint8Array());
+// Herdr's fs/promises reads only in folders that a mod's manifest grants, and the data folder isn't one of them.
+/** What the shared ssh has written into its file, or null if it has no file. */
+const logText = (server) => readTextFile(logPath(server));
 
-/** What the shared ssh has written into its file from byte `from` on. */
+/** What the shared ssh has written into its file from character `from` on: "" if it has no file. */
 async function readLog(server, from = 0) {
-  const bytes = await logBytes(server);
+  const text = (await logText(server)) ?? "";
   // A file shorter than `from` was emptied meanwhile (readingLog), so all it holds is new.
-  return Buffer.from(bytes.subarray(bytes.length < from ? 0 : from)).toString("utf8").replace(/\r/g, "");
+  return text.slice(text.length < from ? 0 : from).replace(/\r/g, "");
 }
 
 // Server id → the number of calls that read the shared ssh's file now. The last one to end empties the file: a chat
@@ -76,7 +76,7 @@ async function readingLog(server, use) {
     else {
       readers.delete(server.id);
       // The ssh appends, so it goes on at the start.
-      if (await fs.exists(logPath(server))) await fs.writeFile(logPath(server), "");
+      if ((await logText(server)) !== null) await fs.writeFile(logPath(server), "");
     }
   }
 }
@@ -111,8 +111,8 @@ async function checkOrOpen(server) {
   // Without this check, ssh would start a shell on the server if the connection is open already, even with -N.
   if ((await askSsh(server, "check")).code === 0) return;
   let r = await readingLog(server, async () => {
-    // A new ssh starts a new file, so the file only holds what the ssh that runs now has said.
-    if (await fs.exists(logPath(server))) await fs.unlink(logPath(server));
+    // A new ssh starts on an empty file, so the file only holds what the ssh that runs now has said.
+    await fs.writeFile(logPath(server), "");
     const login = await ssh(server, [...LOGIN, ...SHARED, "-E", logName(server)]);
     // Why the login failed is in the file. What a ProxyCommand says goes to stderr, as before.
     return login.code === 0 ? login : { ...login, stderr: (await readLog(server)) + login.stderr };
@@ -165,7 +165,7 @@ async function checkHost(server, hostPort) {
     throw new Error(`The chat can't reach its host on ${server.name}: ${reason}`);
   };
   await readingLog(server, async () => {
-    const from = (await logBytes(server)).length;
+    const from = ((await logText(server)) ?? "").length;
     // This ssh opens a connection to the host and sends nothing (-n). A host that works closes such a connection at
     // once. If the host hangs, exec() stops this ssh at the time limit, and the shared ssh then closes the connection.
     const r = await ssh(server, ["-n", "-F", "none", "-o", "ProxyCommand=false", "-W", `127.0.0.1:${hostPort}`])

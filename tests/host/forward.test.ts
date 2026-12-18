@@ -69,18 +69,16 @@ const hc = async (args: string[]): Promise<Ran> => {
   return listed;
 };
 
+/** As Herdr's readTextFile(): the text, or null if there is no such file. */
+const readTextFile = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : null);
+
 // What the mod takes from the app, and from util.js, which itself needs much more of the app.
-Object.assign(globalThis, { standIns: { exec, hc, stateDir: () => stateDir } });
-// Herdr's fs/promises has exists(), and Node's doesn't.
-const fsWithExists = 'export * from "node:fs/promises"; import { access } from "node:fs/promises";'
-  + " export const exists = (path) => access(path).then(() => true, () => false);";
+Object.assign(globalThis, { standIns: { exec, hc, readTextFile: async (path: string) => readTextFile(path), stateDir: () => stateDir } });
 registerHooks({
   resolve: (specifier, context, next) =>
     specifier === "herdr" || specifier === "./util.js"
-      ? { url: "data:text/javascript,export const { exec, hc, stateDir } = globalThis.standIns;", shortCircuit: true }
-      : specifier === "fs/promises"
-        ? { url: `data:text/javascript,${encodeURIComponent(fsWithExists)}`, shortCircuit: true }
-        : next(specifier, context),
+      ? { url: "data:text/javascript,export const { exec, hc, readTextFile, stateDir } = globalThis.standIns;", shortCircuit: true }
+      : next(specifier, context),
 });
 const { withForward } = await import("../../herdr-app/mods/chat/forward.js");
 

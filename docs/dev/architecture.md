@@ -96,7 +96,7 @@ The variable `PI_CHAT_SSH` names a program to run in place of `ssh`: the app tes
   In the end, the `ssh` would run out of open files, and no chat on the server could connect.
 - If the host doesn't answer, the error says why the server refused the connection, such as that the server forbids SSH forwards.
   Only the shared `ssh` learns that reason, so it writes its messages into a file in the data folder, `ssh-<server id>.log`.
-  A new `ssh` starts a new file, and `withForward` empties the file when no chat on the server is checking its host.
+  A new `ssh` starts on an empty file, and `withForward` empties the file again when no chat on the server is reading it.
 - If `ssh` can't log in, `withForward` throws an error with the message from `ssh`.
   If Herdr doesn't reach the server over SSH, the error says that a chat needs an SSH connection.
 
