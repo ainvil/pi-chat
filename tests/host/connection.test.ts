@@ -24,6 +24,7 @@ let current: App; // the running test's
 /** The app's WebSocket, as far as transport.js uses it. */
 async function connect(url: string) {
   const ws = new WebSocket(url);
+  current.sockets.push(ws);
   const messages = on(ws, "message", { close: ["close"] });
   await once(ws, "open");
   return {
@@ -47,14 +48,16 @@ Object.assign(globalThis, {
     hc: (args: string[]) => current.hc(args),
     readTextFile: async (path: string, { on = null }: { on?: string | null } = {}) => {
       if (on !== null) assert.equal(on, "box");
+      if (on && current.line.state !== "connected") throw new Error("box is unavailable");
       try {
         return readFileSync(on ? join(current.serverHome, path) : path, "utf8");
       } catch {
         return null;
       }
     },
-    terminals: () => current.terminals.filter((x) => x.listed && x.state === "live"),
+    terminals: () => current.terminals.filter((x) => x.listed && x.state === "live" && !(current.serverHidden && x.address.startsWith("box/"))),
     withForward: async (server: string, port: number, connect: (port: number) => Promise<unknown>) => {
+      if (current.line.state !== "connected" || current.forwardFails) throw new Error("ssh: connect to host box port 22: Connection refused");
       current.forwards.push({ server, port });
       return connect(port);
     },
@@ -96,6 +99,14 @@ class App {
   /** The arguments of each `hc run`. */
   runs: string[][] = [];
   terminals: Terminal[] = [];
+  /** Herdr's connection to the server "box", as `hc machine ls` shows it. */
+  line: { state: string; why?: string } = { state: "connected" };
+  /** Whether the app leaves the server's terminals out of its list, as while it can't reach the server. */
+  serverHidden = false;
+  /** Whether the SSH forward to the server fails, although Herdr reaches the server. */
+  forwardFails = false;
+  /** The chats' connections to their hosts. */
+  sockets: WebSocket[] = [];
   /** The commands of hc that fail: each with what hc prints, or with the app's error if hc itself doesn't run. */
   failing: Record<string, string | Error> = {};
   /** After a signal from outside ended a program, the core waits this long before it starts a shell in its terminal. */
@@ -162,14 +173,30 @@ class App {
     const failure = this.failing[command!];
     if (failure instanceof Error) throw failure;
     if (failure !== undefined) return { code: 1, stdout: "", stderr: failure };
+    if (command === "machine") return { code: 0, stdout: JSON.stringify({ machines: [{ name: "box", ...this.line }] }), stderr: "" };
     if (command === "run") {
       this.runs.push(args);
       return { code: 0, stdout: JSON.stringify({ address: this.run(args).address }), stderr: "" };
     }
-    const { proc, printed, listed, killing, ...fields } = this.terminals.find((x) => x.address === args[0])!;
+    const found = this.terminals.find((x) => x.address === args[0]);
+    if (!found) return { code: 3, stdout: JSON.stringify({ error: { kind: "not_found", message: `no terminal "${args[0]}"` } }), stderr: "" };
+    const { proc, printed, listed, killing, ...fields } = found;
     if (command === "get") return { code: 0, stdout: JSON.stringify(fields), stderr: "" };
     const above = args[1] === "--lines" ? Number(args[2]) : 0; // the lines above the screen
     return { code: 0, stdout: printed.trimEnd().split("\n").slice(-ROWS - above).join("\n"), stderr: "" };
+  }
+
+  /** Herdr loses the server: it can't read files there, doesn't list its terminals, and the chats' connections break. */
+  lose(state = "unreachable", why = "connection refused"): void {
+    this.line = { state, why };
+    this.serverHidden = true;
+    for (const ws of this.sockets) ws.terminate();
+  }
+
+  /** Herdr reaches the server again. With `listed`, the app lists the server's terminals again too. */
+  regain({ listed = true } = {}): void {
+    this.line = { state: "connected" };
+    this.serverHidden = !listed;
   }
 
   /** Does what `hc kill` does: it hangs up, and the program may then end as it likes. */
@@ -409,4 +436,71 @@ test("a chat on a server whose install has no host: the chat says so", async (t)
   await becomes(conn, "failed");
   assert.equal(conn.error, '.local/state/pi-chat/config.json on box has no "host". Install the host there.');
   assert.equal(app.terminals.length, 0);
+});
+
+test("a server that Herdr can't reach while pi works: the chat says so, starts no host, and connects to the same host again", async (t) => {
+  const app = new App(t);
+  const { conn, seen } = app.open("c-box", "box");
+  await becomes(conn, "connected");
+  app.lose();
+  await becomes(conn, "unreachable");
+  assert.equal(conn.error, "Herdr can't reach box (connection refused).");
+  await app.pass(600_000);
+  assert.equal(conn.status, "unreachable");
+  app.lose("needs_login");
+  await app.until(() => assert.equal(conn.error, "Herdr can't reach box: it needs a login. Run hc machine login box."));
+  app.regain();
+  await becomes(conn, "connected");
+  assert.equal(app.runs.length, 1, "the server runs one host for this chat");
+  // (The second "unreachable" is the new reason.)
+  assert.deepEqual(seen, ["starting", "connected", "reconnecting", "unreachable", "unreachable", "connected"]);
+});
+
+test("the app starts while Herdr can't reach the chat's server: the chat starts no host, and connects once the server is back", async (t) => {
+  const app = new App(t);
+  const first = app.open("c-box", "box");
+  await becomes(first.conn, "connected");
+  first.conn.close(); // the app quits; the host keeps running
+  app.lose("connecting");
+  const { conn } = app.open("c-box", "box");
+  await becomes(conn, "unreachable");
+  assert.equal(conn.error, "Herdr is connecting to box.");
+  await app.pass(600_000);
+  assert.equal(app.runs.length, 1);
+  app.regain();
+  await becomes(conn, "connected");
+  assert.equal(app.runs.length, 1);
+});
+
+test("the app lists a server's terminals a moment late: the chat doesn't take the host for gone", async (t) => {
+  const app = new App(t);
+  const first = app.open("c-box", "box");
+  await becomes(first.conn, "connected");
+  first.conn.close();
+  app.lose();
+  app.forwardFails = true;
+  const { conn, seen } = app.open("c-box", "box");
+  await becomes(conn, "unreachable");
+  app.regain({ listed: false }); // hc lists the host, the app doesn't yet
+  await app.pass(600_000);
+  assert.equal(conn.status, "starting");
+  assert.equal(app.runs.length, 1);
+  app.forwardFails = false;
+  app.serverHidden = false;
+  await becomes(conn, "connected");
+  assert.equal(app.runs.length, 1);
+  assert.ok(!seen.includes("stopped"), seen.join(" "));
+});
+
+test("a chat's host on a server that ended: the chat says that it stopped, and starts another on Restart", async (t) => {
+  const app = new App(t);
+  app.shellAfter = 0; // as after the server restarted: herdr-core has a shell in the host's terminal
+  const { conn } = app.open("c-box", "box");
+  await becomes(conn, "connected");
+  app.terminals[0]!.proc.kill("SIGKILL");
+  await becomes(conn, "stopped");
+  assert.equal(app.runs.length, 1);
+  conn.restart();
+  await becomes(conn, "connected");
+  assert.equal(app.runs.length, 2);
 });

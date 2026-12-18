@@ -52,13 +52,25 @@ export async function readConfig(machine = null) {
   return { host: cfg.host ?? null, node: cfg.node ?? null, version: cfg.version ?? null, build: cfg.build ?? null, installedAt: cfg.installedAt ?? null, showCost: mine.cost !== false, pi };
 }
 
+/** The chat's registry entry on `machine` (null: this computer), or null if the file doesn't exist. Throws if the file can't be read, as when the server can't be reached. */
 export async function readRegistry(chat, machine = null) {
-  try {
-    const text = await readOn(registryPath(chat, machine), machine);
-    return text ? JSON.parse(text) : null;
-  } catch {
-    return null;
-  }
+  const text = await readOn(registryPath(chat, machine), machine);
+  return text ? JSON.parse(text) : null;
+}
+
+/** How Herdr's connection to the server `name` is, as `hc machine ls` says: {state, why}, or null if Herdr has no such server. */
+export async function serverState(name) {
+  const server = JSON.parse(await hcOutput("machine", "ls", "--json")).machines.find((m) => m.name === name);
+  return server ? { state: server.state, why: server.why ?? null } : null;
+}
+
+/** What the chat says while Herdr can't reach the server `name`, given what serverState() returns. */
+export function unreachableText(name, server) {
+  if (!server) return `Herdr has no server named ${name}.`;
+  if (server.state === "needs_login") return `Herdr can't reach ${name}: it needs a login. Run hc machine login ${name}.`;
+  if (server.state === "needs_update") return `Herdr can't reach ${name}: hc there needs an update.`;
+  if (server.state === "connecting") return `Herdr is connecting to ${name}.`;
+  return `Herdr can't reach ${name} (${server.why ?? server.state}).`;
 }
 
 // Whether a terminal runs a host. After herdr-core restarts, it brings a kept
@@ -112,7 +124,7 @@ export class Connection {
   // session, hostEnv, onRecord(rec, cx), onChange(cx), log}
   constructor(opts) {
     this.o = opts;
-    this.status = "connecting"; // connecting | starting | connected | reconnecting | stopped | failed
+    this.status = "connecting"; // connecting | starting | connected | reconnecting | unreachable | stopped | failed
     this.error = null;
     this.link = null;
     this.pending = new Map();
@@ -173,6 +185,34 @@ export class Connection {
     return `The chat's host failed to start (${how})${printed && `:\n${printed}`}`;
   }
 
+  /** Whether Herdr can't reach the server `machine` now. If so, the chat says why, and waits for the server. */
+  async awayFrom(machine, cx) {
+    let server;
+    try {
+      server = await serverState(machine);
+    } catch (e) {
+      this.o.log?.(`hc machine ls: ${message(e)}`);
+      return false;
+    }
+    if (server?.state === "connected") return false;
+    this.set("unreachable", unreachableText(machine, server), cx);
+    return true;
+  }
+
+  /** Whether the host that the registry `entry` names still runs on the server `machine`, as hc says. */
+  async hostRunsOnServer(entry, machine) {
+    if (!entry?.terminal) return false;
+    try {
+      const t = JSON.parse(await hcOutput("get", qualify(machine, entry.terminal), "--json"));
+      return t.state === "live" && runsHost(t) && t.labels?.["pi-chat.chat"] === entry.chat;
+    } catch (e) {
+      if (e.kind === "not_found") return false;
+      // If hc doesn't know, the chat doesn't start a second host on a guess. It asks again at its next attempt.
+      this.o.log?.(`hc get ${entry.terminal} on ${machine}: ${message(e)}`);
+      return true;
+    }
+  }
+
   failStart(error, cx) {
     this.started = null;
     this.failure = error;
@@ -225,9 +265,16 @@ export class Connection {
   // Until the chat's tab is known, the chat looks for its host on this computer only: a chat on a server waits for it.
   async once(cx) {
     const machine = this.o.place?.()?.machine ?? null;
-    const entry = await readRegistry(this.o.chat, machine);
-    this.entry = entry;
     this.machine = machine;
+    let entry;
+    try {
+      entry = await readRegistry(this.o.chat, machine);
+    } catch (e) {
+      // A server that Herdr can't reach: the chat waits for it, and starts no host.
+      if (machine && (await this.awayFrom(machine, cx))) return;
+      throw e;
+    }
+    this.entry = entry;
     if (!entry?.port || !entry?.pid) {
       await this.ensureHost(cx, entry);
       return;
@@ -302,6 +349,15 @@ export class Connection {
     if (this.hostTerminal() || this.started) {
       this.set(this.connects ? "reconnecting" : "starting", why, cx);
       return;
+    }
+    // While Herdr can't reach the server, it doesn't list the server's terminals: the host may still run there.
+    // After the server comes back, the app can list them a moment late. So hc, which asks the server, has the last word.
+    if (this.machine) {
+      if (await this.awayFrom(this.machine, cx)) return;
+      if (await this.hostRunsOnServer(entry, this.machine)) {
+        this.set(this.connects ? "reconnecting" : "starting", why, cx);
+        return;
+      }
     }
     if (!this.autoStart) {
       this.set("stopped", "The chat's host stopped", cx);
