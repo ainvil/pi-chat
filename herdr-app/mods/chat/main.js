@@ -35,7 +35,7 @@ import { bare, machineOf, qualify } from "./machine.js";
 import { getDoc, hideHost, locate } from "./hostpane.js";
 import { SHORTCUTS, actionName, chordOf, errors as keyErrors, keyHint, loadShortcuts, shortcuts, withKey } from "./shortcuts.js";
 import { keepKeys } from "./keymap.js";
-import { Connection, NotTaken, protocolGap, readConfig, readRegistry, registeredHost, runsHost } from "./connection.js";
+import { Connection, NotTaken, protocolGap, readConfig, readRegistry, registeredHost, runsHost, serverState } from "./connection.js";
 import { Store } from "./store.js";
 import { Timeline } from "./timeline.js";
 import { lineOf, row, toolOutput } from "./cards.js";
@@ -517,6 +517,8 @@ export default class HerdrChat extends View {
   keepHostHidden(me, cx) {
     const term = this.conn.hostTerminal();
     if (!me || !term || this.placeFrom !== "doc" || !this.place) return;
+    // While Herdr can't reach the chat's server, nobody can read the server's document. The chat checks again once it's back.
+    if (this.conn.status === "unreachable") return;
     let h = this.hide;
     if (h?.terminal !== term.address) {
       h = this.hide = { terminal: term.address, at: Date.now(), pane: null, tab: null, hidden: null, checkedAt: 0, writes: [], errors: 0, stale: true };
@@ -586,9 +588,14 @@ export default class HerdrChat extends View {
           else this.log(`host ${term.address}: labeled for tab ${tab}`);
         }
       } catch (e) {
+        this.log(`hiding the host ${term.address}: ${message(e)}`);
+        // A server that Herdr can't reach says nothing about whether Herdr still hides panes: the chat checks again later.
+        if (machine && (await serverState(machine).catch(() => null))?.state !== "connected") {
+          h.stale = true;
+          return;
+        }
         h.errors++;
         h.error = message(e);
-        this.log(`hiding the host ${term.address}: ${h.error}`);
         if (h.errors >= 3) this.fallbackHide(term, `the layout document can't be written: ${h.error}`, cx);
       } finally {
         h.busy = false;

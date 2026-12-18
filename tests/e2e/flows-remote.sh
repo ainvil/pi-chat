@@ -20,6 +20,7 @@ PY
   # The command that follows, run against the server's core, with the server's environment.
   srv() { env $(python3 -c 'import json,sys; print(" ".join(f"{k}={v}" for k, v in json.load(open(sys.argv[1])).items()))' "$FAKE_SSH_SERVER") "$@"; }
   srv_cleanup() {
+    rm -f "$FAKE_SSH_SERVER.down"
     for t in $(srv hc ls --json 2>/dev/null | python3 -c 'import json,sys; print(" ".join(t["address"] for t in json.load(sys.stdin)["terminals"]))' 2>/dev/null); do
       srv hc kill "$t" >/dev/null 2>&1
     done
@@ -59,13 +60,21 @@ for s in doc.get("spaces", []):
   srv_reg() { python3 -c 'import json,sys; v=json.load(open(sys.argv[1])).get(sys.argv[2]); print("" if v is None else v)' "$SRV_STATE/chats/$1.json" "$2" 2>/dev/null; }
   srv hc server start >>"$LOG" 2>&1 || fail "the server's core didn't start"
   # The server's install, with the fake pi on the rich scenario (an answer with a Mermaid diagram). The prompt
-  # "clean the build" gets the dialogs scenario's answer instead, which blocks on a dialog.
+  # "clean the build" gets the dialogs scenario's answer instead, which blocks on a dialog. The prompt "answer the
+  # dialogs" gets the same dialogs without their time limits, and "keep working" a run that goes on for a few seconds.
   python3 - "$SRV_STATE" "$REPO/bin/herdr-chat-host" "$NODE" "$FAKE/fake-pi.mjs" "$SCEN" "$BASE/fake-pi-server.log" "$BASE/remote-scenario.json" <<'PY'
 import json, sys
 state, host, node, pi, scen, log, scenario = sys.argv[1:]
 rich = json.load(open(f"{scen}/rich.json"))
 block = dict(json.load(open(f"{scen}/dialogs.json"))["prompts"][0], match="^clean the build")
-json.dump(dict(rich, prompts=[block] + rich["prompts"]), open(scenario, "w"), indent=1)
+untimed = json.loads(json.dumps(dict(block, match="^answer the dialogs")))
+for step in untimed["steps"]:
+    step.get("dialog", {}).pop("timeout", None)
+working = {"match": "^keep working", "steps": [
+    {"assistant": {"text": "Started on the migration."}},
+    {"wait": 8000},
+    {"assistant": {"text": "Finished the migration while you were away."}}]}
+json.dump(dict(rich, prompts=[block, untimed, working] + rich["prompts"]), open(scenario, "w"), indent=1)
 json.dump({"host": host, "node": node}, open(f"{state}/config.json", "w"), indent=1)
 json.dump({"pi": {"command": pi}, "env": {"FAKE_PI_SPEED": "2", "FAKE_PI_SCENARIO": scenario, "FAKE_PI_LOG": log}}, open(f"{state}/settings.json", "w"), indent=1)
 PY
@@ -147,6 +156,62 @@ PY
   else
     skip "done → idle while looking at the chat (the private window is never active)"
   fi
+
+  step "remote: the chat answers the dialogs of pi on the server"
+  # The answers go from the chat to the host through the forward, as extension_ui_response.
+  send_text "answer the dialogs"
+  expect '[ "$(d "d[\"dialog\"][\"method\"]")" = select ]' "a select dialog of pi on the server is open" 15
+  # Enter answers a select with its selected option, the first, and a confirm with Yes. Only an input has a Submit button.
+  cmd key:enter
+  expect '[ "$(d "d[\"dialog\"][\"method\"]")" = confirm ]' "Allow → the confirm comes next" 8
+  cmd key:enter
+  expect '[ "$(d "d[\"dialog\"][\"method\"]")" = input ]' "Yes → the input comes next" 8
+  cmd click:dialog:value:nightly
+  cmd click:dialog:submit
+  expect '[ "$(d "d[\"dialog\"]")" = null ] && [ "$(phase)" = idle ]' "the dialogs closed and the run settled" 15
+  "$REPO/bin/herdr-chat-host" inspect --chat "$CHAT" --state-dir "$SRV_STATE" >"$ART/remote-dialogs-host.json" || fail "herdr-chat-host inspect on the server's state folder"
+  python3 - "$ART/remote-dialogs-host.json" <<'PY' && ok "pi on the server got each answer: Allow, Yes and the name nightly" || fail "an answer didn't reach pi on the server (run.log)"
+import json, sys
+items = json.load(open(sys.argv[1]))["items"]
+said = [i.get("text", "") for i in items]
+print("last items:", [(i["kind"], i.get("text", "")[:50]) for i in items[-6:]])
+sys.exit(0 if any("Cache cleared" in t for t in said) and "nightly" in [i for i in items if i["kind"] == "assistant"][-1].get("text", "") else 1)
+PY
+
+  step "remote: the server goes away while pi works: the chat says so, and shows what pi did meanwhile once it's back"
+  # The stand-in for ssh refuses every connection while the file exists, and ends the ones that run: herdr-core's line
+  # to the server and the chat's forward (fake-ssh.mjs). The host and pi keep running on the server.
+  HOST_T=$(host_now); PID=$(srv_reg "$CHAT" pid); RUNS=$(srv hc ls --json | grep -o "pi-chat.chat\":\"$CHAT\"" | wc -l)
+  send_text "keep working"
+  expect '[ "$(phase)" = working ]' "pi on the server works" 10
+  touch "$FAKE_SSH_SERVER.down"
+  expect '[ "$(d "d[\"connection\"][\"status\"]")" = unreachable ]' "the chat says that it can't reach the server" 30
+  d 'd["connection"]["error"]' | grep -Eq "^Herdr (can't reach|is connecting to) box" && ok "it names the server and why: $(d 'd["connection"]["error"]')" || fail "the chat's error: $(d 'd["connection"]')"
+  shot remote-3-unreachable 0.3
+  until_ '"$REPO/bin/herdr-chat-host" inspect --chat "$CHAT" --state-dir "$SRV_STATE" | grep -q "while you were away"' 30 &&
+    ok "pi on the server finished its run meanwhile" || fail "pi on the server didn't finish its run"
+  [ "$(d "d[\"connection\"][\"status\"]")" = unreachable ] && ok "the chat still waits for the server: no Restart, no host started" || fail "the chat's connection: $(d 'd["connection"]')"
+  rm -f "$FAKE_SSH_SERVER.down"
+  expect connected "the chat connects again once the server is back" 90
+  [ "$(host_now)" = "$HOST_T" ] && [ "$(srv_reg "$CHAT" pid)" = "$PID" ] && srv_live "$HOST_T" &&
+    ok "the same host ($HOST_T, pid $PID) ran on" || fail "host $(host_now), pid $(srv_reg "$CHAT" pid), before $HOST_T $PID"
+  [ "$(d 'd["fallback"]')" = null ] && srv_hidden "$HOST_T" && ok "the host's pane is still hidden, without the fallback for a Herdr that can't hide panes" ||
+    fail "the chat's fallback: $(d 'd["fallback"]'), the host's pane: $(srv_node_of "${HOST_T#box/}")"
+  [ "$(srv hc ls --json | grep -o "pi-chat.chat\":\"$CHAT\"" | wc -l)" = "$RUNS" ] && ok "the server runs no second host for this chat" ||
+    fail "the server's terminals of chat $CHAT: $(srv hc ls --json)"
+  "$REPO/bin/herdr-chat-host" inspect --chat "$CHAT" --state-dir "$SRV_STATE" >"$ART/remote-away-host.json"
+  python3 - "$ART/remote-away-host.json" "$STATE/debug/$CHAT.json" <<'PY' && ok "the chat shows what pi did while the server was away (the host's items, in order)" || fail "the chat's items differ from the host's (run.log)"
+import json, sys, time
+for _ in range(30):
+    h = json.load(open(sys.argv[1])); m = json.load(open(sys.argv[2]))
+    hi = [(i["id"], i["kind"]) for i in h["items"]]; mi = [(i["id"], i["kind"]) for i in m["items"]]
+    if hi == mi and any("while you were away" in i.get("text", "") for i in h["items"]): sys.exit(0)
+    time.sleep(0.3)
+print("host:", hi[-4:], "chat:", mi[-4:])
+sys.exit(1)
+PY
+  expect '[ "$(phase)" = idle ]' "the chat shows the run as done" 10
+  shot remote-4-back 0.3
 
   step "remote: a tab opened in the server's space right after the chat writes its host's hidden pane there: the app keeps it"
   # As the flow race does on this computer, over the forward to the server's core: each round a new host
