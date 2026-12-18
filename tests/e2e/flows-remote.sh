@@ -161,9 +161,10 @@ PY
   # The answers go from the chat to the host through the forward, as extension_ui_response.
   send_text "answer the dialogs"
   expect '[ "$(d "d[\"dialog\"][\"method\"]")" = select ]' "a select dialog of pi on the server is open" 15
-  cmd click:dialog:submit
+  # Enter answers a select with its selected option, the first, and a confirm with Yes. Only an input has a Submit button.
+  cmd key:enter
   expect '[ "$(d "d[\"dialog\"][\"method\"]")" = confirm ]' "Allow → the confirm comes next" 8
-  cmd click:dialog:submit
+  cmd key:enter
   expect '[ "$(d "d[\"dialog\"][\"method\"]")" = input ]' "Yes → the input comes next" 8
   cmd click:dialog:value:nightly
   cmd click:dialog:submit
