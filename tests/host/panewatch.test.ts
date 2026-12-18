@@ -31,15 +31,17 @@ async function inTab(name: string, labels: Record<string, string>, run: (t: Tab)
   panes(CHAT, HOST);
   const asked: unknown[] = [];
   const app = createServer((s) => s.on("data", (d) => (asked.push(JSON.parse(String(d))), s.write("{}\n")))).listen(join(appHome, "herdr-app.sock"));
-  const h = await startHost({ name, appHome: server ? undefined : appHome, env: { HC_TERMINAL_ID: "t7", HERDR_CHAT_HC: join(ROOT, "tests", "fake-hc", "hc.mjs"), FAKE_HC_DIR: hc } });
-  const logged = async (re: RegExp) => {
-    const log = () => readFileSync(join(h.stateDir, "logs", `${h.chat}.log`), "utf8");
-    for (const t0 = Date.now(); !re.test(log()); await sleep(20)) if (Date.now() - t0 > 5000) throw new Error(`the host's log never matched ${re}:\n${log()}`);
-  };
+  // The server closes even if the host doesn't start: an open server keeps `npm test` from ending.
+  let h: Host | undefined;
   try {
-    await run({ h, asked, panes, logged });
+    const host = (h = await startHost({ name, appHome: server ? undefined : appHome, env: { HC_TERMINAL_ID: "t7", HERDR_CHAT_HC: join(ROOT, "tests", "fake-hc", "hc.mjs"), FAKE_HC_DIR: hc } }));
+    const logged = async (re: RegExp) => {
+      const log = () => readFileSync(join(host.stateDir, "logs", `${host.chat}.log`), "utf8");
+      for (const t0 = Date.now(); !re.test(log()); await sleep(20)) if (Date.now() - t0 > 5000) throw new Error(`the host's log never matched ${re}:\n${log()}`);
+    };
+    await run({ h: host, asked, panes, logged });
   } finally {
-    await h.stop();
+    await h?.stop();
     app.close();
   }
 }
