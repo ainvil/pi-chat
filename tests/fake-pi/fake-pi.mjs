@@ -167,6 +167,7 @@ function runScenario() {
     steering: [],
     followUp: [],
     isCompacting: false,
+    abortCompaction: null, // cancels the running compaction
     run: null, // active run context
     dialogs: new Map(), // id -> resolve
     usedPrompts: new Set(),
@@ -754,6 +755,7 @@ function runScenario() {
       respond(rec.id, "follow_up", { disposition: "queued" });
     },
     abort(rec) {
+      S.abortCompaction?.();
       stopRun(() => respond(rec.id, "abort"));
     },
     clear_queue(rec) {
@@ -791,8 +793,21 @@ function runScenario() {
       if (S.run) return respond(rec.id, "compact", undefined, "Cannot compact while the agent is running");
       S.isCompacting = true;
       out({ type: "compaction_start", reason: "manual" });
-      await sleepRaw(scaled(scenario.compactMs ?? 150));
+      const aborted = await new Promise((resolve) => {
+        const timer = setTimeout(() => resolve(false), scaled(scenario.compactMs ?? 150));
+        S.abortCompaction = () => { clearTimeout(timer); resolve(true); };
+      });
+      S.abortCompaction = null;
       S.isCompacting = false;
+      // As Pi: the event first, then the error reply. Only a failure gets "Compaction failed: " in the event.
+      const error = aborted ? "Compaction cancelled" : scenario.compactError;
+      if (error) {
+        out({ type: "compaction_end", reason: "manual", aborted, willRetry: false, ...(aborted ? {} : { errorMessage: `Compaction failed: ${error}` }) });
+        const fail = () => respond(rec.id, "compact", undefined, error);
+        if (scenario.compactReplyDelayMs) setTimeout(fail, scaled(scenario.compactReplyDelayMs));
+        else fail();
+        return;
+      }
       const result = { summary: `Summary${rec.customInstructions ? " (" + rec.customInstructions + ")" : ""}.`, firstKeptEntryId: S.lastEntryId ?? "x", tokensBefore: 1200, estimatedTokensAfter: 300 };
       out({ type: "compaction_end", reason: "manual", result, aborted: false, willRetry: false });
       S.lastUsage = null;

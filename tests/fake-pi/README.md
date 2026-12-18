@@ -52,6 +52,8 @@ Behaviour that mirrors Pi 1.5:
 - On `new_session`, `switch_session` or `fork`, fake-pi first plays the scenario's `beforeSwitch`. Then it cancels `new_session` or `fork` if `cancelNewSession` or `cancelFork` says so.
 - On `new_session`, `switch_session` or `fork`, fake-pi plays the scenario's `sessionShutdown`, opens the new session, plays `sessionStart`, and only then replies. After the reply, it plays `sessionStarted`. As with Pi, it answers other commands meanwhile, so `get_state` names the old session until the new one is open.
 - `compact` emits `compaction_start {reason:"manual"}` and `compaction_end`, then replies with the result.
+  An `abort` during the compaction cancels it: `compaction_end` has `aborted: true`, and the reply is the error "Compaction cancelled".
+  With `compactError`, the compaction fails: `compaction_end` has `errorMessage` "Compaction failed: " and the error, and the reply is the error alone.
 - `set_session_name` emits `session_info_changed`.
 - A model's thinking levels follow from its `reasoning` and `thinkingLevelMap`, as in Pi.
   If the model lacks the level that it is asked for, `set_thinking_level` uses the next higher one, else the next lower one.
@@ -90,6 +92,8 @@ Behaviour that mirrors Pi 1.5:
   "expandPrompts": {"regex": "replacement"}, // the prompt as Pi expands it (a skill, a template): the echo and the turn get this text
   "abort": [Step, ...],                     // extra steps emitted after an aborted run's steps stop
   "compactMs": 150,
+  "compactError": "Nothing to compact (session too small)",  // every compact fails with this error
+  "compactReplyDelayMs": 0,                 // wait ms (scaled) after a cancelled or failed compaction's compaction_end before the error reply
   "beforeSwitch": [Step, ...],              // new_session, switch_session and fork run these first, like an extension's handler that asks the person (a dialog)
   "cancelNewSession": false,
   "cancelFork": false,  // an extension cancels `fork` (get_fork_messages and fork are Pi's own)
