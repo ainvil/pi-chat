@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { startHost, idle, FAKE_PI } from "./harness.ts";
+import { dirname, join } from "node:path";
+import { startHost, idle, piSession, text, FAKE_PI } from "./harness.ts";
 import type { Span } from "../../host/ansi.ts";
 import type { ChatClient } from "../../host/client.ts";
 import { lockPath } from "../../host/registry.ts";
@@ -83,6 +83,67 @@ test("/reload while Pi runs: a new Pi on the same session, with the conversation
   }
 });
 
+test("/reload again, and a message, while Pi is still exiting or starting: one Pi at a time, each request answered", async () => {
+  // As with an extension whose session_shutdown and session_start handlers are slow.
+  const h = await startHost({ name: "reload-twice", speed: 1, scenario: { exitDelayMs: 100, startup: [{ wait: 300 }], startupBlocksStdin: true } });
+  try {
+    const c = h.client;
+    const send = (text: string) => c.req("send", { text });
+    await c.waitFor(idle, 10_000);
+    await send("hello");
+    await c.waitFor((x) => idle(x) && x.items.at(-1)?.text === "ok: hello", 5000, "answered");
+    const requests = h.atOnce(() => [send("/reload"), send("/reload"), send("still there?")]); // while the first Pi is exiting
+    await h.waitPi("_start", 2);
+    requests.push(send("/reload")); // while the second Pi is starting
+    assert.deepEqual((await Promise.all(requests)).map((r) => r.disposition), ["handled", "handled", "started", "handled"]);
+    await c.waitFor((x) => idle(x) && x.items.at(-1)?.text === "ok: still there?", 5000, "the message reached the last Pi");
+    assert.deepEqual(c.items.map((i) => i.text), ["hello", "ok: hello", "still there?", "ok: still there?"]);
+    assert.deepEqual(h.piLives, ["_start", "_exit", "_start", "_exit", "_start"], "each Pi had exited before the next started");
+    h.artifact("reload-twice");
+  } finally {
+    await h.stop();
+  }
+});
+
+test("/reload while the host reads the history of another session: the chat is idle only once that history is in", async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-reload-change-")));
+  const other = join(dir, "sessions", "other.jsonl");
+  mkdirSync(dirname(other));
+  piSession(other, join(dir, "cwd"), "2026-01-01T00:00:00.000Z", [text("user", "in the other session")]);
+  const h = await startHost({ name: "reload-change", dir, scenario: { historyDelayMs: 400 } });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    const change = c.req("switch_session", { path: other });
+    await h.waitPi("get_messages", 1);
+    const reload = c.req("send", { text: "/reload" });
+    await c.waitFor((x) => x.state.phase === "starting", 5000, "starting");
+    await c.waitFor(idle, 10_000, "idle");
+    assert.deepEqual(c.items.map((i) => i.text), ["in the other session"]);
+    await Promise.all([change, reload]);
+    h.artifact("reload-change");
+  } finally {
+    await h.stop();
+  }
+});
+
+test("the host ends while the old Pi hangs after a /reload: that Pi ends too, and the host doesn't start another", async () => {
+  const h = await startHost({ name: "reload-exit", scenario: { exitDelayMs: 60_000 } });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    const { pid } = h.piCommands().find((x) => x.type === "_start");
+    c.req("send", { text: "/reload" }).catch(() => {}); // the host ends before it can answer
+    await c.req("ack_editor_text"); // once this is answered, the host is already stopping Pi
+    h.proc.kill("SIGTERM");
+    assert.equal(await h.exited, 0);
+    assert.throws(() => process.kill(pid, 0), /ESRCH/, "Pi is gone");
+    assert.deepEqual(h.piLives, ["_start"]);
+  } finally {
+    await h.stop();
+  }
+});
+
 test("Pi doesn't start, or is killed: the chat says why, and /reload starts it", async () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-start-fails-")));
   const pi = join(dir, "pi");
@@ -93,6 +154,12 @@ test("Pi doesn't start, or is killed: the chat says why, and /reload starts it",
     await c.waitFor((x) => x.state.phase === "error", 10_000, "the error");
     assert.equal(c.state.error, "Pi failed to start (code 2): Error: Unknown option: --modle");
     assert.match(c.items.at(-1).text, /Send a message or use \/reload to restart Pi/);
+    await assert.rejects(c.req("send", { text: "hello" }), /^Error: Pi failed to start \(code 2\): Error: Unknown option: --modle$/);
+    // A Pi that runs on, but answers get_state with an error.
+    writeFileSync(pi, `#!/bin/sh\nread -r line\necho '{"id":"h1","type":"response","command":"get_state","success":false,"error":"no model"}'\nexec cat >&2\n`);
+    const refused = (text: string) => assert.rejects(c.req("send", { text }, 5000), /^Error: Pi failed to start: no model$/);
+    await Promise.all(h.atOnce(() => [refused("/reload"), refused("hello")]));
+    assert.equal(c.state.phase, "error");
     writeFileSync(pi, `#!/bin/sh\nexec "${FAKE_PI}" "$@"\n`);
     await c.req("send", { text: "/reload" });
     await c.waitFor(idle, 10_000, "started");

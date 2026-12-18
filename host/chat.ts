@@ -35,6 +35,8 @@ const SEND_REPLY_WAIT_MS = 1500;
 const STARTUP_DIALOG_HINT_MS = 10_000;
 const STARTUP_TIMEOUT_MS = 45_000;
 const COMMAND_HINT_MS = 10_000;
+/** The error for a request that stops the agent, if another request starts or stops an agent before the old one is gone. */
+const REPLACED = "Another request replaced this one while Pi was stopping.";
 // A chat host's own command line (bin/herdr-chat-host, or host/main.ts run by node): not a TUI.
 const CHAT_HOST = /herdr-chat-host$|host\/main\.ts$/;
 
@@ -181,8 +183,8 @@ export class Chat {
   private onceRun = new Map<string, number>(); // notice key -> the run it was shown in
   private runSeq = 0;
   private lastRunError: string | null = null;
-  private stopping = false;
   private ready: Promise<void> = Promise.resolve();
+  /** Resolves `ready`; null once it has. */
   private readyResolve: (() => void) | null = null;
   private startupTimers: NodeJS.Timeout[] = [];
   private commandHint: NodeJS.Timeout | null = null;
@@ -192,6 +194,7 @@ export class Chat {
   private files: FileIndex;
   private git: GitWatch;
   private catalog: SessionCatalog;
+  /** Goes up each time the host starts or stops the agent. An event or a wait that began with a lower number is out of date. */
   private generation = 0;
 
   constructor(opts: ChatOptions) {
@@ -347,14 +350,21 @@ export class Chat {
     };
   }
 
-  /** Starts the agent on `sessionFile`, unless another live process holds its lock (phase "conflict"). */
+  /**
+   * Starts the agent on `sessionFile`, unless another live process holds its lock (phase "conflict").
+   * The new agent starts only once the last one is gone, because two would write the same session.
+   */
   start(sessionFile: string | null = this.state.sessionFile): void {
-    const gen = ++this.generation;
+    const stopped = this.stopAgent();
+    const gen = ++this.generation; // once more, so that stopAgent() doesn't let go of the lock
     this.git.refresh();
-    this.stopping = false;
-    this.runActive = false;
-    this.expectRun = 0;
-    this.ready = new Promise((r) => (this.readyResolve = r));
+    // A request that still waits for an agent that never got ready waits for this one instead.
+    if (!this.readyResolve) {
+      this.ready = new Promise((r) => (this.readyResolve = () => {
+        this.readyResolve = null;
+        r();
+      }));
+    }
     const conflict = sessionFile ? this.lockHolder(sessionFile) : null;
     if (conflict) {
       this.enterConflict(sessionFile!, conflict);
@@ -362,7 +372,7 @@ export class Chat {
     }
     this.set({ phase: "starting", error: null, sessionFile, conflict: null, historyPending: sessionFile !== null });
     this.warm = warmRender().catch((e) => this.opts.log(`render warm-up failed: ${errText(e)}`)); // while the agent starts
-    void this.boot(gen, sessionFile);
+    void this.boot(gen, sessionFile, stopped);
   }
 
   // ---------------------------------------------------------------- one writer per session
@@ -415,24 +425,25 @@ export class Chat {
       if (!c.chat) throw new Error(`${this.conflictText(c)} Quit it there, then use resume.`);
       await this.closeOtherChat(c);
     }
-    this.set({ conflict: null });
-    this.start(file);
-    await this.whenReady(30_000);
-    const phase = this.state.phase as Phase; // start() changed it
-    if (phase === "conflict" && this.state.conflict) throw new Error(this.conflictText(this.state.conflict));
-    if (phase === "error") throw new Error(this.state.error ?? "Pi failed to start");
+    if (this.state.sessionFile !== file) throw new Error("Another request moved this chat to another session while the other chat was closing.");
+    // Unless another request has opened the session meanwhile.
+    if (this.state.phase === "conflict") {
+      this.set({ conflict: null });
+      this.start(file);
+    }
+    await this.whenStarted();
+    if (this.state.phase === "conflict" && this.state.conflict) throw new Error(this.conflictText(this.state.conflict));
   }
 
   private async closeOtherChat(c: Conflict): Promise<void> {
     const where = c.terminal ? `terminal ${c.terminal}` : c.chat;
     const reg = this.opts.stateDir && c.chat ? readRegistry(this.opts.stateDir, c.chat) : null;
-    if (!reg?.port || reg.pid !== c.pid) throw new Error(`Can't reach the other chat (${where}). Close it there, then use resume.`);
-    const client = await ChatClient.connect(reg.port, reg.token, "host", 5000);
-    try {
-      await client.req("shutdown", {}, 5000);
-    } finally {
-      client.close();
-    }
+    // A host that is already ending has cleared its entry, or may not answer any more. So wait until its process is gone.
+    if (reg?.port && reg.pid === c.pid) {
+      ChatClient.connect(reg.port, reg.token, "host", 5000)
+        .then((client) => client.req("shutdown", {}, 5000).finally(() => client.close()))
+        .catch((e) => this.opts.log(`shutdown of chat ${c.chat} failed: ${errText(e)}`));
+    } else if (!reg || reg.pid !== null) throw new Error(`Can't reach the other chat (${where}). Close it there, then use resume.`);
     const t0 = Date.now();
     while (pidAlive(c.pid)) {
       if (Date.now() - t0 > 15_000) throw new Error(`The other chat (${where}) did not close. Close it there, then use resume.`);
@@ -445,7 +456,9 @@ export class Chat {
     return ["An extension is waiting", "Pi did not answer"];
   }
 
-  private async boot(gen: number, sessionFile: string | null): Promise<void> {
+  private async boot(gen: number, sessionFile: string | null, stopped: Promise<unknown>): Promise<void> {
+    await stopped;
+    if (gen !== this.generation) return;
     for (const t of this.startupTimers) clearTimeout(t);
     this.startupTimers = [
       setTimeout(() => {
@@ -543,6 +556,7 @@ export class Chat {
   private fatal(msg: string): void {
     this.set({ phase: "error", error: msg, historyPending: false });
     this.notice("error", msg);
+    this.readyResolve?.();
   }
 
   /**
@@ -564,10 +578,6 @@ export class Chat {
     this.timeline.closeOpen("exited");
     this.releaseLock();
     this.readyResolve?.();
-    if (this.stopping) {
-      this.schedule();
-      return;
-    }
     const why = ev.spawnError
       ? `Could not start Pi (${ev.command}): ${ev.spawnError}`
       : `Pi ${wasStarting ? "failed to start" : "exited"} (${ev.signal ? `signal ${ev.signal}` : `code ${ev.code}`})`;
@@ -580,18 +590,22 @@ export class Chat {
     this.notice("error", `${msg}\nSend a message or use /reload to restart Pi on this session.`);
   }
 
-  async stopAgent(): Promise<void> {
-    if (!this.adapter.alive) return;
-    this.stopping = true;
-    this.generation++;
-    await this.adapter.dispose();
+  /**
+   * Waits until the agent is gone, then lets go of the session's lock. False if another request has
+   * started or stopped the agent meanwhile: the agent and the lock are then up to that request.
+   */
+  async stopAgent(): Promise<boolean> {
+    const gen = ++this.generation;
     this.runActive = false;
     this.expectRun = 0;
     this.clearDialogs(false);
     this.clearExtensionUi();
     this.timeline.closeOpen("aborted");
-    this.releaseLock();
     this.dropQueue();
+    await this.adapter.dispose();
+    if (gen !== this.generation) return false;
+    this.releaseLock();
+    return true;
   }
 
   /** Synchronous last resort (process exit handlers). */
@@ -602,6 +616,15 @@ export class Chat {
   /** Waits until the agent answered (or exited). */
   whenReady(timeoutMs = 60_000): Promise<void> {
     return Promise.race([this.ready, new Promise<void>((r) => setTimeout(r, timeoutMs))]);
+  }
+
+  /**
+   * Waits until the agent is ready or has failed to start, for 30 s at most. Throws if it failed
+   * (phase "error"), but not if it needs longer, or if the chat is in a conflict or a hand-off instead.
+   */
+  private async whenStarted(): Promise<void> {
+    await this.whenReady(30_000);
+    if (this.state.phase === "error") throw new Error(this.state.error ?? "Pi failed to start");
   }
 
   // ---------------------------------------------------------------- events
@@ -1062,11 +1085,8 @@ export class Chat {
       if (builtin.name !== "compact") this.drainHeld();
       return { disposition: "handled" };
     }
-    if (this.state.phase === "exited" || (this.state.phase === "error" && !this.adapter.alive)) {
-      this.start(this.state.sessionFile);
-      await this.whenReady(30_000);
-    }
-    if (this.state.phase === "starting") await this.whenReady(30_000);
+    if (this.state.phase === "exited" || (this.state.phase === "error" && !this.adapter.alive)) this.start();
+    if (this.state.phase === "starting") await this.whenStarted();
     const agent = this.requireAgent();
     let message = text;
     let images: ImageBlock[] = imagePaths.length ? (await loadImages(imagePaths)).map((i) => ({ data: i.data, mimeType: i.mimeType })) : [];
@@ -1298,6 +1318,8 @@ export class Chat {
   }
 
   private async afterSessionChange(): Promise<void> {
+    // Another session: the last one's "done" (or error) isn't this one's.
+    this.terminalState("idle");
     let events: NormalizedEvent[] = [];
     try {
       events = await this.requireAgent().history();
@@ -1305,9 +1327,8 @@ export class Chat {
     const t = this.newTimeline();
     t.load(this.historyWithSkills(events));
     this.replaceTimeline(t);
+    if (!this.adapter.alive) return; // onExit(), or the request that stopped the agent, sets the phase
     this.set({ usage: null, editorText: null, phase: "idle" });
-    // Another session: the last one's "done" (or error) isn't this one's.
-    this.terminalState("idle");
     this.refreshCommands();
     this.refreshStats();
   }
@@ -1316,8 +1337,7 @@ export class Chat {
     if (this.state.phase === "conflict") {
       this.replaceTimeline(this.newTimeline());
       this.start(null);
-      await this.whenReady(30_000);
-      return;
+      return this.whenStarted();
     }
     const agent = this.requireAgent();
     if (this.runActive) await this.abort();
@@ -1330,14 +1350,13 @@ export class Chat {
     if (this.state.phase === "conflict") {
       if (path !== this.state.sessionFile) this.replaceTimeline(this.newTimeline());
       this.start(path);
-      await this.whenReady(30_000);
-      return;
+      return this.whenStarted();
     }
     const agent = this.requireAgent();
     const conflict = path === this.state.sessionFile ? null : this.lockHolder(path);
     if (conflict) {
       if (this.runActive) await this.abort();
-      await this.stopAgent();
+      if (!(await this.stopAgent())) throw new Error(REPLACED);
       this.enterConflict(path, conflict);
       return;
     }
@@ -1548,8 +1567,9 @@ export class Chat {
       const t0 = Date.now();
       while (this.runActive && Date.now() - t0 < 5000) await new Promise((r) => setTimeout(r, 50));
     }
-    await this.stopAgent();
+    if (!(await this.stopAgent())) throw new Error(REPLACED);
     this.set({ phase: "handoff", error: null, handoff: { argv, terminal: null, since: Date.now() } });
+    this.readyResolve?.(); // no agent will answer
     this.watchHandoff();
     this.terminalState("idle");
     this.opts.onSessionFile?.(file);
@@ -1566,7 +1586,10 @@ export class Chat {
     const fromHandoff = this.state.phase === "handoff";
     let file = this.state.sessionFile;
     if (fromHandoff) {
+      const since = this.state.handoff?.since;
       const holder = opts.auto ? null : await this.tuiHolder();
+      // Another request, such as a second click, has ended this hand-off meanwhile: wait for the agent that it started.
+      if (this.state.handoff?.since !== since) return this.whenStarted();
       const r = this.readHandoffFile();
       const hf = this.handoffPath();
       if (hf) rmSync(hf, { force: true });
@@ -1579,10 +1602,8 @@ export class Chat {
       if (holder) this.notice("warning", `Pi's terminal UI is still running (pid ${holder}). Quit it there: two Pi processes writing one session corrupt it.`);
       this.set({ handoff: null });
     }
-    if (this.adapter.alive) await this.stopAgent();
     this.start(file);
-    await this.whenReady(30_000);
-    if (this.state.phase === "error") throw new Error(this.state.error ?? "Pi failed to start");
+    return this.whenStarted();
   }
 
   async shutdown(): Promise<void> {
