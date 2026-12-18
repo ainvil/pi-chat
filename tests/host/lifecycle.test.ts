@@ -335,6 +335,22 @@ test("an extension's command that starts a new session moves the chat there, and
   }
 });
 
+test("after an extension's command that starts a new session, the chat shows what that session's extensions set last", async () => {
+  const h = await startHost({ name: "ext-new-session-ui", speed: 4, scenario: {
+    extensionCommands: { fresh: [status("build", "old"), { newSession: true }, status("build", "one"), status("build", "two"), title("New")] },
+  } });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    const first = c.state.sessionFile;
+    await c.req("send", { text: "/fresh" });
+    await c.waitFor((x) => idle(x) && x.state.sessionFile !== first, 5000, "the new session");
+    assert.deepEqual(extensionUi(c), { statuses: ["build: two"], widgets: [], title: "New" });
+  } finally {
+    await h.stop();
+  }
+});
+
 test("if Pi can't say which session it is on after an extension's command, the chat says so", async () => {
   const h = await startHost({ name: "ext-new-session-state-fails", speed: 4, scenario: {
     extensionCommands: { fresh: [{ newSession: true }, { failNext: "get_state" }] },
