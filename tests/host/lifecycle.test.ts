@@ -484,6 +484,23 @@ test("after /new, /resume and /fork, the chat shows the notices, errors and comp
   }
 });
 
+test("an extension's notice during its command shows at once, not when the command ends", async () => {
+  // The chat keeps what extensions set while a command runs, since the command may change the session.
+  const h = await startHost({ name: "ext-command-notice", speed: 4, scenario: {
+    extensionCommands: { check: [notify("Checking 3 files"), { wait: 8000 }] },
+  } });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    const sent = c.req("send", { text: "/check" });
+    await c.waitFor((x) => extensionNotices(x).length === 1, 1000, "the notice while the command runs");
+    assert.deepEqual(extensionNotices(c), ["Checking 3 files"]);
+    await sent;
+  } finally {
+    await h.stop();
+  }
+});
+
 test("a session change that an extension cancels leaves the notice it showed", async () => {
   const h = await startHost({ name: "ext-notice-cancel", scenario: { cancelNewSession: true, beforeSwitch: [notify("Commit your changes first", "warning")] } });
   try {
