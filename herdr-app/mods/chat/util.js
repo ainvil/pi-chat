@@ -3,8 +3,11 @@
 import { div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { appHome, hc, settings } from "herdr";
+import { hcError } from "./hcerror.js";
 
 export const MOD = "pi-chat"; // the folder: mods/pi-chat (also the pane title)
+/** This computer's state folder of the chat: the registries of its local hosts, debug dumps, the SSH sockets. */
+export const stateDir = () => `${appHome()}/data/pi-chat`;
 export const icon = (name, size = 14) => svg(`mods/${MOD}/icons/${name}.svg`).size(size).flex_none();
 // Herdr's own spinner (workspace-chrome/spinner.svg, spin(900)). On its own the
 // native spin repaints at ~8 fps (a 50° jump every ~120 ms: the "laggy" look); a
@@ -218,17 +221,6 @@ export async function hcOutput(...args) {
   const r = await hc(args);
   if (r.code === 0) return r.stdout;
   throw hcError(r, `hc ${args[0]}`);
-}
-
-/** The error that a failed hc command `what` reports in its result `r`: its message with its hint, and its `kind`. If hc printed no error record, the message is what it printed. */
-export function hcError(r, what) {
-  const text = (r.stderr || r.stdout).trim();
-  let error = null;
-  try {
-    error = JSON.parse(text).error;
-  } catch {}
-  const said = error ? `${error.message}${error.hint ? ` (${error.hint})` : ""}` : text || `${what}: exit ${r.code}`;
-  return Object.assign(new Error(said), { kind: error?.kind });
 }
 
 // A one-line label button.

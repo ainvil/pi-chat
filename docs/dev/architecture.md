@@ -13,8 +13,8 @@ Herdr tab
                └─ pi --mode rpc
 ```
 
-Both halves run on the same machine today.
-The goal is a host on a server, with the mods in the app on a Mac.
+The host runs on the machine of the chat's space: on a server, or on the Mac.
+The mods always run in the app on the Mac.
 
 ## The host (`host/`, `bin/herdr-chat-host`)
 
@@ -42,7 +42,7 @@ The goal is a host on a server, with the mods in the app on a Mac.
 | Mod | What it does |
 |---|---|
 | `pi-chat`, from the folder `chat` | The chat itself. It only draws and sends ops; slow work goes through the host. Its keys: [`herdr-app/mods/chat/KEYS.md`](../../herdr-app/mods/chat/KEYS.md) |
-| `new-pi-chat`, from the folder `new-chat` | The command `mod.open:new-pi-chat`, which opens a chat in a new tab, in the focused terminal's folder. Herdr's command palette lists it as "New pi chat" |
+| `new-pi-chat`, from the folder `new-chat` | The command `mod.open:new-pi-chat`, which opens a chat in a new tab of the focused space, in the focused terminal's folder. In a space on the Mac, it opens a chat only if a host is installed on the Mac. Herdr's command palette lists it as "New pi chat" |
 
 The chat takes its host's terminal from the registry's `terminal` (`connection.js` `registeredHost`), never from the first terminal that carries the chat's label.
 The chat acts on that terminal when it hides the pane, sets the labels, marks the chat as seen or restarts the host.
@@ -51,6 +51,32 @@ After a crash, the chat can read these lines for about 2 s, until herdr-core sta
 It also shows an error if the host isn't in the registry after 60 s.
 Either way, the chat doesn't start another host until the user clicks Retry.
 Every 30 s, each open chat looks for leftover host terminals and ends them (`main.js` `sweepOrphans`): a host whose chat has no pane any more, a second host of a chat, and a shell that herdr-core started in place of a host.
+It compares each host with the layout document of the host's own machine, and skips a machine whose document it can't read.
+
+## A chat on a server
+
+A chat's tab is in the layout document of its space's machine.
+The tab's props can't name the server, because all Macs share the props, and each Mac chooses its own name for the server.
+So the chat looks for its pane in the document of every machine that the app lists (`place.js`), and takes the server from the document where it finds the pane.
+
+On the Mac, the server's terminal `t7` is called `box/t7`, and the ids of the server's spaces, tabs and panes have the same prefix.
+The server's document, its labels and its hosts leave the prefix out.
+Inside the mod, every address and id has the prefix: `machine.js` adds it to what the server says, and takes it off for what the mod writes there.
+
+For a chat on a server, the mod does these things on the server:
+
+- It reads the host's registry, `config.json` and `settings.json` in `~/.local/state/pi-chat` there (`connection.js`).
+  The path is relative, because `readTextFile()` doesn't expand `~`, and a relative path starts in the server's home folder.
+- It starts the host with `hc run --on <server>`, without the Mac's folders (`--state-dir`, `--app-home`).
+  The host then uses its default state folder.
+- It connects to the host through the SSH forward (below).
+- It hides the host's pane in the server's document (`hostpane.js`).
+- It sends the host the list of open chats from the server's document, so that the host keeps the pasted images of those chats.
+
+The host on the server watches for its chat's pane too (`host/panewatch.ts`).
+It reads the server's layout document from the core it runs in, which the app writes for that server's spaces.
+Once the chat's pane is gone, the host exits.
+It can't reach the app to close its hidden pane, so that pane goes with the host's terminal.
 
 ## The SSH forward to a server
 
@@ -58,7 +84,8 @@ A host listens on `127.0.0.1` only.
 So the app can reach a host on a server only through an SSH forward, which is a port of the Mac that leads to the host's port on the server.
 The function `withForward` in `herdr-app/mods/chat/forward.js` opens the forward and passes the port to a function that connects to the host.
 Once that function is done, `withForward` ends the forward, and the connection to the host stays open.
-The chat view doesn't call `withForward` yet, because it can't open a chat on a server yet.
+The chat view calls it for each connection to a host on a server (`connection.js`).
+The variable `PI_CHAT_SSH` names a program to run in place of `ssh`: the app tests run a stand-in (`tests/e2e/fake-ssh.mjs`).
 
 - All chats on a server share one `ssh` process.
   It runs in the background, and ends by itself ten minutes after the last chat on that server has closed.
@@ -89,6 +116,7 @@ Two of them must stay, because herdr-chat's host and its lock extension use them
 
 - **The name of the session lock,** `<session>.herdr-chat.lock` (`host/registry.ts` `lockPath`).
   With it, neither program opens a session that the other one has open.
+  One gap is left: herdr-chat's host takes the lock only after its Pi has opened the session, so until then our host finds the session free.
   Our chat then says which terminal has the session.
   It can't take the session over, because it looks for the other host in our data folder.
   The user has to close the session in herdr-chat first.
@@ -111,7 +139,8 @@ whole story: [research/split-glitch.md](research/split-glitch.md).
 
 Closing the chat's pane closes the tab: the host watches the layout document
 on herdr-core's event stream and, once its chat's pane is gone, closes its
-own pane and exits ([`host/panewatch.ts`](../../host/panewatch.ts)).
+own pane and exits ([`host/panewatch.ts`](../../host/panewatch.ts)). A host
+on a server only exits (above).
 Quitting the app doesn't change the document, so the host keeps running.
 
 ## What an install has to do
@@ -134,6 +163,9 @@ A script has to do this, with the app home in `$HERDR_APP_HOME`, else `~/.config
    For the subagents and workflows, the extension needs pi-subagents 0.26.2 or later.
    It asks pi-subagents for the two lists, and older versions don't answer.
    If neither pi-subagents nor pi-processes is installed, the extension shows nothing, so a script can always copy it.
+
+For a chat on a server, a script also has to install the host on the server, and write `config.json` with the absolute paths of `host` and `node` to `~/.local/state/pi-chat` there.
+The flow `remote` of the app tests does this for a second private herdr-core session that takes the place of a server ([`tests/e2e/flows-remote.sh`](../../tests/e2e/flows-remote.sh)).
 
 The app tests do steps 1 to 3 in a private app home.
 The function `install_mods` in [`tests/e2e/lib.sh`](../../tests/e2e/lib.sh) does steps 1 and 2, and [`tests/e2e/run.sh`](../../tests/e2e/run.sh) binds the key.

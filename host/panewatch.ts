@@ -8,6 +8,9 @@
 // exits. An app quit doesn't change the document: no event, the host lives
 // on, and the chat reattaches when the app starts again.
 //
+// A host on a server (no --app-home) can't reach the app: it only exits, and its hidden pane goes
+// with its terminal.
+//
 // Never armed: a host that no chat started (its terminal doesn't have the chat's label)
 // and a host that never saw its chat's pane (the mod's sweepOrphans covers that one).
 
@@ -75,7 +78,8 @@ export function appDo(appHome: string, command: string, args: object, timeoutMs 
 type Opts = {
   chat: string;
   terminal: string;
-  appHome: string;
+  /** The Herdr app's home, to close the host's hidden pane. Null for a host on a server: the app isn't there. */
+  appHome: string | null;
   hc: string;
   log: (msg: string) => void;
   /** The chat's pane is gone (its hidden pane already closed, when it had one): exit. */
@@ -222,9 +226,11 @@ export class PaneWatch {
     const [cmd, args] = w.host?.alone
       ? ["tab.close", { id: w.host.tab, confirmed: true }]
       : ["pane.close", { pane: w.host?.pane }];
-    if (w.host) {
+    const appHome = this.o.appHome;
+    if (w.host && !appHome) this.o.log("pane watch: the chat's pane closed: exiting (on a server, the hidden pane goes with the terminal)");
+    else if (w.host && appHome) {
       try {
-        await appDo(this.o.appHome, cmd, args);
+        await appDo(appHome, cmd, args);
         this.o.log(`pane watch: the chat's pane closed: ${cmd} ${JSON.stringify(args)}`);
       } catch (e) {
         this.o.log(`pane watch: the chat's pane closed; ${e instanceof Error ? e.message : e} (exiting: the pane goes with the terminal)`);

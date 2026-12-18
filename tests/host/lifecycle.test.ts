@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { startHost, idle, piSession, text, FAKE_PI } from "./harness.ts";
+import { startHost, idle, piSession, text, FAKE_PI, ROOT } from "./harness.ts";
 import type { Span } from "../../host/ansi.ts";
 import type { ChatClient } from "../../host/client.ts";
 import { lockPath } from "../../host/registry.ts";
@@ -83,6 +83,26 @@ test("/reload while Pi runs: a new Pi on the same session, with the conversation
   }
 });
 
+// The status in Herdr: a reload ends the run or the error, and `hc wait` waits for that.
+for (const [what, scenario, before, status] of [
+  ["Pi runs", "abort.json", "build it", /^working/],
+  ["Pi has exited", "crash.json", "/die", /^error\(Pi exited \(code 3\)\)$/],
+] as const) test(`/reload while ${what}: Herdr shows the chat as idle`, async () => {
+  const h = await startHost({ name: "reload-status", scenario, speed: 1 });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    await c.req("send", { text: before });
+    await h.waitStatus(status);
+    await c.req("send", { text: "/reload" });
+    await c.waitFor((x) => idle(x) && x.state.error === null, 10_000, "idle after reload");
+    await h.waitStatus(/^idle$/);
+    h.artifact(`reload-status-${scenario.replace(".json", "")}`);
+  } finally {
+    await h.stop();
+  }
+});
+
 test("/reload again, and a message, while Pi is still exiting or starting: one Pi at a time, each request answered", async () => {
   // As with an extension whose session_shutdown and session_start handlers are slow.
   const h = await startHost({ name: "reload-twice", speed: 1, scenario: { exitDelayMs: 100, startup: [{ wait: 300 }], startupBlocksStdin: true } });
@@ -148,12 +168,14 @@ test("Pi doesn't start, or is killed: the chat says why, and /reload starts it",
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-start-fails-")));
   const pi = join(dir, "pi");
   writeFileSync(pi, "#!/bin/sh\necho 'Error: Unknown option: --modle' >&2\nexit 2\n", { mode: 0o755 });
-  const h = await startHost({ name: "start-fails", dir, pi });
+  const session = join(dir, "sessions", "chat.jsonl");
+  const h = await startHost({ name: "start-fails", dir, pi, session });
   try {
     const c = h.client;
     await c.waitFor((x) => x.state.phase === "error", 10_000, "the error");
     assert.equal(c.state.error, "Pi failed to start (code 2): Error: Unknown option: --modle");
     assert.match(c.items.at(-1).text, /Send a message or use \/reload to restart Pi/);
+    assert.ok(!existsSync(lockPath(session)), "the session is free for another chat");
     await assert.rejects(c.req("send", { text: "hello" }), /^Error: Pi failed to start \(code 2\): Error: Unknown option: --modle$/);
     // A Pi that runs on, but answers get_state with an error.
     writeFileSync(pi, `#!/bin/sh\nread -r line\necho '{"id":"h1","type":"response","command":"get_state","success":false,"error":"no model"}'\nexec cat >&2\n`);
@@ -383,7 +405,9 @@ test("a lost agent_settled: the get_state probe settles the run", async () => {
 });
 
 test("a command that never answers: a hint after 10 s, Esc still stops it; the child gets HERDR_CHAT_HOST and HC_TERMINAL_ID", async () => {
-  const h = await startHost({ name: "hung-cmd", speed: 1, env: { HC_TERMINAL_ID: "t42" }, scenario: { extensionCommands: { panel: [{ hang: true }] } } });
+  // (The stand-in core has no terminal t42, so the host's pane watch turns itself off.)
+  const fakeHc = { HERDR_CHAT_HC: join(ROOT, "tests", "fake-hc", "hc.mjs"), FAKE_HC_DIR: mkdtempSync(join(tmpdir(), "pich-")) };
+  const h = await startHost({ name: "hung-cmd", speed: 1, env: { HC_TERMINAL_ID: "t42", ...fakeHc }, scenario: { extensionCommands: { panel: [{ hang: true }] } } });
   try {
     const c = h.client;
     await c.waitFor(idle, 10_000);
