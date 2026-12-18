@@ -1,0 +1,214 @@
+#!/usr/bin/env bash
+# Installs or updates pi-chat from a checkout of this repo (README "Install").
+# The host and the pi extensions go to a server over SSH, then the mods go into the Herdr app on this computer.
+# Runs with macOS's bash 3.2.
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage: bin/install [--main] [--node <path>] [--pi <path>] <server>
+
+Installs the newest release of pi-chat: the chat host and the pi extensions
+on <server>, then the mods in the Herdr app on this computer. Run it again
+to update.
+
+  <server>       the server, as ssh reaches it, such as me@devbox
+  --main         install the current main instead of the newest release
+  --node <path>  Node on the server (default: `node` in a login shell there)
+  --pi <path>    pi on the server (default: `pi` in a login shell there)
+EOF
+}
+
+# The versions that pi-chat needs (README "How it works").
+APP_MIN=0.1.18
+PI_MIN=1.5
+NODE_MIN=24
+
+die() {
+  echo "install: $*" >&2
+  exit 1
+}
+
+MAIN=
+NODE=
+PI=
+SERVER=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --main) MAIN=1 ;;
+    --node) NODE=${2:?--node needs a path}; shift ;;
+    --pi) PI=${2:?--pi needs a path}; shift ;;
+    -h | --help) usage; exit 0 ;;
+    -*) usage >&2; exit 2 ;;
+    *) [ -z "$SERVER" ] || { usage >&2; exit 2; }; SERVER=$1 ;;
+  esac
+  shift
+done
+[ -n "$SERVER" ] || { usage >&2; exit 2; }
+
+REPO=$(cd "$(dirname "$0")/.." && pwd)
+APP_HOME=${HERDR_APP_HOME:-$HOME/.config/herdr-app}
+# The chat reaches a server with the same program (herdr-app/mods/chat/forward.js).
+SSH=${PI_CHAT_SSH:-ssh}
+
+# A word quoted for the server's shell.
+quote() { printf "'%s'" "$(printf %s "$1" | sed "s/'/'\\\\''/g")"; }
+
+# The version in a program's output, such as 24.11.1 from "v24.11.1" or "herdr-app 0.1.21".
+version_of() { printf %s "$1" | grep -oE '[0-9]+(\.[0-9]+)+' | head -1; }
+
+# Whether version $1 is $2 or later.
+at_least() {
+  local IFS=.
+  local a b i
+  a=($1)
+  b=($2)
+  for ((i = 0; i < ${#b[@]}; i++)); do
+    if ((10#${a[i]:-0} > 10#${b[i]})); then return 0; fi
+    if ((10#${a[i]:-0} < 10#${b[i]})); then return 1; fi
+  done
+  return 0
+}
+
+# --- checks: nothing changes until they all pass ---------------------------------------------------------------
+problems=()
+
+app=${HERDR_APP_BIN:-}
+if [ -z "$app" ]; then
+  for c in "$(command -v herdr-app 2>/dev/null || true)" /Applications/*.app/Contents/MacOS/Herdr /opt/herdr/herdr-app/herdr-app; do
+    if [ -x "$c" ] && "$c" --version 2>/dev/null | grep -q '^herdr-app '; then app=$c; break; fi
+  done
+fi
+if [ -z "$app" ]; then
+  problems+=("The Herdr app isn't installed on this computer. pi-chat needs version $APP_MIN or later.")
+else
+  v=$(version_of "$("$app" --version 2>/dev/null || true)")
+  if [ -z "$v" ] || ! at_least "$v" "$APP_MIN"; then
+    problems+=("The Herdr app is version ${v:-unknown}. pi-chat needs $APP_MIN or later.")
+  fi
+fi
+for tool in git npm; do
+  command -v "$tool" >/dev/null || problems+=("This computer has no $tool. The install needs it to build pi-chat.")
+done
+
+# The server's Node and pi, as absolute paths, and their versions.
+# A command over ssh often lacks the PATH of an interactive shell, so the lookup runs in a login shell.
+probe=$("$SSH" "$SERVER" sh -s <<EOF
+node=$(quote "$NODE")
+pi=$(quote "$PI")
+find() { "\${SHELL:-/bin/sh}" -lc "command -v \$1" </dev/null 2>/dev/null | tail -1; }
+[ -n "\$node" ] || node=\$(find node)
+[ -n "\$pi" ] || pi=\$(find pi)
+echo "node=\$node"
+echo "pi=\$pi"
+[ -z "\$node" ] || echo "node_version=\$("\$node" --version 2>/dev/null)"
+[ -z "\$pi" ] || echo "pi_version=\$(PATH="\$(dirname "\$node"):\$PATH" "\$pi" --version 2>/dev/null | tail -1)"
+EOF
+) || die "Can't reach $SERVER with $SSH. It has to log in without a password or a code."
+field() { printf '%s\n' "$probe" | sed -n "s/^$1=//p" | head -1; }
+NODE=$(field node)
+PI=$(field pi)
+case "$NODE" in
+  /*)
+    v=$(version_of "$(field node_version)")
+    if [ -z "$v" ] || ! at_least "$v" "$NODE_MIN"; then
+      problems+=("Node on $SERVER ($NODE) is version ${v:-unknown}. pi-chat needs $NODE_MIN or later. Name another with --node.")
+    fi ;;
+  *) problems+=("$SERVER has no Node in a login shell's PATH. Name it with --node.") ;;
+esac
+case "$PI" in
+  /*)
+    v=$(version_of "$(field pi_version)")
+    if [ -z "$v" ] || ! at_least "$v" "$PI_MIN"; then
+      problems+=("pi on $SERVER ($PI) is version ${v:-unknown}. pi-chat needs $PI_MIN or later. Name another with --pi.")
+    fi ;;
+  *) problems+=("$SERVER has no pi in a login shell's PATH. Name it with --pi.") ;;
+esac
+
+if [ ${#problems[@]} -gt 0 ]; then
+  printf 'install: %s\n' "${problems[@]}" >&2
+  echo "install: Nothing was changed." >&2
+  exit 1
+fi
+
+# --- what to install ---------------------------------------------------------------------------------------------
+if [ -n "$MAIN" ]; then
+  git -C "$REPO" fetch --quiet origin main
+  REF=origin/main
+  VERSION=
+  LABEL="main ($(git -C "$REPO" rev-parse --short origin/main))"
+else
+  git -C "$REPO" fetch --quiet --tags origin
+  REF=$(git -C "$REPO" tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -1)
+  [ -n "$REF" ] || die "pi-chat has no release yet. Install the current main with --main."
+  VERSION=${REF#v}
+  LABEL="pi-chat $VERSION"
+fi
+echo "Installing $LABEL on $SERVER and in $APP_HOME"
+
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+mkdir "$WORK/tree"
+git -C "$REPO" archive "$REF" | tar -xf - -C "$WORK/tree"
+(cd "$WORK/tree" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund >"$WORK/npm.log" 2>&1) ||
+  { cat "$WORK/npm.log" >&2; die "npm ci failed. Nothing was changed."; }
+
+# --- the server --------------------------------------------------------------------------------------------------
+# Each install gets a folder of its own, because a running host loads some of its packages only when it first needs
+# them: an update must not change the files under it.
+# The link `current` names the newest install.
+# Pi loads the lock extension through it, because the extension uses the host's code
+# (docs/dev/architecture.md, "What an install has to do").
+# The script writes config.json last, so a failed install leaves the chats on the install before.
+STAMP="${VERSION:-main}-$(date -u +%Y%m%d%H%M%S)"
+STAGE=".local/share/pi-chat/installs/.new-$STAMP"
+# (COPYFILE_DISABLE: macOS's tar would add a ._ file of metadata for each file.)
+COPYFILE_DISABLE=1 tar -C "$WORK/tree" -cf - bin/herdr-chat-host host extension package.json node_modules |
+  "$SSH" "$SERVER" "mkdir -p $STAGE && tar -xf - -C $STAGE" || die "Copying the host to $SERVER failed. Nothing was changed."
+
+"$SSH" "$SERVER" sh -s <<EOF || die "The install on $SERVER failed. The chats keep the install before."
+set -e
+node=$(quote "$NODE")
+pi=$(quote "$PI")
+version=$(quote "$VERSION")
+base="\$HOME/.local/share/pi-chat"
+new="\$base/installs/$STAMP"
+mv "\$base/installs/.new-$STAMP" "\$new"
+export PATH="\$(dirname "\$node"):\$PATH"
+
+# The link `current`: a new link renamed over the old one, so that the path always exists.
+"\$node" -e 'const fs = require("fs"); fs.rmSync(process.argv[2], {force: true});
+  fs.symlinkSync(process.argv[1], process.argv[2]); fs.renameSync(process.argv[2], process.argv[3]);' \
+  "installs/$STAMP" "\$base/.current.new" "\$base/current"
+
+mkdir -p "\$HOME/.pi/agent/extensions"
+cp "\$new/extension/pi-chat-subagents-processes.ts" "\$HOME/.pi/agent/extensions/.pi-chat-subagents-processes.ts.new"
+mv "\$HOME/.pi/agent/extensions/.pi-chat-subagents-processes.ts.new" "\$HOME/.pi/agent/extensions/pi-chat-subagents-processes.ts"
+"\$pi" install "\$base/current/extension/herdr-chat-lock.ts" >/dev/null
+
+# The file config.json holds the build of the host as it runs here, and the time on this computer.
+# A chat compares both with what its host reports (herdr-app/mods/chat/update.js).
+mkdir -p "\$HOME/.local/state/pi-chat"
+HERDR_CHAT_NODE="\$node" "\$node" -e '
+const fs = require("fs");
+const [file, host, node, pi, version] = process.argv.slice(1);
+const { build } = JSON.parse(require("child_process").execFileSync(host, ["build"], { encoding: "utf8" }));
+const cfg = { host, node, pi, build, installedAt: Date.now() };
+if (version) cfg.version = version;
+fs.writeFileSync(file + ".new", JSON.stringify(cfg, null, 1) + "\n");
+fs.renameSync(file + ".new", file);' \
+  "\$HOME/.local/state/pi-chat/config.json" "\$new/bin/herdr-chat-host" "\$node" "\$pi" "\$version"
+
+# The installs before, except those that a running host still uses.
+running=\$(ps -A -o args= 2>/dev/null || true)
+for d in "\$base"/installs/*/ "\$base"/installs/.new-*/; do
+  d=\${d%/}
+  [ -d "\$d" ] && [ "\$d" != "\$new" ] || continue
+  printf '%s\n' "\$running" | grep -qF "\$d/" || rm -rf "\$d"
+done
+EOF
+
+# --- this computer -----------------------------------------------------------------------------------------------
+"$WORK/tree/bin/copy-mods" "$WORK/tree" "$APP_HOME"
+
+echo "Installed $LABEL. A chat that is open now offers a restart, and its conversation stays."

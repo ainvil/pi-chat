@@ -12,8 +12,6 @@ The code is a copy of [herdr-chat](https://github.com/ChmaraX/herdr-chat) at com
   The chat can't show a pasted image, a Mermaid diagram or a linked file from the server yet.
   It shows a diagram's source instead.
   The commands `/tui`, `/login` and `/settings` don't work yet in a chat on a server.
-- **An install script.**
-  For what it has to do, see [docs/dev/architecture.md](docs/dev/architecture.md#what-an-install-has-to-do).
 
 ## How it works
 
@@ -24,15 +22,48 @@ It draws the timeline and sends the host what you type.
 You need version 0.1.18 or later of the Herdr app, pi 1.5 or later, and Node 24 or later.
 For more about the host and the chat view, see [docs/dev/architecture.md](docs/dev/architecture.md).
 
+## Install
+
+The script `bin/install` installs pi-chat from a checkout of this repo.
+Run it on the Mac, with the server that the chats run on:
+
+```sh
+git clone https://github.com/ainvil/pi-chat
+pi-chat/bin/install me@devbox
+```
+
+It installs the newest [release](docs/dev/README.md#releases).
+With `--main`, it installs the current `main` instead.
+A release has passed the app tests on macOS and on Linux, and a commit of `main` only those on Linux.
+
+The script needs `git` and `npm` on the Mac, and it does this:
+
+1. It checks the versions of the Herdr app on the Mac, and of Node and pi on the server.
+   It takes the `node` and `pi` that a login shell on the server finds, unless you name them with `--node` and `--pi`.
+   If one is missing or too old, the script says so and changes nothing.
+2. It builds the release with its npm packages on the Mac.
+3. It copies the host to a new folder in `~/.local/share/pi-chat/installs/` on the server, so the server doesn't need access to this repo.
+   It writes `config.json` in `~/.local/state/pi-chat` there, and removes the installs before that no running host uses.
+4. It copies the pi extension `pi-chat-subagents-processes.ts` to `~/.pi/agent/extensions/` on the server.
+   It registers the extension `herdr-chat-lock.ts` with `pi install`, which adds it to pi's settings there.
+5. It copies the mods into the Herdr app's `mods/` folder on the Mac, as `pi-chat` and `new-pi-chat`.
+
+The command palette then lists "New pi chat".
+The script doesn't change the chat's `settings.json` or Herdr's `keys.json`.
+
+To update, run the script again.
+An open chat keeps running the host that it started with, and offers a restart, which keeps the conversation.
+
 ## A chat on a server
 
 "New pi chat" in a space on a server opens the chat there: its host and pi run on the server.
 Herdr has to reach the server over SSH, and `ssh` has to log in without a password or a code.
 The chat opens an SSH connection of its own to the server, and reaches its host through a forward of that connection.
 
-The server needs its own install of the host, in `~/.local/state/pi-chat` there:
+The server needs its own install of the host, which [`bin/install`](#install) makes.
+The chat's files are in `~/.local/state/pi-chat` there:
 
-- The file `config.json` names the absolute paths of the host (`bin/herdr-chat-host` of a checkout of this repo on the server) and of Node: `{"host": "…", "node": "…"}`.
+- The file `config.json` names the absolute paths of the host, Node and pi. The install writes it.
 - The file `settings.json` holds the chat's settings for this server, as [Configuration](#configuration) describes them.
 
 In a space on the Mac, "New pi chat" says that a chat needs a space on a server.

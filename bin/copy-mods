@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# copy-mods <checkout> <app home>: copies the Herdr mods of a checkout of this repo into the app home's mods/ folder.
+# The install (bin/install) and the app tests (tests/e2e) both use it, so the tests load the mods as an install does.
+# Herdr names a mod after its folder.
+# The folders `chat` and `new-chat` have herdr-chat's names, so the copies are `pi-chat` and `new-pi-chat`.
+# The copy leaves out the files that the app writes into a mod's folder (*.d.ts, jsconfig.json),
+# and config.json, which the install writes.
+# The app reloads a mod as its files change.
+set -euo pipefail
+[ $# -eq 2 ] || { echo "usage: copy-mods <checkout> <app home>" >&2; exit 2; }
+src=$1
+home=$2
+for m in "$src"/herdr-app/mods/*/; do
+  [ -f "$m/main.js" ] || continue
+  name=$(basename "$m")
+  name=${name/chat/pi-chat}
+  mkdir -p "$home/mods/$name"
+  (cd "$m" && find . -type f ! -name '*.d.ts' ! -name 'jsconfig.json' ! -name 'config.json' | while read -r f; do
+    mkdir -p "$home/mods/$name/$(dirname "$f")"
+    cp "$f" "$home/mods/$name/$f"
+  done)
+done
