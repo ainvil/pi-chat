@@ -692,6 +692,8 @@ export class Chat {
         this.set({ title: ev.text ? stripAnsi(ev.text) : null });
         return;
       case "extension_ui_cleared":
+        // Like Pi's terminal UI, this doesn't answer the old session's asks: their extensions have ended.
+        this.clearDialogs(false);
         this.clearExtensionUi();
         return;
       case "editor_text":

@@ -265,6 +265,29 @@ test("after /new, the title of the new session's extension stays, and the old on
   }
 });
 
+test("after /new, the old session's open question goes, and the new session's questions stay unless answered", async () => {
+  // The old session's command asks and waits. Each new session's extension asks two questions as it starts, without
+  // waiting for the answers, then takes a while before Pi answers the host. The test answers one of them meanwhile.
+  const h = await startHost({ name: "ext-ask-session", scenario: {
+    extensionCommands: { ask: [{ dialog: { method: "confirm", title: "Delete the branch?" } }] },
+    sessionStart: [{ ui: { method: "confirm", title: "Trust this folder?", id: "trust" } }, { ui: { method: "confirm", title: "Load the plugins?" } }, { wait: 500 }],
+  } });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    await c.req("send", { text: "/ask" });
+    await c.waitFor((x) => x.state.dialog?.title === "Delete the branch?", 5000, "the old session's question");
+    const changed = c.req("new_session");
+    await c.waitFor((x) => x.state.dialogsPending === 3, 5000, "the new session's questions");
+    await c.req("dialog_answer", { dialog: "trust", confirmed: true });
+    await changed;
+    assert.equal(c.state.dialogsPending, 1);
+    assert.equal(c.state.dialog?.title, "Load the plugins?");
+  } finally {
+    await h.stop();
+  }
+});
+
 test("a session change that an extension cancels, or that fails, leaves what extensions show", async () => {
   const h = await startHost({ name: "ext-ui-cancel", scenario: {
     cancelNewSession: true, cancelFork: true,
