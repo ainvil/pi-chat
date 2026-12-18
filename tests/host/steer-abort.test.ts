@@ -124,3 +124,60 @@ test("a subagent report (hc send) mid-run is queued with its sender, then lands 
     await h.stop();
   }
 });
+
+test("abort with an hc envelope in Pi's queue: the text goes back to the composer without its envelope, as its lane showed it", async () => {
+  const h = await startHost({ name: "abort-report", scenario: "abort.json", speed: 1 });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    await c.req("send", { text: "Build it" });
+    await c.waitFor((x) => x.items.some((i) => i.kind === "tool" && i.status === "running"), 5000, "tool running");
+    // Pi's queue holds the text in its envelope, as when an extension queues an `hc send`; the lane shows it without.
+    await c.req("send", { text: '<hc from="t7 review">Two bugs in x.rs</hc>', mode: "steer" });
+    await c.waitFor((x) => x.state.queue.steering.length === 1, 2000, "queue strip");
+    assert.deepEqual([c.state.queue.steering, c.state.queue.steeringFrom], [["Two bugs in x.rs"], ["t7 review"]]);
+    const { restored } = await c.req("abort");
+    assert.deepEqual(restored, ["Two bugs in x.rs"]);
+    await c.waitFor(idle, 5000, "idle after abort");
+    assert.deepEqual(c.state.queue, { steering: [], followUp: [] });
+    h.artifact("abort-report");
+  } finally {
+    await h.stop();
+  }
+});
+
+test("abort before Pi echoes a held follow-up it was sent: the echo confirms the follow-up's item, no second one", async () => {
+  const scenario = {
+    // Pi starts each prompt's run 1 s after it gets it, as when an extension's handler is slow.
+    startDelayMs: 1000,
+    prompts: [
+      {
+        match: "^work",
+        once: false,
+        steps: [
+          { assistant: { text: "Working.", tools: [{ name: "bash", args: { command: "sleep 1" } }] } },
+          { tool: { name: "bash", duration: 1000, output: "slept\n" } },
+          { assistant: { text: "Worked." } },
+        ],
+      },
+    ],
+    default: [{ assistant: { text: "Followed up." } }],
+  };
+  const h = await startHost({ name: "abort-held-sent", scenario, speed: 1 });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    await c.req("send", { text: "work for a while" });
+    await c.waitFor((x) => x.items.some((i) => i.kind === "tool" && i.status === "running"), 5000, "tool running");
+    await c.req("send", { text: "fu after", mode: "followUp" });
+    // The run settles and the host sends the follow-up as a prompt: on the timeline at once, not yet echoed.
+    await c.waitFor((x) => x.items.some((i) => i.kind === "user" && i.text === "fu after"), 10_000, "the follow-up sent");
+    assert.deepEqual(await c.req("abort"), { restored: [] });
+    await c.waitFor((x) => idle(x) && x.items.some((i) => i.kind === "assistant" && i.text === "Followed up." && !i.streaming), 10_000, "Pi echoed and answered it");
+    const users = c.items.filter((i) => i.kind === "user").map((i) => `${i.source}:${i.text}`);
+    assert.deepEqual(users, ["composer:work for a while", "queued:fu after"]);
+    h.artifact("abort-held-sent");
+  } finally {
+    await h.stop();
+  }
+});
