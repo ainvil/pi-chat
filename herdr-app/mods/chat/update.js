@@ -35,9 +35,10 @@ export function quiet(s, hostAddress) {
 }
 
 export class Updater {
-  /** log: the view's log. */
-  constructor({ log }) {
+  /** The view's log, and a function that gives the chat's machine (null: this computer), whose install counts. */
+  constructor({ log, machine = () => null }) {
     this.log = log;
+    this.machine = machine;
     this.cfg = null; // config.json as of the last welcome
     this.wanted = false; // the person asked for this chat (its bar, /reload)
     this.triedFor = null; // the install build a restart was tried for
@@ -45,7 +46,7 @@ export class Updater {
   }
 
   async load() {
-    this.cfg = await readConfig();
+    this.cfg = await readConfig(this.machine());
   }
 
   /** The one rule: this chat can restart onto the install. */

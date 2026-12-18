@@ -12,7 +12,7 @@ timeline: extras reports stream v2 zoom
 menus: commands dialogs fork keymap keys long-dialog overlays
 
 # The chat's host: start, restart, update, connection, hand-off to Pi's TUI.
-host: conflict core folder handoff handoff2 one-host sockets stall update
+host: conflict core folder handoff handoff2 one-host remote sockets stall update
 
 # The chat's tab and the host's hidden pane in Herdr.
 panes: agent fallback race split tabs

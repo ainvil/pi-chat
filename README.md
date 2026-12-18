@@ -8,8 +8,10 @@ The code is a copy of [herdr-chat](https://github.com/ChmaraX/herdr-chat) at com
 
 ## What is missing today
 
-- **Chats with pi on a server.**
-  The chat view and the program that runs pi still have to be on the same machine.
+- **Files of a chat on a server.**
+  The chat can't show a pasted image, a Mermaid diagram or a linked file from the server yet.
+  It shows a diagram's source instead.
+  The commands `/tui`, `/login` and `/settings` don't work yet in a chat on a server.
 - **An install script.**
   For what it has to do, see [docs/dev/architecture.md](docs/dev/architecture.md#what-an-install-has-to-do).
 
@@ -22,10 +24,24 @@ It draws the timeline and sends the host what you type.
 You need version 0.1.18 or later of the Herdr app, pi 1.5 or later, and Node 24 or later.
 For more about the host and the chat view, see [docs/dev/architecture.md](docs/dev/architecture.md).
 
+## A chat on a server
+
+"New pi chat" in a space on a server opens the chat there: its host and pi run on the server.
+Herdr has to reach the server over SSH, and `ssh` has to log in without a password or a code.
+The chat opens an SSH connection of its own to the server, and reaches its host through a forward of that connection.
+
+The server needs its own install of the host, in `~/.local/state/pi-chat` there:
+
+- The file `config.json` names the absolute paths of the host (`bin/herdr-chat-host` of a checkout of this repo on the server) and of Node: `{"host": "…", "node": "…"}`.
+- The file `settings.json` holds the chat's settings for this server, as [Configuration](#configuration) describes them.
+
+In a space on the Mac, "New pi chat" says that a chat needs a space on a server.
+If a host is installed on the Mac too, as in the app tests, it opens a chat on the Mac instead.
+
 ## Configuration
 
 A chat runs the same pi as your terminal, with your login, settings, extensions, skills and sessions.
-The chat's own settings are in `~/.config/herdr-app/data/pi-chat/settings.json`.
+The chat's own settings are in `~/.config/herdr-app/data/pi-chat/settings.json`, and for a chat on a server in `~/.local/state/pi-chat/settings.json` on the server.
 Every key is optional:
 
 ```json
@@ -44,7 +60,7 @@ Every key is optional:
 | Key | What it does |
 |---|---|
 | `env`, `pi.env` | Environment variables for the host and pi. If both set the same variable, `pi.env` wins. |
-| `pi.command` | The pi program. Without it, the chat takes the path in `mods/pi-chat/config.json`, else `pi` from the `PATH`. |
+| `pi.command` | The pi program. Without it, the chat takes the path in `config.json`, else `pi` from the `PATH`. |
 | `pi.args` | More arguments for pi. |
 | `pi.tui` | The program that opens pi's own terminal UI, for `/tui`, `/login` and `/settings`. |
 | `cost` | With `false`, the chat doesn't show what a session costs. |

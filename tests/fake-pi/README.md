@@ -16,6 +16,7 @@ FAKE_PI_SCENARIO=tests/fake-pi/scenarios/tools.json \
   - `--session-dir <dir>` is where new session files go. The default is Pi's `$PI_CODING_AGENT_DIR/sessions/--<cwd>--/` when that's set (the E2E sets it), else `$TMPDIR/fake-pi-sessions/--<cwd>--/`.
   - `--no-session` means no session file.
   - `--model provider/id`, `--thinking <level>` and `--name <name>` set the start state.
+  - `-e <file>` loads an extension. It gets Pi's events `session_start`, `agent_start` and `session_shutdown`, without a UI. If it throws, fake-pi reports an `extension_error` and goes on. With `extension/herdr-chat-lock.ts`, fake-pi stands in for the person's own Pi in a terminal.
   - `--version` prints `1.5.0` and exits.
 - `FAKE_PI_SCENARIO=<file.json>`: the script (format below). Without it, every prompt gets the answer `ok: <prompt>`.
 - `FAKE_PI_REPLAY=<fixture.jsonl>`: replay a recorded real session instead (see "Replay mode").
@@ -87,6 +88,7 @@ Behaviour that mirrors Pi 1.5:
   "expandPrompts": {"regex": "replacement"}, // the prompt as Pi expands it (a skill, a template): the echo and the turn get this text
   "abort": [Step, ...],                     // extra steps emitted after an aborted run's steps stop
   "compactMs": 150,
+  "beforeSwitch": [Step, ...],              // switch_session runs these first, like an extension's handler that asks the person (a dialog)
   "cancelNewSession": false,
   "cancelFork": false,  // an extension cancels `fork` (get_fork_messages and fork are Pi's own)
   "cost": 0.0123
