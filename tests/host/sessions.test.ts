@@ -7,9 +7,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { join, dirname, basename } from "node:path";
-import { mkdtempSync, realpathSync, writeFileSync, rmSync, utimesSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { startHost, idle, Host } from "./harness.ts";
+import { startHost, idle, piSession, text, Host } from "./harness.ts";
 import type { ChatClient } from "../../host/client.ts";
 
 const answered = (c: ChatClient) => idle(c) && c.items.some((i) => i.kind === "assistant" && !i.streaming);
@@ -66,14 +66,6 @@ for (const own of [true, false]) test(`pi: two folders' sessions ${own ? "in Pi'
     await a.stop();
   }
 });
-
-/** A Pi session file as Pi writes it (header, then entries), last written at `t`. */
-function piSession(path: string, cwd: string, t: string, messages: object[]): void {
-  const entries = messages.map((message, i) => ({ type: "message", id: `m${i}`, parentId: i ? `m${i - 1}` : null, timestamp: t, message }));
-  writeFileSync(path, [{ type: "session", version: 3, id: basename(path), timestamp: t, cwd }, ...entries].map((e) => JSON.stringify(e)).join("\n") + "\n");
-  utimesSync(path, new Date(t), new Date(t));
-}
-const text = (role: string, t: string) => ({ role, content: [{ type: "text", text: t }], timestamp: 1 });
 
 // Pi's store as it grows: hundreds of sessions (the list used to stop at the 100 newest),
 // one with lines bigger than a read (a 1.5 MiB brief inlined in the first message, 3 MB

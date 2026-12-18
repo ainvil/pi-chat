@@ -6,7 +6,7 @@ node_modules/
 .DS_Store
 
 # written into mod folders by the Herdr app
-**/gpui-kit.d.ts
-**/herdr.d.ts
-**/jsconfig.json
+/herdr-app/mods/*/gpui-kit.d.ts
+/herdr-app/mods/*/herdr.d.ts
+/herdr-app/mods/*/jsconfig.json
 __pycache__/

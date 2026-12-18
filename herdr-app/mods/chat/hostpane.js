@@ -68,7 +68,7 @@ export function locate(doc, chat, terminal, machine = null) {
 // hidden node appended to the tab's root. Returns what it did, or null when
 // there's nothing to do (already hidden) or no such tab. The ids are the document's own, without a prefix.
 export function hideIn(doc, tab, terminal) {
-  let node = null;
+  let node = /** @type {any} */ (null);
   for (const s of doc?.spaces ?? []) for (const x of s.tabs ?? []) walk(x.root, (n) => { if (n.content?.terminal === terminal) node = n; });
   if (node) {
     if (node.hidden) return null;

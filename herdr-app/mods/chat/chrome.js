@@ -22,7 +22,7 @@ function ring(pct, t) {
   return svg(`mods/${MOD}/icons/ring/${p}.svg`).size(14).flex_none().text_color(usageColor(pct, t));
 }
 
-function chipEl(id, t, { tip, onClick, active } = {}) {
+function chipEl(id, t, { tip = null, onClick = null, active = false } = {}) {
   let el = h_flex().id(id).h(28).px(8).gap(6).items_center().rounded(8).text_size(12).text_color(active ? t.foreground : t.muted)
     .flex_none();
   if (onClick) el = el.cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(onClick);

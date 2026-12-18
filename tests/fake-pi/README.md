@@ -21,7 +21,7 @@ FAKE_PI_SCENARIO=tests/fake-pi/scenarios/tools.json \
 - `FAKE_PI_REPLAY=<fixture.jsonl>`: replay a recorded real session instead (see "Replay mode").
 - `FAKE_PI_SPEED=<n>`: divides every wait by `n`, including the `timeout` a dialog advertises. Scenarios are written at real speed; tests use 1–5.
 - `HERDR_CHAT_HANDOFF=<file>` (outside the host, without `HERDR_CHAT_HOST=1`): like the herdr-chat-lock extension in a hand-off TUI, it writes `{sessionFile, pid, at}` there whenever it opens a session (start, `new_session`, `switch_session`).
-- `FAKE_PI_LOG=<file>`: appends every command fake-pi receives, one JSON per line, after a first `{"type":"_start", pid, ppid, argv, env: {HERDR_CHAT_HOST, HC_TERMINAL_ID}, cwd}` line (`ppid`: the host that started it). Use it to assert what the host sent, such as `clear_queue` before `abort`.
+- `FAKE_PI_LOG=<file>`: appends every command fake-pi receives, one JSON per line, after a first `{"type":"_start", pid, ppid, argv, env: {HERDR_CHAT_HOST, HC_TERMINAL_ID}, cwd}` line (`ppid`: the host that started it). Fake-pi appends a last `{"type":"_exit", pid}` line as it exits, unless a signal kills it. Use the log to assert what the host sent, such as `clear_queue` before `abort`.
 
 Like Pi, fake-pi persists messages to its session file (a session header,
 then `message` entries, plus `session_info`, `model_change` and
@@ -48,6 +48,7 @@ Behaviour that mirrors Pi 1.5:
 - Steering is delivered at the next turn: `queue_update` with the queue emptied, then a user message. The next turn starts when an `assistant` step follows a tool call. Steering left at the end of a run, then follow-ups, each get another turn in the same run, answered by the next matching prompt script.
 - `abort` interrupts the current step (waits, streaming, a running tool, a dialog). An open tool ends with `isError: true` and "Command aborted"; a streaming message ends with `stopReason: "aborted"`. After tool calls, like Pi 1.5, an empty assistant message follows with `stopReason: "error"` and `errorMessage: "This operation was aborted"`. Then come `turn_end`, `agent_end` and `agent_settled {aborted:true}`. The `abort` reply comes after the settle. Like Pi, messages still queued after an abort start a new run, which is why a client sends `clear_queue` first.
 - If a run is going, `new_session`, `switch_session` and `fork` abort it and wait until it settles. Its last messages then stay in its own session, as with Pi.
+- On `new_session`, `switch_session` or `fork`, fake-pi plays the scenario's `sessionShutdown`, opens the new session, plays `sessionStart`, and only then replies. As with Pi, it answers other commands meanwhile, so `get_state` names the old session until the new one is open.
 - `compact` emits `compaction_start {reason:"manual"}` and `compaction_end`, then replies with the result.
 - `set_session_name` emits `session_info_changed`.
 - A model's thinking levels follow from its `reasoning` and `thinkingLevelMap`, as in Pi.
@@ -73,7 +74,10 @@ Behaviour that mirrors Pi 1.5:
   "startup": [Step, ...],                   // runs at start
   "startupBlocksStdin": false,              // true: stdin is read only after "startup" ends (Pi runs session_start first)
   "historyDelayMs": 0,                      // get_messages answers after this long (not scaled): a long session being read
+  "exitDelayMs": 0,                         // fake-pi exits this long after its stdin closes (not scaled), as when an extension's session_shutdown handler is slow
   "timers": [{"after": 300, "steps": [Step, ...]}],  // after startup; use {"run": [...]} for an autonomous run
+  "sessionShutdown": [Step, ...],           // what the old session's extensions do as new_session, switch_session or fork ends them
+  "sessionStart": [Step, ...],              // what the new session's extensions do as they start, before the reply to that command
   "prompts": [{"match": "regex", "once": true, "steps": [Step, ...]}],  // the first unused match runs
   "default": [Step, ...],                   // when no prompt matches
   "extensionCommands": {"name": [Step, ...]},  // "/name args" → disposition handled; "{args}" is replaced by args

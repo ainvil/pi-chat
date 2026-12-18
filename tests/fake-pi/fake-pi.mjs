@@ -46,6 +46,7 @@ function log(rec) {
 }
 // The first log line records how fake-pi was started (argv and the env a host sets).
 log({ type: "_start", pid: process.pid, ppid: process.ppid, argv, env: { HERDR_CHAT_HOST: process.env.HERDR_CHAT_HOST ?? null, HC_TERMINAL_ID: process.env.HC_TERMINAL_ID ?? null }, cwd: process.cwd() });
+process.on("exit", () => log({ type: "_exit", pid: process.pid }));
 
 // ---------- a model's thinking levels, by Pi's rule ----------
 const LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
@@ -88,7 +89,8 @@ function startReading() {
       }
     }
   });
-  process.stdin.on("end", () => process.exit(0));
+  // Pi waits for its extensions' session_shutdown handlers before it exits (exitDelayMs).
+  process.stdin.on("end", () => setTimeout(() => process.exit(0), scenario.exitDelayMs ?? 0));
 }
 
 // Like Pi, stay alive until stdin closes, even while nothing is scheduled.
@@ -579,6 +581,18 @@ function runScenario() {
     wake(run);
   }
 
+  // Opens another session with `open`, then answers with `reply`. As in Pi, the old session's extensions end before that
+  // and the new session's start after it, all before the reply. Other commands are answered meanwhile.
+  // A scenario without such steps gets it all at once, because `handoff.test.ts` sends a prompt right behind `new_session`.
+  function changeSession(open, reply) {
+    stopRun(async () => {
+      if (scenario.sessionShutdown) await runSteps(scenario.sessionShutdown, makeCtx("extension"));
+      open();
+      if (scenario.sessionStart) await runSteps(scenario.sessionStart, makeCtx("extension"));
+      reply();
+    });
+  }
+
   function enqueue(kind, text, images) {
     (kind === "followUp" ? S.followUp : S.steering).push({ text, images });
     emitQueue();
@@ -720,21 +734,19 @@ function runScenario() {
     },
     new_session(rec) {
       if (scenario.cancelNewSession) return respond(rec.id, "new_session", { cancelled: true });
-      stopRun(() => {
+      changeSession(() => {
         S.sessionName = null;
         openSession(undefined);
         S.lastUsage = null;
-        respond(rec.id, "new_session", { cancelled: false });
-      });
+      }, () => respond(rec.id, "new_session", { cancelled: false }));
     },
     switch_session(rec) {
       const p = rec.sessionPath;
       if (!p || (!existsSync(p) && !scenario.sessions?.[p])) return respond(rec.id, "switch_session", undefined, `Session not found: ${p}`);
-      stopRun(() => {
+      changeSession(() => {
         S.sessionName = scenario.sessions?.[p]?.name ?? null;
         openSession(p, scenario.sessions?.[p]?.history);
-        respond(rec.id, "switch_session", { cancelled: false });
-      });
+      }, () => respond(rec.id, "switch_session", { cancelled: false }));
     },
     // Pi's fork: the person's messages (entry ids from the session file), and a
     // new session file holding what came before one of them (Pi switches to it).
@@ -746,7 +758,7 @@ function runScenario() {
       const i = entries.findIndex((e) => e.id === rec.entryId && e.message.role === "user");
       if (i < 0) return respond(rec.id, "fork", undefined, `Entry not found: ${rec.entryId}`);
       if (scenario.cancelFork) return respond(rec.id, "fork", { text: "", cancelled: true });
-      stopRun(() => {
+      changeSession(() => {
         const parent = S.sessionFile;
         S.sessionName = null;
         openSessionFile(undefined);
@@ -757,8 +769,7 @@ function runScenario() {
         }
         for (const e of entries.slice(0, i)) persist(e.message);
         S.lastUsage = null;
-        respond(rec.id, "fork", { text: textOfContent(entries[i].message.content), cancelled: false });
-      });
+      }, () => respond(rec.id, "fork", { text: textOfContent(entries[i].message.content), cancelled: false }));
     },
     set_session_name(rec) {
       S.sessionName = rec.name || null;

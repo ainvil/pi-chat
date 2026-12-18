@@ -106,8 +106,11 @@ export default class HerdrChat extends View {
     this.uid = `v${++VIEWS}`;
     owners.set(this.uid, this);
     this.svgSizes = new Map(); // image path → {w, h} | null (loading)
+    this.svgWanted = new Set(); // the SVGs whose size the next tick reads
     this.thumbsSeen = null; // debug only: image path → [[ms, w, h]…], the boxes its thumbnail was drawn at
     this.widthPt = 0; // the chat's width as reported (window pt); `width` is in layout px
+    this.widths = []; // the widths it was laid out at (sized)
+    this.footerTier = this.footerChips = this.footerStatuses = this.branchShown = null; // what chrome.js drew last (the dump)
     this.homeDir = home();
     this.prefs = loadPrefs();
     this.place = null; // {pane, tab, space, machine}: this chat's own pane, from the layout document (place.js); `machine`: the server, null for this computer
@@ -409,7 +412,7 @@ export default class HerdrChat extends View {
       }
     }
     if (this.conn.status === "connected" && this.store.loaded) this.syncTheme(cx);
-    if (this.svgWanted?.size) this.loadSizes(cx);
+    if (this.svgWanted.size) this.loadSizes(cx);
     if (Date.now() - (this.sweptAt ?? 0) > 30000) this.sweepOrphans(cx);
     // Elapsed seconds (thinking, the activity line) while Pi works: data, once a second.
     const sec = Math.floor(Date.now() / 1000);
@@ -1549,7 +1552,7 @@ export default class HerdrChat extends View {
   svgSize(path) {
     if (!path) return null;
     if (this.svgSizes.has(path)) return this.svgSizes.get(path);
-    if (/\.svg$/i.test(path)) (this.svgWanted ??= new Set()).add(path);
+    if (/\.svg$/i.test(path)) this.svgWanted.add(path);
     return null;
   }
 
@@ -1974,12 +1977,12 @@ export default class HerdrChat extends View {
       menu: m ? { kind: m.kind, query: m.query, start: m.start ?? null, sel: m.sel, top: m.top ?? 0, count: m.items.length,
         items: m.items.slice(0, 12).map((x) => (typeof x === "string" ? x : x.name)) } : null,
       picker: this.picker ? pickerDump(this.picker) : null,
-      closedBy: this.closedBy ?? null, footerTier: this.footerTier ?? null, footerStatuses: this.footerStatuses ?? null, bottomH: this.bottomH ?? null, queueLabels: queueLabels(s).map((x) => x[0]), byeAt: this.byeAt ?? null,
+      closedBy: this.closedBy ?? null, footerTier: this.footerTier, footerStatuses: this.footerStatuses, bottomH: this.bottomH ?? null, queueLabels: queueLabels(s).map((x) => x[0]), byeAt: this.byeAt ?? null,
       handoff: this.handoff, transcript: this.transcript, hostHandoff: s.handoff ?? null, conflict: s.conflict ?? null,
       confirmClose: Boolean(this.confirmClose),
       placeFrom: this.placeFrom, placeError: this.placeError ?? null, healed: this.healed ?? 0,
       hostHidden: this.hide?.hidden ?? null, hostNodePane: this.hide?.pane ?? null, hostNodeTab: this.hide?.tab ?? null, hideWrites: this.hide?.writes.length ?? 0, hideWaits: this.hide?.waits ?? 0, hidePhased: this.phased ?? 0, hideUnphased: this.unphased ?? 0,
-      hideError: this.hide?.error ?? null, widths: this.widths ?? [],
+      hideError: this.hide?.error ?? null, widths: this.widths,
       hostAgent: ((a) => (a ? { pane: a.pane, tab: a.tab, status: a.status, pinned: a.pinned } : null))(host && agents().find((x) => x.address === host.address)),
       windowActive: Boolean(appWindow()?.active), tabStatus: spaces().flatMap((sp) => sp.tabs).find((x) => x.id === me?.tab)?.status ?? null, fallback: this.fallback, redirects: this.redirects ?? 0, redirectsFromRender: this.redirectsFromRender ?? 0, seenSent: this.seenSent ?? null,
       hostTab: host?.labels?.["herdr.tab"] ?? null, tabPanes: panes().filter((p) => p.tab === me?.tab).map((p) => ({ pane: p.pane, terminal: p.terminal, mod: p.mod ?? null })),
@@ -1998,7 +2001,7 @@ export default class HerdrChat extends View {
         ...(r.footer ? { footer: r.footer } : {}), ...(r.kind === "item" ? { item: r.item.kind } : {}) })),
       activity: this.activity(), lastCopy: this.lastCopy ?? null,
       codeViews: [...this.codeViews.keys()], codeBlocks: [...this.codeSel].map(([key, v]) => ({ key, linesW: Math.round(v.linesW), viewW: Math.round(v.viewW), sel: v.sel, focused: Boolean(v.focus?.is_focused?.()) })), lastOpen: this.lastOpen ?? null, editorTerm: this.editorTerm ?? null,
-      statusesShown: this.visibleStatuses().map((x) => x.key), statusesHidden: this.prefs.hiddenStatuses, footerChips: this.footerChips ?? null, branch: this.branchShown ?? null,
+      statusesShown: this.visibleStatuses().map((x) => x.key), statusesHidden: this.prefs.hiddenStatuses, footerChips: this.footerChips, branch: this.branchShown,
       update: { ...this.updater.dump(this.conn.welcome), healing: this.healing ?? null },
       widgetsOpen: this.prefs.widgetsOpen, themeSent: Boolean(this.themeSent), themeOk: this.themeOk ?? null,
       enlarged: this.enlarged ?? null, svgHover: this.svgHover ?? null, svgSizes: Object.fromEntries(this.svgSizes),
@@ -2080,7 +2083,7 @@ export default class HerdrChat extends View {
 
   // The widths the chat was laid out at, newest last (the E2E counts a split's reflows).
   sized(w) {
-    (this.widths ??= []).push(Math.round(w));
+    this.widths.push(Math.round(w));
     if (this.widths.length > 16) this.widths.shift();
     this.debug.mark();
   }
@@ -2119,8 +2122,7 @@ export default class HerdrChat extends View {
   modelName(m) {
     const s = this.store.state.model;
     if (s && (`${s.provider}/${s.id}` === m || s.id === m)) return s.name || s.id;
-    const known = this.modelNames?.get(m);
-    return known ?? String(m).split("/").pop();
+    return String(m).split("/").pop();
   }
 
   render(cx) {
@@ -2138,7 +2140,7 @@ export default class HerdrChat extends View {
       // A render that throws keeps the last frame: say why in the dump (and on screen).
       this.renderError = `${message(e)} ${String(e?.stack ?? "").split("\n").slice(0, 4).join(" | ")}`;
       this.debug.mark();
-      return div().p(16).text_color(theme().ansi1).child(`render failed: ${this.renderError}`);
+      return div().p(16).text_color(/** @type {Record<string, import("gpui-kit").Color>} */ (theme()).ansi1).child(`render failed: ${this.renderError}`);
     }
     this.renderError = null;
     return el;
@@ -2146,7 +2148,7 @@ export default class HerdrChat extends View {
 
   renderChat(cx) {
     this.renders = (this.renders ?? 0) + 1;
-    const t = theme();
+    const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
     const s = this.store.state;
     const rows = (this.rows = space(buildRows(this.store.items, s)));
     const c = this.ctx(t);
