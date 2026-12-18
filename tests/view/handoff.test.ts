@@ -92,6 +92,89 @@ test("a chat that was reopened after Pi's interface had ended goes on by itself"
   assert.equal(chat.host.requests("resume").length, 1);
 });
 
+// ---- in a chat on a server: the host names its terminals without the server's name -------
+
+const ON_SERVER = { phase: "handoff", handoff: { terminal: "t2" } as never } as const;
+const tuiOnServer = () => app.terminals.push({ address: "box/t2", state: "live", labels: { "pi-chat.tui": "c-1" } });
+const resumes = (chat: Awaited<ReturnType<typeof openChat>>) => chat.host.requests("resume").length;
+
+test("on a server, /tui: the terminal runs there, with the server's settings, and the host gets its address there", async () => {
+  app.files.set(`${app.appHome}/data/pi-chat/settings.json`, '{"pi": {"tui": ["/Users/me/pi"]}}');
+  app.files.set("box:.local/state/pi-chat/settings.json", '{"pi": {"tui": ["/srv/pi"]}}');
+  const chat = await openChat({ server: "box", answers: TUI });
+  await chat.command("/tui");
+  const run = app.hc.find(([command]) => command === "run")!;
+  assert.deepEqual(run.slice(0, 3), ["run", "--on", "box"]);
+  assert.equal(run[run.indexOf("--cwd") + 1], "/work");
+  assert.deepEqual(terminals(), [["env", "PI_DIR=/pi", "/srv/pi", "--session", "/sessions/s1.jsonl"]]);
+  const { address } = app.terminals.at(-1)!;
+  assert.match(address, /^box\//);
+  assert.deepEqual(chat.host.requests("handoff_started"), [{ terminal: address.slice("box/".length) }]);
+  assert.equal(app.overlays[0]!.spec.layout.children[1].content.terminal, address);
+  await pass(1_000);
+  await tuiEnds();
+  assert.equal(app.overlays.length, 0);
+});
+
+test("on a server, /login, /settings and /scoped-models: each is typed into a terminal there, and the chat's Pi then starts again", async () => {
+  for (const name of ["/login", "/settings", "/scoped-models"]) {
+    resetApp();
+    const chat = await openChat({ server: "box" });
+    await chat.command(name);
+    assert.deepEqual(app.hc.find(([command]) => command === "run")!.slice(0, 3), ["run", "--on", "box"]);
+    const { address } = app.terminals.at(-1)!;
+    assert.match(address, /^box\//);
+    assert.deepEqual(app.hc.filter(([command]) => command === "send"), [["send", address, name, "--if", "idle", "--json"]]);
+    await pass(1_000);
+    await tuiEnds();
+    assert.equal(resumes(chat), 1);
+    chat.view.close();
+  }
+});
+
+test("on a server, a chat that was reopened during a hand-off shows the terminal again, and closes it only if told to", async () => {
+  const chat = await openChat({ server: "box", state: ON_SERVER });
+  tuiOnServer();
+  await pass(2_500);
+  assert.equal(resumes(chat), 0, "the terminal still runs");
+  assert.deepEqual(chat.host.requests("handoff_started"), [{ terminal: "t2" }]);
+  await chat.click("Show it");
+  await pass(1_000);
+  assert.equal(app.overlays[0]!.spec.layout.children[1].content.terminal, "box/t2");
+  await chat.click("Return to chat");
+  assert.match(chat.text, /Close Pi's terminal UI\?/);
+  await chat.click("Close it");
+  assert.equal(app.terminals.some((t) => t.address === "box/t2"), false);
+  assert.equal(resumes(chat), 1);
+});
+
+test("on a server, a chat that was reopened after Pi's interface had ended goes on by itself", async () => {
+  const chat = await openChat({ server: "box", state: ON_SERVER });
+  await pass(2_500);
+  assert.equal(resumes(chat), 1);
+});
+
+test("while Herdr doesn't list the server's terminals, the chat doesn't take Pi's interface for ended", async () => {
+  const chat = await openChat({ server: "box", state: ON_SERVER });
+  tuiOnServer();
+  const listed = app.terminals;
+  app.terminals = [];
+  await pass(2_500);
+  assert.equal(resumes(chat), 0, "reopened before the app lists them");
+  await chat.click("Return to chat");
+  assert.match(chat.text, /Close Pi's terminal UI\?/, "it may still run, so the chat asks");
+  await chat.click("Cancel");
+  app.terminals = listed;
+  await chat.click("Show it");
+  await pass(1_000);
+  app.terminals = [];
+  await pass(1_000);
+  assert.equal(app.overlays.length, 1, "the dialog stays");
+  app.terminals = listed;
+  await tuiEnds();
+  assert.equal(app.overlays.length, 0);
+});
+
 // ---- the bar over the terminal ---------------------------------------------------------
 
 /** The bar, as the overlay shows it. */

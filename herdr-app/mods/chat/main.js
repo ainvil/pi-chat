@@ -372,7 +372,7 @@ export default class HerdrChat extends View {
     if (shown) this.markSeen(me, cx);
     // The hand-off's terminal (in its dialog): finished, back to the chat (the
     // host resumes the agent by itself).
-    if (this.handoff?.terminal) {
+    if (this.handoff?.terminal && this.listsTerminals()) {
       const t = terminals().find((x) => x.address === this.handoff.terminal);
       // terminals() learns of a new terminal a moment after hc run returns.
       if (t?.state === "live" && !this.handoff.seen) { this.handoff.seen = true; this.debug.mark(); } // the dump shows it
@@ -381,18 +381,19 @@ export default class HerdrChat extends View {
     }
     // A reopened chat in a hand-off: its TUI gone (closed while the mod was away), resume;
     // still running but never reported (the mod reloaded before it could), report it.
-    if (this.store.loaded && !this.handoffChecked && Date.now() - (this.loadedAt ?? 0) > 1500) {
+    if (this.store.loaded && !this.handoffChecked && this.listsTerminals() && Date.now() - (this.loadedAt ?? 0) > 1500) {
       this.handoffChecked = true;
       const h = this.store.state.handoff;
       const live = (a) => terminals().some((x) => x.address === a && x.state === "live");
       if (this.store.state.phase === "handoff" && h && !this.handoff) {
-        const tui = h.terminal ?? terminals().find((x) => x.state === "live" && x.labels?.["pi-chat.tui"] === this.chat)?.address ?? null;
-        if (h.terminal && !live(h.terminal)) {
-          this.log(`the hand-off's terminal ${h.terminal} is gone: resume`);
+        const reported = this.reportedTerminal();
+        const tui = reported ?? terminals().find((x) => x.state === "live" && x.labels?.["pi-chat.tui"] === this.chat)?.address ?? null;
+        if (reported && !live(reported)) {
+          this.log(`the hand-off's terminal ${reported} is gone: resume`);
           this.fire("resume", {}, cx);
         } else if (tui) {
           this.log(`hand-off in ${tui}: reported again`);
-          this.req("handoff_started", { terminal: tui }, cx).catch(() => {});
+          this.req("handoff_started", { terminal: bare(tui) }, cx).catch(() => {});
         }
       }
     }
@@ -1820,13 +1821,12 @@ export default class HerdrChat extends View {
   // terminal once the agent is idle ("/login"), so the person lands on that screen.
   startHandoff(mode, name, cx, utilityArgv, input) {
     if (this.handoff) return this.flash("Pi's terminal is already open", cx);
-    // The terminal would start on this computer, and the chat's session is on the server.
-    if (this.place?.machine) return this.flash(`/${name} doesn't work yet in a chat on a server (${this.place.machine})`, cx);
+    const machine = this.conn.machine; // the session, the login and the settings are where the chat's host runs
     this.handoff = { mode, name, terminal: null, at: Date.now(), overlay: null };
     this.debug.mark();
     cx.spawn(async (cx) => {
       try {
-        const cfg = await readConfig();
+        const cfg = await readConfig(machine);
         // The TUI's command: the adapter's (`pi --session <file>`). The
         // person's settings `pi.tui` replaces the program, keeping its arguments.
         const prog = cfg.pi.tui;
@@ -1837,14 +1837,14 @@ export default class HerdrChat extends View {
           argv = prog ? withProgram(d.argv, prog) : [...d.argv];
         } else argv = prog ? withProgram(utilityArgv, prog) : [...utilityArgv];
         // No herdr.space/tab labels: no pane, so the layout and the chat's tab stay as they are.
-        const out = await hcOutput("run", "--bg", "--json", "--no-parent", "--name", `chat-tui-${this.chat}`, "--cwd", this.cwd ?? this.store.state.cwd ?? "/",
+        const out = await hcOutput("run", ...(machine ? ["--on", machine] : []), "--bg", "--json", "--no-parent", "--name", `chat-tui-${this.chat}`, "--cwd", this.cwd ?? this.store.state.cwd ?? "/",
           "--label", `pi-chat.tui=${this.chat}`, "--", ...argv);
         this.handoff.terminal = JSON.parse(out).address;
         this.handoff.argv = argv;
         this.log(`handoff ${name}: ${argv.join(" ")} in ${this.handoff.terminal}`);
         this.openTermDialog();
         // The host owns the hand-off: it watches this terminal and resumes when it ends.
-        if (mode === "session") this.req("handoff_started", { terminal: this.handoff.terminal }, cx)
+        if (mode === "session") this.req("handoff_started", { terminal: bare(this.handoff.terminal) }, cx)
           .then(() => { this.handoff && (this.handoff.reported = true); }, () => {});
         if (input) this.typeWhenIdle(this.handoff.terminal, input);
       } catch (e) {
@@ -1858,9 +1858,21 @@ export default class HerdrChat extends View {
     });
   }
 
+  // The terminal that the host says the hand-off is in, as this computer names it: the host leaves its server's name out.
+  reportedTerminal() {
+    return qualify(this.conn.machine, this.store.state.handoff?.terminal) ?? null;
+  }
+
+  // Whether terminals() has the terminals of the chat's machine. It has none of a server that Herdr can't reach, so
+  // a terminal missing from it may still run. The chat's host is on the same machine: if it's listed, the others are too.
+  listsTerminals() {
+    return !this.conn.machine || Boolean(this.conn.hostTerminal());
+  }
+
   // The hand-off's terminal in a dialog over the window, under termbar.js's bar.
   openTermDialog() {
-    const h = this.handoff ?? (this.store.state.handoff?.terminal ? { mode: "session", name: "tui", terminal: this.store.state.handoff.terminal } : null);
+    const reported = this.reportedTerminal();
+    const h = this.handoff ?? (reported ? { mode: "session", name: "tui", terminal: reported } : null);
     if (!h?.terminal) return;
     const termbar = { terminal: h.terminal, mode: h.mode, title: h.name === "tui" ? "Pi · terminal UI" : `Pi · /${h.name}` };
     h.overlay = openOverlay({ kind: "dialog", modal: true, width: 0.86, height: 0.86, layout: { type: "column", children: [
@@ -1893,7 +1905,7 @@ export default class HerdrChat extends View {
   // The banner's Show it: the hand-off's terminal in its dialog again (closed, or
   // gone with an app restart), else its tab when Open as tab gave it one.
   showHandoff(cx) {
-    const term = this.handoff?.terminal ?? this.store.state.handoff?.terminal ?? null;
+    const term = this.handoff?.terminal ?? this.reportedTerminal();
     if (!term) return;
     const pane = panes().find((p) => p.terminal === term);
     if (pane) run("pane.focus", { pane: pane.pane });
@@ -1904,9 +1916,9 @@ export default class HerdrChat extends View {
 
   // The banner's Return to chat: a TUI still running is closed first, after a confirm.
   returnToChat(cx) {
-    const term = this.store.state.handoff?.terminal ?? this.handoff?.terminal ?? null;
+    const term = this.reportedTerminal() ?? this.handoff?.terminal ?? null;
     const live = term && terminals().some((t) => t.address === term && t.state === "live");
-    if (live) {
+    if (live || (term && !this.listsTerminals())) {
       this.confirmClose = Date.now();
       this.debug.mark();
       cx.notify();
@@ -1916,7 +1928,7 @@ export default class HerdrChat extends View {
   }
 
   closeTui(cx) {
-    const term = this.store.state.handoff?.terminal ?? this.handoff?.terminal ?? null;
+    const term = this.reportedTerminal() ?? this.handoff?.terminal ?? null;
     this.confirmClose = null;
     if (term) run("terminal.kill", { terminal: term });
     if (this.handoff?.overlay) closeOverlay(this.handoff.overlay);
@@ -1935,8 +1947,9 @@ export default class HerdrChat extends View {
   goToConflict(cx) {
     const c = this.store.state.conflict;
     if (!c) return;
+    const terminal = qualify(this.conn.machine, c.terminal);
     if (!c.chat) {
-      if (c.terminal) run("agent.focus", { terminal: c.terminal });
+      if (terminal) run("agent.focus", { terminal });
       this.debug.mark();
       return cx.notify();
     }
@@ -1947,7 +1960,7 @@ export default class HerdrChat extends View {
       if (other) {
         run("tab.select", { id: other.tab });
         run("pane.focus", { pane: other.pane });
-      } else if (c.terminal) run("agent.focus", { terminal: c.terminal });
+      } else if (terminal) run("agent.focus", { terminal });
       else this.flash("The other chat isn't open in this window", cx);
       this.debug.mark();
       cx.notify();
@@ -2068,7 +2081,7 @@ export default class HerdrChat extends View {
     }
     if (s.phase === "conflict") {
       const k = s.conflict ?? {};
-      const where = k.chat ? "another chat" : `another Pi${k.pid ? ` (${k.terminal ? `terminal ${k.terminal}, ` : ""}pid ${k.pid})` : ""}`;
+      const where = k.chat ? "another chat" : `another Pi${k.pid ? ` (${k.terminal ? `terminal ${qualify(c.machine, k.terminal)}, ` : ""}pid ${k.pid})` : ""}`;
       if (!k.chat) return row(t.blocked, icon("alert", 13), `This session is open in ${where}. Quit it there, then check again.`,
         [...(k.terminal ? [["conflict-go", "Go to that terminal", "conflict:go"]] : []), ["conflict-again", "Check again", "restart"]]);
       return row(t.blocked, icon("alert", 13), `This session is open in ${where}. Two writers would corrupt it.`,
