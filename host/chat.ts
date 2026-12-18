@@ -420,7 +420,7 @@ export class Chat {
   async takeOver(): Promise<void> {
     const file = this.state.sessionFile;
     if (this.state.phase !== "conflict" || !file) throw new Error("Nothing to take over: no other chat has this session.");
-    const c = conflictWith(lockHolder(file, this.opts.chat)) ?? this.state.conflict;
+    const c = conflictWith(lockHolder(file, this.opts.chat));
     if (c && pidAlive(c.pid)) {
       if (!c.chat) throw new Error(`${this.conflictText(c)} Quit it there, then use resume.`);
       await this.closeOtherChat(c);
