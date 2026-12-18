@@ -85,6 +85,49 @@ test("thinking levels: those of Pi's model, from the start and after each change
   }
 });
 
+test("an extension that switches the model, in a command or in a run: the chat shows the new model and its thinking levels", async () => {
+  const h = await startHost({
+    name: "extension-model",
+    speed: 4,
+    scenario: {
+      extensionCommands: { "to-luna": [{ setModel: "openai-codex/gpt-5.6-luna" }] },
+      prompts: [{ match: "tiny", steps: [{ assistant: { text: "Switching." } }, { setModel: "local/tiny" }, { assistant: { text: "Done." } }] }],
+    },
+  });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    assert.equal(c.state.model.id, "claude-haiku-4-5");
+
+    assert.equal((await c.req("send", { text: "/to-luna" })).disposition, "handled");
+    await c.waitFor((x) => x.state.model.id === "gpt-5.6-luna", 2000, "the model after the command");
+    assert.deepEqual(c.state.thinkingLevels, ["off", "low", "medium", "high", "xhigh", "max"]);
+
+    await c.req("send", { text: "switch to tiny" });
+    await c.waitFor((x) => idle(x) && x.state.model.id === "tiny", 5000, "the model after the run");
+    assert.deepEqual(c.state.thinkingLevels, [], "a model without reasoning");
+  } finally {
+    await h.stop();
+  }
+});
+
+test("if Pi can't give its state after a run, the chat says that it may show an old model", async () => {
+  const h = await startHost({ name: "extension-model-state-fails", speed: 4, scenario: {
+    prompts: [{ match: "hello", steps: [{ assistant: { text: "Hi." } }, { failNext: "get_state" }] }],
+  } });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    await c.req("send", { text: "hello" });
+    await c.waitFor((x) => x.items.some((i: any) => i.kind === "notice"), 5000, "the notice");
+    const notice = c.items.find((i: any) => i.kind === "notice");
+    assert.equal(notice.level, "warning");
+    assert.equal(notice.text, "The chat couldn't ask Pi for its model and session after the run: Failed: get_state. If an extension switched them, the chat still shows the old ones.");
+  } finally {
+    await h.stop();
+  }
+});
+
 test("a thinking level that the model lacks is refused with the ones it has, and Pi keeps its level", async () => {
   const h = await startHost({ name: "level-refused", speed: 4 });
   try {

@@ -154,6 +154,8 @@ function runScenario() {
 
   const startModel = findModel(flag("--model")) ?? findModel(scenario.model) ?? models[0];
   const S = {
+    // The requests whose next answer is an error (step `failNext`).
+    failNext: new Set(),
     model: startModel,
     thinkingLevel: clampLevel(startModel, flag("--thinking") ?? scenario.thinkingLevel ?? "low"),
     sessionFile: null,
@@ -218,6 +220,21 @@ function runScenario() {
     extensionEvent("session_shutdown", { reason });
     open();
     extensionEvent("session_start", { reason });
+  }
+
+  function canSwitchTo(path) {
+    return !!path && (existsSync(path) || !!scenario.sessions?.[path]);
+  }
+
+  function openSwitched(path) {
+    S.sessionName = scenario.sessions?.[path]?.name ?? null;
+    replaceSession("resume", () => openSession(path, scenario.sessions?.[path]?.history));
+  }
+
+  function openNewSession() {
+    S.sessionName = null;
+    replaceSession("new", () => openSession(undefined));
+    S.lastUsage = null;
   }
 
   function openSession(path, fallbackHistory) {
@@ -513,6 +530,22 @@ function runScenario() {
       await waitUntil(() => false, ctx, typeof step.hang === "number" ? step.hang : 0);
     } else if (step.run) {
       await startRun({ steps: step.run, autonomous: true });
+    } else if (step.prompt !== undefined) {
+      // An extension's `sendUserMessage`: a run with this message. Unless `noWait` is set, the run ends before the next step.
+      const run = startRun({ text: String(step.prompt) });
+      if (!step.noWait) await run;
+    } else if (step.failNext) {
+      S.failNext.add(String(step.failNext));
+    } else if (step.newSession) {
+      // An extension command's `ctx.newSession()`. Pi runs it as new_session, but in RPC mode it tells the client nothing.
+      if (!scenario.cancelNewSession) await new Promise((done) => changeSession(openNewSession, done));
+    } else if (step.switchSession) {
+      // An extension command's `ctx.switchSession(path)`. Pi runs it as switch_session, and again the client is not told.
+      const p = String(step.switchSession);
+      if (canSwitchTo(p)) {
+        await runSteps(scenario.beforeSwitch, makeCtx("switch"));
+        await new Promise((done) => changeSession(() => openSwitched(p), done));
+      }
     } else if (step.compaction) {
       const c = step.compaction;
       S.isCompacting = true;
@@ -526,6 +559,13 @@ function runScenario() {
       out({ type: "auto_retry_start", attempt: r.attempt ?? 1, maxAttempts: r.maxAttempts ?? 3, delayMs: r.delayMs ?? 2000, errorMessage: r.errorMessage ?? "529 overloaded" });
       await sleep(r.wait ?? 50, ctx);
       out({ type: "auto_retry_end", success: r.success ?? true, attempt: (r.attempt ?? 1) + 1, ...(r.success === false ? { finalError: r.errorMessage ?? "529 overloaded" } : {}) });
+    } else if (step.setModel) {
+      // An extension's pi.setModel(): Pi switches the model and writes it to the session, but sends no event in RPC mode.
+      const m = findModel(step.setModel);
+      if (!m) throw new Error(`fake-pi: no model ${step.setModel}`);
+      S.model = m;
+      persistEntry({ type: "model_change", provider: m.provider, modelId: m.id });
+      setLevel(S.thinkingLevel);
     } else if (step.extensionError) {
       out({ type: "extension_error", extensionPath: step.extensionError.path ?? "/ext/test.ts", event: step.extensionError.event ?? "tool_call", error: step.extensionError.error ?? "boom" });
     } else {
@@ -770,20 +810,13 @@ function runScenario() {
       // Only with such steps: handoff.test.ts sends a prompt right behind `new_session`.
       if (scenario.beforeSwitch) await runSteps(scenario.beforeSwitch, makeCtx("switch"));
       if (scenario.cancelNewSession) return respond(rec.id, "new_session", { cancelled: true });
-      changeSession(() => {
-        S.sessionName = null;
-        replaceSession("new", () => openSession(undefined));
-        S.lastUsage = null;
-      }, () => respond(rec.id, "new_session", { cancelled: false }));
+      changeSession(openNewSession, () => respond(rec.id, "new_session", { cancelled: false }));
     },
     async switch_session(rec) {
       const p = rec.sessionPath;
-      if (!p || (!existsSync(p) && !scenario.sessions?.[p])) return respond(rec.id, "switch_session", undefined, `Session not found: ${p}`);
+      if (!canSwitchTo(p)) return respond(rec.id, "switch_session", undefined, `Session not found: ${p}`);
       await runSteps(scenario.beforeSwitch, makeCtx("switch"));
-      changeSession(() => {
-        S.sessionName = scenario.sessions?.[p]?.name ?? null;
-        replaceSession("resume", () => openSession(p, scenario.sessions?.[p]?.history));
-      }, () => respond(rec.id, "switch_session", { cancelled: false }));
+      changeSession(() => openSwitched(p), () => respond(rec.id, "switch_session", { cancelled: false }));
     },
     // Pi's fork: the person's messages (entry ids from the session file), and a
     // new session file holding what came before one of them (Pi switches to it).
@@ -830,6 +863,7 @@ function runScenario() {
   onCommand = (rec) => {
     const h = handlers[rec.type];
     if (!h) return respond(rec.id, rec.type, undefined, `Unknown command: ${rec.type}`);
+    if (S.failNext.delete(rec.type)) return respond(rec.id, rec.type, undefined, `Failed: ${rec.type}`);
     h(rec);
   };
 

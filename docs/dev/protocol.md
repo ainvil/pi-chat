@@ -124,7 +124,8 @@ The `terminal` is the process's `$HC_TERMINAL_ID`, or null outside Herdr.
   On a file system without hard links, two hosts can still both take the lock.
 - Pi can also open a session by itself, through an extension's command or a `--continue` in the user's Pi arguments.
   If the host can't have the lock of that session, it stops Pi, and the chat is in phase `conflict` or `error`, as above.
-  The host learns of a switch by an extension's command only when it next asks Pi for its state.
+  Pi doesn't say that it has opened another session, so the host asks Pi for its state after each extension's command.
+  If Pi is on another session, the chat shows that session, as after `/new`.
 - Pi outside a chat, as in a terminal, takes the same lock if it has the extension `extension/herdr-chat-lock.ts`.
   The lock's `chat` is then null.
   Pi takes the lock when it opens a session.
@@ -490,12 +491,25 @@ The host answers the requests like this:
   After 30 s, the host answers them anyway.
   The same holds for `new_session` and `switch_session` if the chat was in `conflict`.
 - If a later `handoff` wins, the host answers all of these without an error, and the phase is `handoff`.
-- A `send` waits for the last Pi too.
-  A built-in command such as `/name` doesn't wait, and fails while the old Pi is still exiting.
+- A `send` waits for the last Pi too, and so do built-in commands such as `/name` and `/model`, the requests `set_model`, `set_thinking`, `set_name`, `compact`, `models` and `fork_points`, and the session changes `new_session`, `switch_session` and `fork`.
 - All the requests above fail if the last Pi fails to start.
 - A `take_over` also fails if a `switch_session` moves the chat to another session while the other chat closes.
 - A `handoff` stops Pi, and so does a `switch_session` if another chat holds the session.
   If another request starts or stops Pi in the meantime, they fail with "Another request replaced this one while Pi was stopping."
+
+A session change through Pi (`new_session` or `/new`, `switch_session`, `fork`) keeps the same Pi.
+Pi takes a prompt during the change on the session that it leaves.
+The new session doesn't receive the prompt.
+So the host holds each request that talks to Pi and comes in during the change.
+It passes them on once the change has ended:
+
+- A `send`, a built-in command, and the requests listed above wait, and then go to the new session.
+  If the change fails or an extension cancels it, they go to the session that the chat still shows.
+  If the change takes longer than 30 s, as when an extension waits for an answer to a dialog, they fail with "Pi is still changing the session."
+- A second session change waits for the first.
+- A `handoff` waits too, so the terminal UI opens the new session.
+- The requests `abort` and `dialog_answer` don't wait.
+- A request that restarts Pi, such as `/reload`, doesn't wait either: the later request wins, as above.
 
 ## Hand-off watch (host)
 
@@ -592,7 +606,7 @@ under the composer; a click copies it.
 
 ## v3.5: updates (additive)
 
-- **The host's build.** `welcome.host` is `{pid, version, build, startedAt}`: `version` from package.json, `build` a hash of the host's own code (`host/build.ts`), `startedAt` the process start (ms). The host computes `build` as it starts. So after an install has replaced the files, `build` still names the code that the host runs. The command `herdr-chat-host build` prints `{version, build}`; an install writes them into `mods/pi-chat/config.json` with `installedAt` (ms). We have no install script yet, so until one writes them, no chat counts as outdated.
+- **The host's build.** `welcome.host` is `{pid, version, build, startedAt}`: `version` from package.json, `build` a hash of the host's own code (`host/build.ts`), `startedAt` the process start (ms). The host computes `build` as it starts. So after an install has replaced the files, `build` still names the code that the host runs. The command `herdr-chat-host build` prints `{version, build}`; an install writes them into `config.json` with `installedAt` (ms): `bin/install` into the server's `~/.local/state/pi-chat/config.json`, and the app tests into `mods/pi-chat/config.json`.
 - **An outdated chat.** A host that started before `installedAt` and whose `build` differs runs older code. A host started after the install never counts, so in a clone, edited code isn't an update until the next install. The chat (`mods/chat/update.js`, one `Updater`) restarts it on the same session (`shutdown`, then a new host, as `healHost` does) once the person asks (Restart in the chat's bar, or `/reload`) and the chat is quiet: idle (or the agent exited), no dialog, nothing queued, no live terminal that this host's agent started with `hc run` (what runs there reports to the host's terminal). One try per install build.
 - **Shutdown** cuts a client that doesn't close its side within 500 ms, so a restart never waits on a client.
 

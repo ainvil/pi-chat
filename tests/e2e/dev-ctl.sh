@@ -8,10 +8,8 @@ E2E="$REPO/tests/e2e"
 chat() { cat "$DEV/chat" 2>/dev/null; }
 . "$E2E/platform.sh" # keys, click: its process on macOS, the box's display on Linux
 case "${1:-}" in
-  sync) # copy herdr-app/mods/ into the private home (keeps config.json), under the names that install_mods gives them (lib.sh)
-    for m in "$REPO"/herdr-app/mods/*/; do n=$(basename "$m"); n=${n/chat/pi-chat}; mkdir -p "$HERDR_APP_HOME/mods/$n"
-      (cd "$m" && find . -type f ! -name '*.d.ts' ! -name 'jsconfig.json' ! -name 'config.json' | while read -r f; do
-        mkdir -p "$HERDR_APP_HOME/mods/$n/$(dirname "$f")"; cp "$f" "$HERDR_APP_HOME/mods/$n/$f"; done); done
+  sync) # copy herdr-app/mods/ into the private home, as an install does (keeps config.json)
+    "$REPO/bin/copy-mods" "$REPO" "$HERDR_APP_HOME"
     sleep 1.2; "$APP" status | python3 -c 'import json,sys; e=json.load(sys.stdin).get("errors"); print(json.dumps(e, indent=1) if e else "no errors")' ;;
   open) # open <scenario> [name]: a chat tab on tests/fake-pi/scenarios/<scenario>.json
     c="c-$(openssl rand -hex 4)"
