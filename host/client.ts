@@ -5,6 +5,7 @@ import { LineFramer } from "./framing.ts";
 import { readRegistry } from "./registry.ts";
 import type { RegistryEntry } from "./registry.ts";
 import { applyDelta } from "./delta.ts";
+import { PROTOCOL_VERSION } from "./server.ts";
 
 type Rec = Record<string, any>;
 
@@ -24,10 +25,13 @@ export class ChatClient {
   private listeners = new Set<() => void>();
   seqErrors: string[] = [];
 
-  /** `deltas`: ask the host for streaming items as deltas (protocol.md "Deltas"), as the mod does. */
-  static async connect(port: number, token: string, kind = "test", timeoutMs = 5000, o: { deltas?: boolean } = {}): Promise<ChatClient> {
+  /**
+   * `deltas`: ask the host for streaming items as deltas (protocol.md "Deltas"), as the mod does. `v`: the protocol
+   * version to say in the hello. A host that refuses it rejects with its reason.
+   */
+  static async connect(port: number, token: string, kind = "test", timeoutMs = 5000, o: { deltas?: boolean; v?: number } = {}): Promise<ChatClient> {
     const c = new ChatClient();
-    await c.open(port, token, kind, timeoutMs, o.deltas === true);
+    await c.open(port, token, kind, timeoutMs, o.deltas === true, o.v ?? PROTOCOL_VERSION);
     return c;
   }
 
@@ -37,7 +41,7 @@ export class ChatClient {
     return ChatClient.connect(reg.port, reg.token, kind);
   }
 
-  private open(port: number, token: string, kind: string, timeoutMs: number, deltas: boolean): Promise<void> {
+  private open(port: number, token: string, kind: string, timeoutMs: number, deltas: boolean, v: number): Promise<void> {
     return new Promise((resolve, reject) => {
       const s = connect(port, "127.0.0.1");
       this.socket = s;
@@ -50,6 +54,10 @@ export class ChatClient {
         const rec = JSON.parse(line) as Rec;
         this.records.push(rec);
         this.apply(rec);
+        if (rec.t === "refused") {
+          clearTimeout(timer);
+          reject(new Error(rec.reason));
+        }
         if (rec.t === "snapshot" && this.welcome) {
           clearTimeout(timer);
           resolve();
@@ -66,7 +74,7 @@ export class ChatClient {
         reject(new Error("Connection closed"));
         this.notify();
       });
-      s.on("connect", () => s.write(JSON.stringify({ t: "hello", v: 2, token, client: kind, ...(deltas ? { deltas: true } : {}) }) + "\n"));
+      s.on("connect", () => s.write(JSON.stringify({ t: "hello", v, token, client: kind, ...(deltas ? { deltas: true } : {}) }) + "\n"));
     });
   }
 

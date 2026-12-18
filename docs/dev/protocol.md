@@ -2,7 +2,8 @@
 
 The contract between **herdr-chat-host** (Node, owns `pi --mode rpc`) and its
 clients (the Herdr mod `pi-chat` (folder `herdr-app/mods/chat`), the `herdr-chat-host inspect` CLI, tests).
-Both sides change only together. Bump `v` on breaking changes.
+A Mac and a server can run different versions of pi-chat, so the two sides don't always change together.
+Bump `v` when a change breaks the previous version of the other side, as "Versions" below describes.
 
 The sections from v3 on keep herdr-chat's version numbers, because the host and the chat view cite them.
 Numbers that are missing here belonged to parts of herdr-chat that we dropped.
@@ -46,6 +47,24 @@ On either transport:
 - Several clients may be connected at once. They all get the same records.
 - A client whose unsent records pass 64 MiB (it stopped reading, or stopped
   ACKing) is cut off.
+
+## Versions
+
+The `v` of `hello` and `welcome` is the version of this protocol that each side speaks: `PROTOCOL_VERSION` in `host/server.ts`, and `PROTOCOL` in the mod's `connection.js`.
+Raise both together when a change breaks the previous version of the other side.
+
+The newer side serves a peer one version older.
+So a host at version N keeps working with a client at N-1, and a mod at N keeps working with a host at N-1.
+Each side checks the other's `v`:
+
+- **The host** answers a `hello` whose `v` is within one of its own with `welcome`.
+  Otherwise, and if the `hello` has no `v`, it sends `refused` with its own `v` and a `reason` for the person, and closes the connection.
+  It checks the token first, so a client with a wrong token learns nothing.
+- **The mod** connects to a host whose `welcome.v` is within one of its own, and says in the chat which side runs the older pi-chat and how to update it.
+  If the host's `v` is further away, or the host refused the mod, the chat doesn't connect.
+  It says the same, and tries again with its usual backoff, so it connects once the older side is updated.
+
+Mods from before version checks ignore `refused`, and keep trying to connect without saying why.
 
 ## Chat registry (discovery)
 
@@ -149,6 +168,7 @@ The `terminal` is the process's `$HC_TERMINAL_ID`, or null outside Herdr.
 
 ```jsonc
 {"t":"welcome","v":2,"chat":"c-…","host":{"pid":1,"version":"0.3.0","build":"9b33f09757a7","startedAt":1793700000000}}   // build, startedAt: v3.5
+{"t":"refused","v":2,"reason":"…"}                  // instead of welcome: the client's `v` is too far from the host's (see Versions)
 {"t":"snapshot","seq":12,"state":ChatState,"items":Item[],"hasOlder":false}
 {"t":"patch","seq":13,"state":{…partial ChatState},"upsert":[Item…],"remove":["id"]}
 {"t":"res","id":"r1","ok":true,"data":…}            // or {"ok":false,"error":"text"}

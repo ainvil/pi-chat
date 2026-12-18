@@ -19,6 +19,19 @@ function tokenMatches(given: unknown, expected: string): boolean {
   return timingSafeEqual(a, b);
 }
 
+/**
+ * Why the host refuses a client that speaks protocol `v`, or null if it serves it: the newer of the two serves
+ * the older one, so a client within one version of the host works (protocol.md "Versions").
+ */
+export function refusal(v: unknown): string | null {
+  const n = PROTOCOL_VERSION;
+  if (!Number.isInteger(v)) return `The client didn't say which protocol version it speaks. This host speaks version ${n}.`;
+  const cv = v as number;
+  if (cv < n - 1) return `The client speaks protocol version ${cv}, and this host speaks version ${n}. Update pi-chat where the client runs.`;
+  if (cv > n + 1) return `The client speaks protocol version ${cv}, and this host speaks version ${n}. Update pi-chat where the host runs.`;
+  return null;
+}
+
 interface Peer {
   send(json: string): void;
   buffered(): number;
@@ -219,7 +232,9 @@ export class ChatServer implements Sink {
     const timer = setTimeout(() => {
       if (!client.ready) peer.destroy();
     }, HELLO_TIMEOUT_MS);
+    let refused = false;
     const receive = (json: string): void => {
+      if (refused) return;
       let rec: Record<string, unknown>;
       try {
         rec = JSON.parse(json);
@@ -233,6 +248,13 @@ export class ChatServer implements Sink {
           return;
         }
         clearTimeout(timer);
+        const reason = refusal(rec.v);
+        if (reason) {
+          refused = true;
+          peer.send(JSON.stringify({ t: "refused", v: PROTOCOL_VERSION, reason }));
+          peer.end();
+          return;
+        }
         client.ready = true;
         client.kind = String(rec.client ?? "unknown");
         client.deltas = rec.deltas === true;

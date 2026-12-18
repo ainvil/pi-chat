@@ -103,6 +103,34 @@ export function startError(e, cwd) {
   return `couldn't start the host: ${message(e)}`;
 }
 
+/** The version of the wire protocol that this chat speaks (protocol.md "Versions"); the host's is PROTOCOL_VERSION in host/server.ts. */
+export const PROTOCOL = 2;
+
+/**
+ * What the chat says when its host speaks protocol `v`: null if both speak the same version. Otherwise
+ * {works, hostOlder, text}: the newer side serves a peer one version older, so a chat whose host is within one
+ * version of it works. `machine`: the server the host runs on, null for this computer.
+ * @param {number | null | undefined} v
+ * @param {string | null} [machine]
+ */
+export function protocolGap(v, machine = null) {
+  if (v === PROTOCOL) return null;
+  const works = typeof v === "number" && Number.isInteger(v) && Math.abs(v - PROTOCOL) <= 1;
+  const hostOlder = !(typeof v === "number" && v > PROTOCOL); // a host that doesn't say its version is older than any that does
+  const host = machine ? `the host on ${machine}` : "this chat's host";
+  const install = `run bin/install${machine ? ` ${machine}` : ""} from your pi-chat checkout`;
+  const text = hostOlder
+    ? works
+      ? `${upper(host)} runs an older pi-chat than this computer. The chat works. To update the host, ${install}, then restart the chat.`
+      : `${upper(host)} runs a pi-chat too old for this computer's, so the chat can't connect. To update the host, ${install}, then click Restart.`
+    : works
+      ? `This computer runs an older pi-chat than ${host}. The chat works. To update this computer, ${install}.`
+      : `This computer runs a pi-chat too old for ${host}, so the chat can't connect. To update this computer, ${install}.`;
+  return { works, hostOlder, text };
+}
+
+const upper = (s) => s[0].toUpperCase() + s.slice(1);
+
 const BACKOFF = [250, 500, 1000, 2000, 2000];
 // A host that hasn't registered this long after its start counts as failed. If it registers later, the chat still connects to it.
 const START_MAX = 60000;
@@ -124,7 +152,7 @@ export class Connection {
   // session, hostEnv, onRecord(rec, cx), onChange(cx), log}
   constructor(opts) {
     this.o = opts;
-    this.status = "connecting"; // connecting | starting | connected | reconnecting | unreachable | stopped | failed
+    this.status = "connecting"; // connecting | starting | connected | reconnecting | unreachable | stopped | failed | incompatible
     this.error = null;
     this.link = null;
     this.pending = new Map();
@@ -136,6 +164,7 @@ export class Connection {
     this.started = null; // {address, at}: the host this connection started, until the chat connects or the start fails
     this.failure = null; // why that start failed, for the person, until Retry (restart) or until the chat connects
     this.welcome = null;
+    this.gap = null; // protocolGap of the host that refused this chat, or that this chat refused, until a host welcomes it
     this.connects = 0;
     // Start a host when none runs: on open, and after Restart. Once a host
     // answered, its going away shows "host stopped" instead (main.js).
@@ -290,8 +319,9 @@ export class Connection {
     }
     this.link = link;
     try {
-      await link.send({ t: "hello", v: 2, token: entry.token, client: "mod", deltas: true });
+      await link.send({ t: "hello", v: PROTOCOL, token: entry.token, client: "mod", deltas: true });
       let welcomed = false;
+      let gap = null; // the host's protocol is too far from this chat's: it refused the chat, or the chat refuses it
       for (let texts; (texts = await link.next()) !== null; ) {
         const recs = [];
         for (const text of texts) {
@@ -302,9 +332,18 @@ export class Connection {
           }
         }
         for (const rec of recs) {
+          const g = rec.t === "welcome" || rec.t === "refused" ? protocolGap(rec.v, machine) : null;
+          if (g && !g.works) {
+            gap = g;
+            this.gap = g;
+            this.o.log?.(`protocol: the host speaks ${rec.v}, this chat ${PROTOCOL}${rec.reason ? `: ${rec.reason}` : ""}`);
+            this.set("incompatible", gap.text, cx);
+            break;
+          }
           if (rec.t === "welcome") {
             welcomed = true;
             this.welcome = rec;
+            this.gap = null;
             this.connects++;
             this.attempt = 0;
             this.autoStart = false;
@@ -321,16 +360,18 @@ export class Connection {
           }
           if (welcomed) this.o.onRecord(rec, cx);
         }
+        if (gap) break;
         if (recs.length) this.o.onFlush?.(cx);
       }
-      if (!welcomed) {
+      if (!welcomed && !gap) {
         // A wrong token (a newer host wrote the registry) closes without a reply.
         this.o.log?.("closed before welcome");
       }
     } finally {
       this.link = null;
       link.close();
-      if (!this.closed) this.set("reconnecting", null, cx);
+      // An incompatible host stays so until it is updated: the chat tries again, and keeps saying why meanwhile.
+      if (!this.closed && this.status !== "incompatible") this.set("reconnecting", null, cx);
     }
   }
 
