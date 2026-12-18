@@ -1,9 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { tmpdir } from "node:os";
-import { startHost, idle, Host, SCENARIOS } from "./harness.ts";
+import { startHost, idle, Host, SCENARIOS, tempDir } from "./harness.ts";
 import { lockPath } from "../../host/registry.ts";
 
 /** What a user sees of an item, without ids, timestamps and live-only timing. */
@@ -88,7 +87,7 @@ test("resume a session that holds more than prompts and answers: a compaction, a
 test("resume a session whose history is over 8 MiB: every turn comes back, no warning", async () => {
   // A long working session as Pi writes it: 60 turns, each a bash call with ~190 KiB of output,
   // so Pi's get_messages reply is ~11 MiB on one line (a real chat's was 11,149,836 bytes).
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-big-history-")));
+  const dir = realpathSync(tempDir("pich-big-history-"));
   const file = join(dir, "sessions", "big.jsonl");
   mkdirSync(dirname(file), { recursive: true });
   const lines = [JSON.stringify({ type: "session", version: 3, id: "big-session", timestamp: new Date().toISOString(), cwd: join(dir, "cwd") })];

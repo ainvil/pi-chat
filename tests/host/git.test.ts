@@ -3,15 +3,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { startHost, idle, sleep } from "./harness.ts";
+import { startHost, idle, sleep, tempDir } from "./harness.ts";
 import type { ChatClient } from "../../host/client.ts";
 
 const ID = ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main"];
 const git = (cwd: string, ...args: string[]) => execFileSync("git", [...ID, ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
-const tmp = () => realpathSync(mkdtempSync(join(tmpdir(), "pich-git-")));
+const tmp = () => realpathSync(tempDir("pich-git-"));
 
 function repo(dir: string): string {
   mkdirSync(dir, { recursive: true });

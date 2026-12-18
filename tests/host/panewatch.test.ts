@@ -1,11 +1,10 @@
 // A chat's host ends with its chat's pane (host/panewatch.ts): it reads the Herdr app's layout document from herdr-core.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startHost, sleep, ROOT } from "./harness.ts";
+import { startHost, sleep, ROOT, tempDir } from "./harness.ts";
 import type { Host } from "./harness.ts";
 
 const CHAT = { id: "p1", content: { mod: "pi-chat", props: { chat: "c-test" } } };
@@ -20,7 +19,7 @@ type Tab = { h: Host; asked: unknown[]; panes: (...panes: object[]) => void; log
  */
 async function inTab(name: string, labels: Record<string, string>, run: (t: Tab) => Promise<void>, server = false): Promise<void> {
   // A short name: a socket's path can't be longer than 103 characters on macOS.
-  const appHome = realpathSync(mkdtempSync(join(tmpdir(), "pich-")));
+  const appHome = realpathSync(tempDir("pich-"));
   const hc = join(appHome, "hc"), doc = join(hc, "doc.json");
   mkdirSync(hc);
   const panes = (...children: object[]) => {

@@ -5,10 +5,9 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { tmpdir } from "node:os";
-import { loadExtension, sleep, type ExtensionEnv } from "./harness.ts";
+import { loadExtension, sleep, tempDir, type ExtensionEnv } from "./harness.ts";
 import { lockPath, processStamp, readLock } from "../../host/registry.ts";
 import type { LockInfo } from "../../host/registry.ts";
 
@@ -17,7 +16,7 @@ const load = async (t: TestContext, env?: ExtensionEnv) => (await loadExtension(
 
 /** A session file, and its lock as a chat's host with this pid writes it: herdr-chat's host, or ours. */
 function session(): { file: string; lock: (pid: number, own?: Partial<LockInfo>) => void } {
-  const file = join(mkdtempSync(join(tmpdir(), "herdr-chat-ext-")), "s.jsonl");
+  const file = join(tempDir("herdr-chat-ext-"), "s.jsonl");
   return { file, lock: (pid, own) => writeFileSync(`${file}.herdr-chat.lock`, JSON.stringify({ pid, chat: "c-1", terminal: "t3", startedAt: Date.now(), ...own })) };
 }
 
@@ -146,7 +145,7 @@ test("lock extension: when Pi opens a session that a chat has open, it asks whet
 });
 
 test("lock extension: in a hand-off's TUI, it reports each session that the TUI opens (at the start, then after a switch) to the chat", async (t) => {
-  const report = join(mkdtempSync(join(tmpdir(), "herdr-chat-ext-")), "handoff", "c-1.json");
+  const report = join(tempDir("herdr-chat-ext-"), "handoff", "c-1.json");
   const pi = await load(t, { HERDR_CHAT_HANDOFF: report });
   for (const file of ["/s/first.jsonl", "/s/after-resume.jsonl"]) {
     pi.session_start!({ reason: "startup" }, ctxFor(file));

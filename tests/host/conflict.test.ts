@@ -4,11 +4,11 @@ import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { chmodSync, copyFileSync, mkdirSync, writeFileSync, rmSync, realpathSync, mkdtempSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, writeFileSync, rmSync, realpathSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { homedir, tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { pathToFileURL } from "node:url";
-import { startHost, startTerminalPi, idle, sleep, piSession, text, Host, FAKE_PI } from "./harness.ts";
+import { startHost, startTerminalPi, idle, sleep, piSession, text, Host, FAKE_PI, tempDir } from "./harness.ts";
 import { Attachments } from "../../host/attachments.ts";
 import { Chat } from "../../host/chat.ts";
 import { PiAdapter } from "../../host/providers/pi/adapter.ts";
@@ -114,7 +114,7 @@ test("conflict: take_over, then switch_session into another held session: the ch
 });
 
 test("conflict: take_over from a host that is ending already: Pi opens the session once that host is gone", async () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-cf-ending-")));
+  const dir = realpathSync(tempDir("pich-cf-ending-"));
   const session = join(dir, "sessions", "chat.jsonl");
   mkdirSync(dirname(session));
   piSession(session, join(dir, "cwd"), "2026-01-01T00:00:00.000Z", [text("user", "from the other chat")]);
@@ -140,7 +140,7 @@ test("conflict: take_over from a host that is ending already: Pi opens the sessi
 });
 
 test("conflict: Pi doesn't start on new_session, or on switch_session into a free session: the request fails with the reason", async () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-cf-start-")));
+  const dir = realpathSync(tempDir("pich-cf-start-"));
   const held = join(dir, "held.jsonl");
   writeFileSync(lockPath(held), JSON.stringify({ pid: process.pid, chat: "c-other", terminal: "t9", startedAt: 1 }));
   const pi = join(dir, "pi");
@@ -219,7 +219,7 @@ test("conflict: switch_session into another chat's session is refused; new_sessi
 });
 
 test("conflict: a lock naming the holder's terminal is refused with it; Pi opens the session once the holder lets go", async () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-cf-lock-")));
+  const dir = realpathSync(tempDir("pich-cf-lock-"));
   const session = join(dir, "sessions", "chat.jsonl");
   mkdirSync(join(dir, "sessions"), { recursive: true });
   // Another live chat (this test process) holds the lock, from terminal t9. The host of herdr-chat writes the same file.
@@ -245,7 +245,7 @@ test("conflict: a lock naming the holder's terminal is refused with it; Pi opens
 });
 
 test("conflict: Pi in a terminal has the session open: the chat says so and doesn't open it; once Pi has quit, resume opens it with Pi's messages", async () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-cf-terminal-")));
+  const dir = realpathSync(tempDir("pich-cf-terminal-"));
   const session = join(dir, "sessions", "chat.jsonl");
   const tui = await startTerminalPi({ dir, cwd: dir }, [FAKE_PI, "--session", session]);
   await tui.prompt("first in the TUI");
@@ -288,7 +288,7 @@ test("conflict: Pi in a terminal opens a session that a chat has, and stays: the
 });
 
 test("conflict: a lock that doesn't name a chat is held outside any chat: take_over can't end its holder, and works once it is gone", async () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-cf-outside-")));
+  const dir = realpathSync(tempDir("pich-cf-outside-"));
   const session = join(dir, "sessions", "chat.jsonl");
   mkdirSync(join(dir, "sessions"), { recursive: true });
   const holder = spawn("sleep", ["60"]);
@@ -351,7 +351,7 @@ test("conflict: two chats' hosts start on one session at the same moment, as aft
 });
 
 test("conflict: two chats switch to one session at the same moment: one opens it, the other is refused", async () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-cf-sw-race-")));
+  const dir = realpathSync(tempDir("pich-cf-sw-race-"));
   const session = emptySession(join(dir, "sessions"));
   const hosts = ["c-a", "c-b"].map((chat) => new Host({ name: "cf-sw-race", dir, chat, speed: 4 }));
   try {
@@ -410,7 +410,7 @@ test("switch_session: the chat holds the lock of the session that Pi is on, and 
 });
 
 test("switch_session: an extension may ask the person first: the chat keeps both sessions locked until Pi answers, however long that takes", { timeout: 60_000 }, async () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-sw-ask-")));
+  const dir = realpathSync(tempDir("pich-sw-ask-"));
   const [own, other] = [emptySession(join(dir, "own")), emptySession(join(dir, "other"))];
   process.env.FAKE_PI_SCENARIO = join(dir, "scenario.json");
   writeFileSync(process.env.FAKE_PI_SCENARIO, JSON.stringify({ beforeSwitch: [{ dialog: { method: "confirm", title: "Leave this session?" } }] }));
@@ -503,7 +503,7 @@ test("conflict: Pi itself opens a session that another chat has (a `--session` i
 });
 
 test("conflict: the chat restarts Pi while the host is still ending one that opened another process's session: the new Pi stays, and the chat holds its session's lock", async () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-cf-restart-")));
+  const dir = realpathSync(tempDir("pich-cf-restart-"));
   const session = emptySession(join(dir, "sessions"));
   const holder = spawn("sleep", ["60"]);
   writeFileSync(lockPath(session), JSON.stringify({ pid: holder.pid, startedAt: 1 }));

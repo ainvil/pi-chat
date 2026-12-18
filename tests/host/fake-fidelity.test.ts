@@ -5,11 +5,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { readFileSync, mkdtempSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { tmpdir } from "node:os";
-import { FIXTURES, FAKE_PI } from "./harness.ts";
+import { FIXTURES, FAKE_PI, tempDir } from "./harness.ts";
 
 type Rec = Record<string, any>;
 
@@ -33,7 +32,7 @@ test("fake-pi: the prompt's echo comes at once, before the answer, as in the rea
   const real = shape(recording.slice(prompt).filter((r) => r.dir === "out").map((r) => r.rec));
   assert.deepEqual(real, ["reply", "agent_start", "echo", "answer"], "the recording");
 
-  const dir = mkdtempSync(join(tmpdir(), "pich-fidelity-"));
+  const dir = tempDir("pich-fidelity-");
   const pi = spawn(process.execPath, [FAKE_PI, "--mode", "rpc", "--session-dir", join(dir, "sessions")], { cwd: dir, env: { ...process.env, HOME: dir }, stdio: ["pipe", "pipe", "inherit"], timeout: 10_000 });
   const recs: Rec[] = [];
   try {

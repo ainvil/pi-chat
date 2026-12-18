@@ -7,14 +7,14 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { on, once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import type { AddressInfo } from "node:net";
-import { constants, tmpdir } from "node:os";
+import { constants } from "node:os";
 import { join } from "node:path";
 import WebSocket, { WebSocketServer } from "ws";
 import { claimChat } from "../../host/claim.ts";
-import { FAKE_PI, Host, ROOT, sleep } from "./harness.ts";
+import { FAKE_PI, Host, ROOT, sleep, tempDir } from "./harness.ts";
 
 const HOST = join(ROOT, "bin", "herdr-chat-host");
 const ROWS = 10; // of a terminal's screen: fewer than the lines that Node prints if it can't load the host
@@ -86,7 +86,7 @@ type Terminal = {
 
 /** The Herdr app and herdr-core. A test can give a shell script to run in place of the host. */
 class App {
-  home = realpathSync(mkdtempSync(join(tmpdir(), "pich-start-")));
+  home = realpathSync(tempDir("pich-start-"));
   stateDir = join(this.home, "data", "pi-chat");
   /** The home folder of the server "box", and the host's default state folder there. */
   serverHome = join(this.home, "box");

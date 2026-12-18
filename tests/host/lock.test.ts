@@ -3,13 +3,12 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import fs, { mkdtempSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import fs, { mkdirSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { basename, dirname, join } from "node:path";
-import { tmpdir } from "node:os";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { ARTIFACTS } from "./harness.ts";
+import { ARTIFACTS, tempDir } from "./harness.ts";
 import { lockPath, processStamp, readLock, takeLock } from "../../host/registry.ts";
 import type { LockInfo } from "../../host/registry.ts";
 
@@ -37,7 +36,7 @@ function racer(session: string) {
 }
 
 test("session lock: of contenders at the same instant, exactly one gets it, whatever an earlier process left", { timeout: 60_000 }, async () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pich-lock-")));
+  const dir = realpathSync(tempDir("pich-lock-"));
   const session = join(dir, "chat.jsonl");
   const lock = lockPath(session);
   const dead = staleLock(spawnSync("true").pid);
@@ -79,7 +78,7 @@ test("session lock: of contenders at the same instant, exactly one gets it, what
 });
 
 test("session lock: a process that is stuck while it replaces a dead one's lock still keeps the others out, and they don't wait for it forever", () => {
-  const session = join(realpathSync(mkdtempSync(join(tmpdir(), "pich-lock-stuck-"))), "chat.jsonl");
+  const session = join(realpathSync(tempDir("pich-lock-stuck-")), "chat.jsonl");
   const stuck = spawn("sleep", ["60"]);
   try {
     const dead = staleLock(spawnSync("true").pid);
@@ -93,7 +92,7 @@ test("session lock: a process that is stuck while it replaces a dead one's lock 
 });
 
 test("session lock: on a file system without hard links, a free lock and a dead process's are taken, and a live one's stays", () => {
-  const session = join(realpathSync(mkdtempSync(join(tmpdir(), "pich-lock-nolinks-"))), "chat.jsonl");
+  const session = join(realpathSync(tempDir("pich-lock-nolinks-")), "chat.jsonl");
   const mine = { chat: "c-mine", terminal: process.env.HC_TERMINAL_ID ?? null, pid: process.pid, stamp: processStamp(process.pid) };
   const lockWithoutTime = () => {
     const { startedAt, ...lock } = readLock(session)!;
