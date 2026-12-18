@@ -29,14 +29,6 @@ async function ask(h: Host, text: string, images: string[] = []): Promise<void> 
   await h.client.waitFor(idle, 20_000, `the answer to ${text}`);
 }
 
-/** Has the test's extension send its message, as `/remind` and `/say` do after a yes. */
-async function extensionSends(h: Host, command: string): Promise<void> {
-  const c = h.client;
-  await c.req("send", { text: command });
-  await c.waitFor((x) => x.state.dialog, 10_000, "the extension's question");
-  await c.req("dialog_answer", { dialog: c.state.dialog.id, confirmed: true });
-}
-
 /** The user messages that pi sent to the model: the scripted model's answer is this list. */
 const sentToModel = (h: Host): string[] => JSON.parse(h.items("assistant").at(-1).text);
 
@@ -162,7 +154,7 @@ test("real pi: messages sent during a run wait in the queue, can be taken back, 
     const [first, , third] = c.state.queue.steeringIds;
     await c.req("queue_remove", { message: first });
     assert.deepEqual(await c.req("queue_edit", { message: third }), { text: "third", images: [] });
-    await extensionSends(h, "/say from an extension");
+    await c.req("send", { text: "/say from an extension" });
     await c.waitFor((x) => x.state.queue.followUp.length === 2, 10_000, "the extension's message in the queue");
     assert.deepEqual([c.state.queue.steering, c.state.queue.followUp], [["second"], ["from an extension", "last"]]);
 
@@ -174,7 +166,7 @@ test("real pi: messages sent during a run wait in the queue, can be taken back, 
 
     await run(1);
     await c.req("send", { text: "never mind", mode: "steer" });
-    await extensionSends(h, "/say from an extension");
+    await c.req("send", { text: "/say from an extension" });
     await c.waitFor((x) => x.state.queue.followUp.length === 1, 10_000, "the extension's second message in the queue");
     assert.deepEqual(await c.req("abort"), { restored: ["never mind", "from an extension"] });
     await ask(h, "go on");
@@ -200,7 +192,7 @@ test("real pi: a chat that starts again on its session shows the same conversati
     const c = live.client;
     await ask(live, [step("read", { path: image }), step("write", { path: "notes.md", content: "one\n" })].join("\n"));
     await ask(live, [step("edit", { path: "notes.md", edits: [{ oldText: "one", newText: "two" }] }), step("bash", { command: "echo broken; exit 3" })].join("\n"));
-    await extensionSends(live, "/remind");
+    await c.req("send", { text: "/remind" });
     await c.waitFor((x) => idle(x) && live.items("assistant").length === 3, 15_000, "the answer to the extension's message");
     await ask(live, "what is this?", [image]);
     before = conversation(live.items());
@@ -585,7 +577,7 @@ test("real pi: a run that an extension starts shows who started it", real, async
   try {
     const c = h.client;
     for (const [n, text] of ["/remind", "/say hello"].entries()) {
-      await extensionSends(h, text);
+      await c.req("send", { text });
       await c.waitFor((x) => idle(x) && h.items("assistant").length === n + 1, 15_000, `the answer after ${text}`);
     }
     assert.deepEqual(shown(c.items), [

@@ -18,7 +18,7 @@ export type SpawnOptions = {
   env: NodeJS.ProcessEnv;
 };
 
-type Pending = { resolve: (data: unknown) => void; reject: (e: Error) => void; timer?: NodeJS.Timeout; command: string };
+type Pending = { resolve: (data: unknown) => void; reject: (e: Error) => void; timer?: NodeJS.Timeout; command: string; onReply?: (data: unknown) => void };
 
 export class PiRpcError extends AgentError {
   command: string;
@@ -111,8 +111,16 @@ export class PiProcess {
       const p = this.pending.get(r.id)!;
       this.pending.delete(r.id);
       if (p.timer) clearTimeout(p.timer);
-      if (r.success === true) p.resolve(r.data);
-      else p.reject(new PiRpcError(String(r.command ?? p.command), typeof r.error === "string" ? r.error : `${p.command} failed`));
+      if (r.success === true) {
+        try {
+          p.onReply?.(r.data);
+        } catch (e) {
+          // The request settles even so, and its caller sees the error.
+          p.reject(e instanceof Error ? e : new Error(String(e)));
+          return;
+        }
+        p.resolve(r.data);
+      } else p.reject(new PiRpcError(String(r.command ?? p.command), typeof r.error === "string" ? r.error : `${p.command} failed`));
       return;
     }
     this.onEvent(r);
@@ -137,15 +145,19 @@ export class PiProcess {
     return true;
   }
 
-  /** A command with a correlated reply. A `timeoutMs` of 0 waits forever (prompt, abort, compact, and what changes the session). */
-  request(type: string, args: Record<string, unknown> = {}, timeoutMs = 30_000): Promise<unknown> {
+  /**
+   * A command with a correlated reply. A `timeoutMs` of 0 waits forever (prompt, abort, compact, and what changes the session).
+   * The code that awaits the promise runs only after Pi's lines that came in the same read as the reply.
+   * The callback `onReply` gets a successful reply's data at once, before those lines.
+   */
+  request(type: string, args: Record<string, unknown> = {}, timeoutMs = 30_000, onReply?: (data: unknown) => void): Promise<unknown> {
     const id = `h${++this.nextId}`;
     return new Promise((resolve, reject) => {
       if (this.exited) {
         reject(new PiRpcError(type, "Pi is not running"));
         return;
       }
-      const p: Pending = { resolve, reject, command: type };
+      const p: Pending = { resolve, reject, command: type, ...(onReply ? { onReply } : {}) };
       if (timeoutMs > 0) {
         p.timer = setTimeout(() => {
           this.pending.delete(id);

@@ -649,14 +649,20 @@ export class PiAdapter {
       const i = this.unechoed.indexOf(entry);
       if (i >= 0) this.unechoed.splice(i, 1);
     };
+    // An extension's command can start a run as it ends, and Pi sends that run's events right after its answer.
+    // The adapter handles the answer before them, so the echo and the chat don't take the run for this message's.
+    const onReply = (d: unknown) => {
+      if ((d as Rec)?.disposition !== "handled") return;
+      forget(); // an extension command: no message
+      p.onHandled?.();
+    };
     const d = (await this.sendOrder
-      .then(async () => pi.request("prompt", { message: await this.asSent(p), ...(images.length ? { images } : {}), ...(behavior ? { streamingBehavior: behavior } : {}) }, 0))
+      .then(async () => pi.request("prompt", { message: await this.asSent(p), ...(images.length ? { images } : {}), ...(behavior ? { streamingBehavior: behavior } : {}) }, 0, onReply))
       .catch((e) => {
         forget();
         throw e;
       })) as Rec;
     const disposition = String(d?.disposition ?? "started");
-    if (disposition === "handled") forget(); // an extension command: no message
     if (disposition === "started") this.probe(5000);
     return { disposition };
   }

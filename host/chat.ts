@@ -1220,7 +1220,10 @@ export class Chat {
         }
       }, COMMAND_HINT_MS);
     }
+    let undone = false;
     const undo = () => {
+      if (undone) return;
+      undone = true;
       this.unconfirmed.delete(id);
       if (sent.item && this.timeline.remove(sent.item)) this.schedule();
       if (counted && this.expectRun > 0 && !this.runActive) {
@@ -1231,10 +1234,10 @@ export class Chat {
         }
       }
     };
-    const reply = agent.prompt({ id, text: message, ...(lead ? { lead } : {}), images, mode, busy: working }).then(async (d) => {
+    // The chat stops expecting a run as soon as Pi says it handled the command, before a run that the command starts.
+    const reply = agent.prompt({ id, text: message, ...(lead ? { lead } : {}), images, mode, busy: working, onHandled: undo }).then(async (d) => {
       if (isCommand) this.clearCommandHint();
       if (d.disposition === "handled") {
-        undo();
         // The command put Pi on another session (an extension's `ctx.newSession()`): the chat shows that one, as after /new.
         // If another chat holds that session, the chat has stopped Pi and shows why instead (the "session" event).
         if (d.sessionChanged && this.adapter.alive) {
