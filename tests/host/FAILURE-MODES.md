@@ -220,7 +220,7 @@ releases a mod's `net` socket once its build reloads or its view closes.
 | The list also has the subagents that another subagent or a workflow started | "it leaves out the subagents" |
 | A subagent that has no description shows as "Explore · undefined" | "without a description" |
 | The lists stay after `/new` | "all three lists go when the session ends" |
-| A new version of pi-subagents or pi-processes changes its events or its list, and the chat lists nothing | not covered (the tests run with stand-ins for both) |
+| A new version of pi-subagents or pi-processes changes its events or its list, and the chat lists nothing | `real-extensions.test.ts`, which runs the real pi with the versions of both that CI installs |
 
 ## Terminal
 

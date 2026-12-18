@@ -7,8 +7,11 @@
 //   stall {"thinking":"Let me see"}    the same, while it thinks
 //   stall {"tool":"write","args":"{"}  the same, in the middle of a tool call
 //   fail {"error":"…","times":1}       fails with this error, this many times
+//   then {}                            ends this answer: the steps after it come in the next one, with the results of tools
 //
-// With the results of tools, the model answers "Done."
+// In the arguments of a tool, "$PROC" stands for the last pi-processes ID in the conversation, such as proc_1a2b,
+// and "$AGENT" for the ID of the last subagent that pi-subagents named.
+// With the results of tools, and no answer left in the script, the model answers "Done."
 // It answers any other message with the user messages that it was sent, as JSON.
 // So a test can check what pi told the model, such as after a fork.
 // At a thinking level, the model first thinks "Thinking at <level>."
@@ -77,12 +80,19 @@ async function answer(message: AssistantMessage, context: Context, options: Simp
 
   await send({ type: "start", partial: message });
   if (options?.reasoning) await write("thinking", `Thinking at ${options.reasoning}.`);
-  if (context.messages.at(-1)?.role === "toolResult") return write("text", "Done.");
-
   const users = context.messages.filter((m) => m.role === "user");
   const last = users.at(-1)!;
-  const script = scriptOf(textOf(last));
-  for (const { name, args } of script) {
+  const answers = [[]] as Step[][];
+  for (const step of scriptOf(textOf(last))) step.name === "then" ? answers.push([]) : answers.at(-1)!.push(step);
+  // With the results of tools, the model goes on with the answer after those it has given since the script.
+  let at = 0;
+  if (context.messages.at(-1)?.role === "toolResult") {
+    at = context.messages.slice(context.messages.indexOf(last)).filter((m) => m.role === "assistant").length;
+    if (at >= answers.length) return write("text", "Done.");
+  }
+  const said = context.messages.map(textOf).join("\n");
+  const ids = { $PROC: said.match(/proc_[0-9a-f]{4}/g)?.at(-1) ?? "", $AGENT: said.match(/Agent ID: ([0-9a-f-]{17})/gi)?.at(-1)?.slice(-17) ?? "" };
+  for (const { name, args } of answers[at]!) {
     if (name === "fail") {
       const failed = failures.get(last.timestamp) ?? 0;
       failures.set(last.timestamp, failed + 1);
@@ -91,7 +101,7 @@ async function answer(message: AssistantMessage, context: Context, options: Simp
       await (args.tool ? call(args.tool, args.args, true) : args.thinking ? write("thinking", args.thinking, true) : write("text", args.text, true));
     } else {
       message.stopReason = "toolUse";
-      await call(name, JSON.stringify(args));
+      await call(name, JSON.stringify(args).replaceAll("$PROC", ids.$PROC).replaceAll("$AGENT", ids.$AGENT));
     }
   }
   if (message.stopReason !== "toolUse") await write("text", JSON.stringify(users.map(textOf)));

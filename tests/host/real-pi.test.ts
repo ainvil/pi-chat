@@ -1,44 +1,19 @@
 // The host with the real pi, so that a change to pi's RPC messages fails a test before it breaks a chat.
 // The other tests can't show that, because their fake pi stays the same.
-// A scripted model answers (tests/real-pi/scripted-model.ts), so these tests need neither a login nor the network.
-// CI installs the version of pi that .github/workflows/ci.yml names.
+// The tests start pi as real-pi.ts describes.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { FIXTURES, Host, idle, ROOT, type HostOptions } from "./harness.ts";
+import { FIXTURES, Host, idle } from "./harness.ts";
+import { agentDir, extension, PI, PI_ARGS, piEnv, piMissing, start } from "./real-pi.ts";
 import { PiProcess, type PiRecord } from "../../host/providers/pi/rpc.ts";
 import { piSkillBlock } from "../../host/providers/pi/skill.ts";
 
-const PI = process.env.PI_BIN ?? "pi";
-const agentDir = (dir: string) => join(dir, "home", ".pi", "agent");
-/** Pi gets a home of its own in the test's folder, so it doesn't see the user's settings, extensions and sessions. */
-const piEnv = (dir: string) => ({ HOME: join(dir, "home"), PI_CODING_AGENT_DIR: agentDir(dir), PI_CODING_AGENT_SESSION_DIR: "", PI_OFFLINE: "1" });
-
 // A machine where pi doesn't run skips these tests. In CI, they fail then.
-const version = spawnSync(PI, ["--version"], { env: { ...process.env, ...piEnv(tmpdir()) }, encoding: "utf8" });
-const real = { skip: version.status === 0 || process.env.CI ? false : `pi doesn't run here: ${version.error?.message ?? version.stderr.trim()}`, timeout: 120_000 };
-
-const extension = (...path: string[]) => ["-e", join(ROOT, ...path)];
-const PI_ARGS = [...extension("tests", "real-pi", "scripted-model.ts"), ...extension("tests", "real-pi", "extension.ts"), "--provider", "fake", "--model", "scripted"];
+const real = { skip: piMissing(), timeout: 120_000 };
 const THINKING = { piArgs: [...PI_ARGS, "--thinking", "low"] };
-
-/** Starts a chat with the real pi, and waits for pi. Pi's agent directory holds these `files`, named by their path in it. */
-async function start(name: string, files: Record<string, string> = {}, opts: Partial<HostOptions> = {}): Promise<Host> {
-  const h = new Host({ name: `real-${name}`, pi: PI, piArgs: [...PI_ARGS, "--thinking", "off"], ...opts });
-  h.opts.env = piEnv(h.dir);
-  for (const [path, text] of Object.entries(files)) {
-    mkdirSync(dirname(join(agentDir(h.dir), path)), { recursive: true });
-    writeFileSync(join(agentDir(h.dir), path), text);
-  }
-  await h.start();
-  await h.client.waitFor((x) => x.state.phase !== "starting", 30_000, "pi's start");
-  assert.equal(h.client.state.error, null);
-  return h;
-}
 
 /** What `promise` gives, or an error after 30 s. */
 const limited = <T>(promise: Promise<T>, what: string): Promise<T> =>
