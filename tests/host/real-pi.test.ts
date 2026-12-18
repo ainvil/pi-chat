@@ -495,7 +495,7 @@ test("real pi: after /new, /resume and /fork, the chat shows only what the new s
 });
 
 test("real pi: an extension's command that starts a new session moves the chat there, and /reload keeps it there", real, async () => {
-  // /handoff as in pi's docs (extensions.md, "Session replacement lifecycle and footguns"); /fresh only starts the session.
+  // The /handoff command is the one in pi's docs (extensions.md, "Session replacement lifecycle and footguns"); /fresh only starts the session.
   const h = await start("extension-new-session", { "extensions/handoff.ts": `export default (pi) => {
     pi.registerCommand("fresh", { handler: async (_args, ctx) => { await ctx.newSession(); } });
     pi.registerCommand("handoff", { handler: async (_args, ctx) => {
