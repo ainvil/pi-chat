@@ -519,8 +519,9 @@ function runScenario() {
     } else if (step.run) {
       await startRun({ steps: step.run, autonomous: true });
     } else if (step.prompt !== undefined) {
-      // An extension's awaited `sendUserMessage`: a run with this message, done before the next step.
-      await startRun({ text: String(step.prompt) });
+      // An extension's `sendUserMessage`: a run with this message. Unless `noWait` is set, the run ends before the next step.
+      const run = startRun({ text: String(step.prompt) });
+      if (!step.noWait) await run;
     } else if (step.failNext) {
       S.failNext.add(String(step.failNext));
     } else if (step.newSession) {

@@ -527,6 +527,26 @@ test("real pi: an extension's command that starts a new session moves the chat t
   }
 });
 
+test("real pi: an extension's command that starts a run in its new session without waiting for it: the chat shows the run until it ends", real, async () => {
+  // As /handoff in pi's docs, but the command doesn't wait for the message it sends. The run lasts while `sleep 2` runs.
+  const h = await start("extension-unawaited-run", { "extensions/later.ts": `export default (pi) => {
+    pi.registerCommand("later", { handler: async (_args, ctx) => {
+      await ctx.newSession({ withSession: async (ctx) => { void ctx.sendUserMessage('bash {"command":"sleep 2"}'); } });
+    } });
+  };` });
+  try {
+    const c = h.client;
+    await ask(h, "first message");
+    const first = c.state.sessionFile;
+    await c.req("send", { text: "/later" });
+    await c.waitFor((x) => x.state.sessionFile !== first, 10_000, "the new session");
+    assert.equal(c.state.phase, "working");
+    await c.waitFor((x) => idle(x) && x.items.some((i: any) => i.kind === "assistant" && i.text === "Done."), 20_000, "the run's end");
+  } finally {
+    await h.stop();
+  }
+});
+
 test("real pi: after /new, /resume and /fork, the chat shows the notice and the error of an extension that starts", real, async () => {
   // As in pi's example claude-rules.ts, the extension shows a notice as a session starts. Then it fails.
   // The old session's extension shows a notice as it ends. The chat drops that notice after the change.

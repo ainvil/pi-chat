@@ -587,8 +587,9 @@ export class PiAdapter {
   /**
    * The result has `sessionChanged` when the message was an extension's command that put Pi on another session, as
    * `ctx.newSession()` does. Pi doesn't say so in RPC mode, so this asks Pi for its state once the command is done.
+   * Then `streaming` says whether Pi is still running in that session, as after an unawaited `sendUserMessage()`.
    */
-  async prompt(p: Prompt): Promise<{ disposition: Disposition; sessionChanged?: boolean }> {
+  async prompt(p: Prompt): Promise<{ disposition: Disposition; sessionChanged?: boolean; streaming?: boolean }> {
     if (!/^\/\S/.test(p.text)) return this.send(p);
     // A command may change the session too, so the adapter keeps what extensions set while it runs, as changeSession does.
     const before = this.sessionId;
@@ -611,7 +612,7 @@ export class PiAdapter {
       if (st.sessionId === before) return r;
       this.sessionChanges.delete(change);
       this.showSet(change, st);
-      return { ...r, sessionChanged: true };
+      return { ...r, sessionChanged: true, streaming: st.isStreaming === true };
     } finally {
       this.sessionChanges.delete(change);
     }

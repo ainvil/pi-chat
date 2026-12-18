@@ -368,6 +368,27 @@ test("if Pi can't say which session it is on after an extension's command, the c
   }
 });
 
+test("an extension's command that starts a run in its new session without waiting for it: the chat shows the run until it ends", async () => {
+  const h = await startHost({ name: "ext-new-session-unawaited", speed: 4, scenario: {
+    extensionCommands: { handoff: [{ newSession: true }, { prompt: "Continue", noWait: true }] },
+    prompts: [{ match: "Continue", steps: [{ wait: 2000 }, { assistant: { text: "done" } }] }],
+  } });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    const first = c.state.sessionFile;
+    assert.equal((await c.req("send", { text: "/handoff" })).disposition, "handled");
+    await c.waitFor((x) => x.state.sessionFile !== first, 5000, "the new session");
+    // Pi still works on the run: the chat says so, and doesn't go idle before Pi's answer.
+    assert.equal(c.state.phase, "working");
+    await c.waitFor((x) => x.items.some((i: any) => i.kind === "assistant"), 5000, "the answer");
+    await c.waitFor(idle, 5000, "the run's end");
+    assert.deepEqual(c.items.map((i: any) => [i.kind, i.text]), [["user", "Continue"], ["assistant", "done"]]);
+  } finally {
+    await h.stop();
+  }
+});
+
 test("/new while an extension's command runs in its new session: the chat ends on the session of /new", async () => {
   // The chat stops the command's run before /new, so the command ends while the chat changes the session.
   const h = await startHost({ name: "ext-new-during-command", speed: 4, scenario: {
