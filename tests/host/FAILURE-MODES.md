@@ -60,6 +60,9 @@ the test that has to catch it; "not covered" rows are known gaps.
 | A dialog racing the settle: dialog lost or status not `blocked` | `dialogs.test.ts` "an extension command's dialog outside a run": a dialog with no run; status `blocked`, answer still delivered |
 | A dialog's timeout: Pi resolves it but the card stays | `dialogs.test.ts` "a select and a confirm with a timeout": the confirm times out and disappears |
 | A confirm's No reaches Pi as a Yes, or as a cancelled dialog | `dialogs.test.ts` "a confirm: Yes and No reach Pi": Pi goes on with the step for each answer |
+| An extension gave its options colours, and can't find the answer among them | `dialogs.test.ts` "a select with coloured options": the chat shows plain text, Pi gets each option as the extension gave it |
+| An extension gets another option than the picked one, because the chat shows the same text for both | `dialogs.test.ts` "a select with coloured options": two options that differ only in their colour, each picked by its id |
+| An input's placeholder or an editor's prefill shows its colour codes as text | `dialogs.test.ts` "an input's placeholder and an editor's prefill" |
 
 ## Abort and queue
 
@@ -115,6 +118,11 @@ All of the Linux rows run on any OS (`HERDR_CHAT_PLATFORM=linux`, stand-ins on P
 | Pi exits while idle and nobody notices | `lifecycle.test.ts` "Pi exits between turns" |
 | A crash leaves no way back | `lifecycle.test.ts` "Pi crashes mid-run": the next send restarts Pi on the same session |
 | Pi doesn't start (a wrong argument, a broken extension), and the chat doesn't say why | `lifecycle.test.ts` "Pi doesn't start, or is killed": the error has Pi's exit code and what it printed; `/reload` starts Pi once the cause is fixed |
+| The host itself can't start (Node is too old, a package is missing), and the chat starts one host after another and never says why | `connection.test.ts` "a host that can't start": one host, the error has its exit code and what it printed, the next host starts on Retry; "the error has the last 25 lines"; E2E `folder` |
+| The chat's host failed to start, then another window's host ends before it answers, and the chat no longer says why its own host failed | `connection.test.ts` "another window's host ends before it answers": the chat shows the error again |
+| The chat can't run `hc`, the chat's folder is gone, or `hc` fails after the host ended, and the chat waits for ever or doesn't say why | `connection.test.ts` "hc doesn't start the host", "hc fails after the host ended" |
+| The host hangs, crashes or is killed while it starts, and the chat waits for ever or doesn't say why | `connection.test.ts` "a host that doesn't register" (the error comes after 60 s), "a host that crashes or is killed while it starts" (the error has the signal, and what the host printed if herdr-core still has it) |
+| An error ends the host while it starts, and the chat's log doesn't have it | `connection.test.ts` "an error that ends a host's start": the log has the error with its stack |
 | A `/reload` while Pi runs leaves the old Pi running beside the new one, or starts an empty session | `lifecycle.test.ts` "/reload while Pi runs": the first Pi is gone, the second has the same session and the conversation |
 | A second request comes while the old Pi is still exiting or the new one is starting: two Pis run on one session, or a request gets no answer | `lifecycle.test.ts` "/reload again, and a message"; `handoff.test.ts` "a /reload at the same time", "Return to chat twice"; `conflict.test.ts` "take_over twice", "take_over, then switch_session into another held session", "/reload or /tui right after switch_session" |
 | Pi hangs after the host has stopped it, and then the host ends: that Pi runs on | `lifecycle.test.ts` "the host ends while the old Pi hangs after a /reload" |
@@ -135,6 +143,7 @@ All of the Linux rows run on any OS (`HERDR_CHAT_PLATFORM=linux`, stand-ins on P
 | Two chats write one session | `conflict.test.ts`: phase `conflict`, `take_over` |
 | The op `take_over` treats a process outside any chat as another chat | `conflict.test.ts` "a lock that doesn't name a chat": refused, with the process's pid and how to go on; once that process is gone, `take_over` opens the session |
 | Two hosts serve one chat (two starts at once: both register, both start an agent on the session) | `one-host.test.ts` "N hosts started at once": one serves, the registry names it, the rest exit 3 with the error, one agent process; E2E `one-host`: six restarts under mod reloads, one host each, none refused |
+| Two windows open a chat at once, and the window whose host was refused shows an error | `connection.test.ts` "two windows open a chat at once": both connect; "another host has the chat but doesn't register": the error comes after 8 s and says which host to end |
 | Two takers of a dead host's claim both win; a reused pid keeps a dead claim (`claim.test.ts` tests the module itself: whole hosts start ~100 ms apart, too far apart to race for one claim) | `claim.test.ts`: 8 contenders at one instant, 12 rounds through fresh, released, SIGKILLed and pid-reused claims; `one-host.test.ts` "SIGKILL", "pid reuse" |
 | The chat's live host can't be reached: something else wrote or removed its registry entry, and the mod starts hosts the claim refuses | `one-host.test.ts` "keeps the registry naming it": the entry overwritten, then deleted, is written back and a client works |
 | A dead host's session lock, its pid now another process's, keeps the chat in `conflict` | `one-host.test.ts` "a session lock left by a host of this chat that died": a lock with another start time, and one without a start time (the pid isn't a host of the chat) |
@@ -182,6 +191,21 @@ releases a mod's `net` socket once its build reloads or its view closes.
 | A card shows the full path of a file in the chat's folder | `tools.test.ts` "a path in the chat's folder" |
 | An extension's tool or an MCP call gets a title without its arguments, or one of several lines | `tools.test.ts` "a command of several lines" |
 | An extension's status or widget stays after the extension cleared it, or the others move or disappear when the extension changes one | `stream.test.ts` "an extension's status and widget" |
+
+## The lists of running subagents, workflows and processes (`subagents-processes-extension.test.ts`)
+
+| Failure | Test |
+|---|---|
+| The chat doesn't list a running subagent, workflow or process, or still lists one that has ended | "the chat lists each running subagent", "the chat lists each running workflow", "the chat lists each running process" |
+| The chat doesn't list a subagent that is resumed in the foreground, because pi-subagents doesn't send an event when the subagent starts again | "a subagent that is resumed in the foreground" |
+| A process that ignores its stop signal leaves the list while it still runs | "the chat lists each running process" |
+| A process that did not stop in time stays in the list after it has ended, because pi-processes doesn't notice (aliou/pi-processes#184) | "if a process did not stop in time and ends later" |
+| After somebody kills a process that did not stop in time, a newly started process disappears from the list | "it no longer checks a process once" |
+| A process leaves the list while one of its children still runs, or because it belongs to another user | "as long as one of its children runs", "another user's process" |
+| The list also has the subagents that another subagent or a workflow started | "it leaves out the subagents" |
+| A subagent that has no description shows as "Explore · undefined" | "without a description" |
+| The lists stay after `/new` | "all three lists go when the session ends" |
+| A new version of pi-subagents or pi-processes changes its events or its list, and the chat lists nothing | not covered (the tests run with stand-ins for both) |
 
 ## Terminal
 
@@ -263,3 +287,19 @@ A chat whose host started before an install runs older code (protocol.md v3.5).
 | A line bigger than one read (a 1.5 MiB brief inlined in the first message, 3 MB of tool output) loses the first message or miscounts | that session: `@/tmp/big.md summarise it`, 3 messages (tool output isn't one) |
 | A rename, a deleted session or a new one doesn't show | after `refresh`: the new name, the file gone, the new one first; without `refresh`, what was read before (protocol) |
 | `pi @brief.md` rows show the brief | `@/tmp/review/brief.task.md go` |
+
+## A newer Pi (`real-pi.test.ts`)
+
+The other tests run a fake Pi or a recording, so they still pass if a newer Pi behaves differently.
+These tests run the real Pi with a scripted model (`tests/real-pi/`).
+CI installs a fixed version of Pi for them.
+
+| Failure | Covered by |
+|---|---|
+| A newer Pi drops or renames an RPC message, a command or a field, and chats break although the other tests pass | a test each for a new chat, tools, streaming and Esc, the queue, a resumed session, the session list, forks, models, compaction, skills, images, dialogs, what an extension sets, a run that an extension starts, and retries |
+| Pi doesn't say any more that a run is over, so every run ends 3 s late, through the `get_state` probe | "a new chat": the host's log has no "settled by get_state probe" |
+| The session lock doesn't work with a newer Pi, and two Pis write one session | "a second chat can't open a session", "the lock extension" |
+| A newer Pi keeps its sessions in another folder, and the list of every folder's sessions misses some | not covered (this folder's list also reads the folder of the chat's own session) |
+| A newer Pi drops `turn_end`, and the usage changes only when the run ends | not covered |
+| A newer Pi drops the number of a retry, and the notice always says "attempt 1" | not covered |
+| A newer Pi writes a `!command` from its terminal UI or the summary of a branch into the session in another form | not covered |

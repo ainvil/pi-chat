@@ -10,7 +10,7 @@ if want dialogs; then
   [ "$(d 'd["dialog"]["title"]')" = "Allow dangerous command?" ] && ok "its title" || fail "title"
   shot dialogs-1-select 0.3
   cmd focus; sleep 0.3 # (keys_or primes the bindings: the window may not be drawn)
-  keys_or "down up enter" '[ "$(d "d[\"lastAnswer\"][\"value\"]")" = Allow ]' "key:down;key:up;key:enter" "↓ ↑ Enter answered Allow, from the keyboard (not the timeout)" quick
+  keys_or "down up enter" '[ "$(d "d[\"lastAnswer\"][\"option\"]")" = 0 ]' "key:down;key:up;key:enter" "↓ ↑ Enter picked the first option, Allow, from the keyboard (not the timeout)" quick
   expect '[ "$(d "d[\"dialog\"][\"method\"]")" = confirm ]' "Allow → the confirm comes next" 8
   cmd focus
   keys_or enter '[ "$(d "d[\"lastAnswer\"][\"confirmed\"]")" = true ]' "key:enter" "Enter answered Yes (selected first; not the timeout)" quick
@@ -76,7 +76,7 @@ if want long-dialog; then
       && ok "the timeline keeps $VH px to scroll in" || fail "the timeline was squeezed to $VH px"
   fi
   cmd focus; sleep 0.3
-  keys_or enter '[ "$(d "d[\"lastAnswer\"][\"value\"]")" = "Allow once" ]' "key:enter" "Enter picked Allow once" quick
+  keys_or enter '[ "$(d "d[\"lastAnswer\"][\"option\"]")" = 0 ]' "key:enter" "Enter picked the first option, Allow once" quick
   expect '[ "$(d "d[\"dialog\"]")" = null ] && [ "$(phase)" = idle ]' "the card closed and the run settled" 10
   shot long-dialog-2-answered 0.4
 
@@ -101,7 +101,7 @@ EOF
     [ "${OUT_PX:-1}" -le 20 ] && ok "the options wrap: nothing is drawn right of the card ($OUT_PX px)" || fail "an option runs past the card's right edge ($OUT_PX light px right of it)"
   fi
   cmd focus; sleep 0.3
-  keys_or "down enter" '[ "$(d "d[\"lastAnswer\"][\"value\"]" | cut -c1-14)" = "release/2026-1" ]' "key:down;key:enter" "↓ Enter picked the second option" quick
+  keys_or "down enter" '[ "$(d "d[\"lastAnswer\"][\"option\"]")" = 1 ]' "key:down;key:enter" "↓ Enter picked the second option" quick
   expect '[ "$(d "d[\"dialog\"]")" = null ] && [ "$(phase)" = idle ]' "the card closed and the run settled" 10
 fi
 
@@ -382,11 +382,14 @@ EOF
   python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); u=[i for i in d["items"] if i["kind"]=="user"][-1]; print(u.get("images"), u.get("imagePaths")); sys.exit(0 if u.get("images")==2 else 1)' "$ART/misc-host.json" >>"$LOG" \
     && ok "the user item carries the images" || fail "no images on the user item"
   if [ -n "$SENT_DRAWN" ] && [ "$(ls "$FR" | wc -l)" -gt 10 ]; then
-    RC=0; "$PY" "$E2E/appears.py" "$FR" "$ART/misc-appears.json" 40,110,220 190,110,100 60,200,90 220,200,60 >>"$LOG" || RC=$?
+    RC=0; VERDICT=$("$PY" "$E2E/appears.py" "$FR" "$ART/misc-appears.json" 40,110,220 190,110,100 60,200,90 220,200,60) || RC=$?
+    # Exit code 137: the system killed the script, as it does when the memory runs out.
+    [ -n "$VERDICT" ] || fail "the new row: appears.py ended without a verdict (exit code $RC; misc-send-frames/)"
+    echo "$VERDICT" >>"$LOG"
     case $RC in
       0) ok "the new row is whole (its text drawn) in the frame its place on screen first changes: no hole, no fade-in ($(ls "$FR" | wc -l | tr -d ' ') frames: misc-appears.json)" ;;
-      2) skip "the new row's first frames (too few frames: $(tail -1 "$LOG"))" ;;
-      *) fail "the new row: $(tail -1 "$LOG") (misc-appears.json, misc-send-frames/)" ;;
+      2) skip "the new row's first frames (too few frames: $VERDICT)" ;;
+      *) fail "the new row: $VERDICT (misc-appears.json, misc-send-frames/)" ;;
     esac
   else
     skip "the new row's first frames (no frames: every shot was the same frame)"
@@ -515,6 +518,9 @@ EOF
   cmd "type:what is in this picture"
   cmd "drop:$PROJ/thumb.png"
   cmd click:send
+  # The mod can handle a command after `herdr-app do` has returned.
+  # So wait until the mod has sent the message. Otherwise, the host could make the copy first.
+  until_ '[ "$(d "d[\"ops\"][-1][\"op\"]")" = send ]' 5 || { kill -CONT "$HPID"; fail "the chat didn't send the message while the host was stopped"; }
   kill -CONT "$HPID"
   expect '[ "$(phase)" = idle ] && [ "$(count_kind assistant)" -ge 1 ]' "answered" 15
   host >"$ART/thumb-quick-host.json"
@@ -625,22 +631,45 @@ EOF2
   fi
 fi
 
-# --- flow: a chat whose folder is gone (a space on a deleted worktree) ------------------------
+# --- flow: a chat whose host can't start: its folder is gone (a space on a deleted worktree), or it ends at once
 if want folder; then
+  # Whether the chat stays failed for 12 s, and doesn't go back to "Starting Pi…" by itself.
+  stays_failed() { ! until_ '[ "$(d "d[\"connection\"][\"status\"]")" != failed ]' 12; }
   step "folder: a chat in a folder that doesn't exist says so, and starts on Retry once it does"
   GONE="$BASE/deleted-worktree"
   CHAT="c-$(openssl rand -hex 4)"
   do_ tab.new "{\"name\":\"gone\",\"space\":\"$SPACE\",\"mod\":\"pi-chat\",\"props\":{\"chat\":\"$CHAT\",\"cwd\":\"$GONE\"}}"
   expect '[ "$(d "d[\"connection\"][\"status\"]")" = failed ]' "the start fails" 15
   d 'd["connection"]["error"]' | grep -qF "folder $GONE doesn't exist" && ok "the error names the missing folder" || fail "error: $(d 'd["connection"]["error"]')"
-  # It used to retry every ~10 s, back to "Starting Pi…" each time.
-  T=$SECONDS; steady=1
-  while [ $((SECONDS - T)) -lt 12 ]; do [ "$(d 'd["connection"]["status"]')" = failed ] || steady=0; sleep 0.5; done
-  [ "$steady" = 1 ] && ok "it stays failed, no retry loop (12 s)" || fail "it went back to starting"
+  stays_failed && ok "it stays failed, no retry loop (12 s)" || fail "it went back to starting"
+  VIEWH_SHORT=
+  needs_frames "the timeline's height with a short error" && VIEWH_SHORT=$(d 'd["viewH"]')
   shot folder-1-missing 0.3
   mkdir -p "$GONE"
   cmd click:restart
   expect connected "Retry, once the folder exists: connected" 25
+
+  step "folder: a chat whose host ends at once says why, and starts no other host until Retry"
+  cp "$STATE/settings.json" "$BASE/settings.saved.json"
+  # With this option Node can't load the host's TypeScript, like Node 20.
+  python3 -c 'import json, sys; p = sys.argv[1]; s = json.load(open(p)); s["env"] = {**s.get("env", {}), "NODE_OPTIONS": "--no-experimental-strip-types"}; json.dump(s, open(p, "w"), indent=1)' "$STATE/settings.json"
+  CHAT=$(open_chat no-start)
+  expect '[ "$(d "d[\"connection\"][\"status\"]")" = failed ]' "the start fails" 15
+  d 'd["connection"]["error"]' | grep -q 'Unknown file extension ".ts" for .*/host/main\.ts' && ok "the error has what Node printed" || fail "error: $(d 'd["connection"]["error"]')"
+  stays_failed && ok "it stays failed (12 s)" || fail "it went back to starting"
+  [ "$(hosts_of "$CHAT" | wc -l)" -eq 1 ] && ok "the chat started one host" || fail "the chat started these hosts: $(hosts_of "$CHAT" | tr '\n' ' ')"
+  shot folder-2-no-start 0.3
+  # Node's error has about 20 lines of 20 px each, but its box is at most 240 px high. The row of a short error is at
+  # least as high as the Retry button (26 px). So the timeline loses at most 214 px more to the long error.
+  if [ -n "$VIEWH_SHORT" ] && needs_frames "the timeline's height with a long error"; then
+    VIEWH_LONG=$(d 'd["viewH"]')
+    python3 -c 'import sys; viewh_short, viewh_long = map(float, sys.argv[1:]); sys.exit(0 if 100 < viewh_short - viewh_long < 215 else 1)' "$VIEWH_SHORT" "$VIEWH_LONG" \
+      && ok "the long error leaves the timeline $VIEWH_LONG px, the short one $VIEWH_SHORT px" \
+      || fail "the long error leaves the timeline $VIEWH_LONG px, the short one $VIEWH_SHORT px"
+  fi
+  mv "$BASE/settings.saved.json" "$STATE/settings.json"
+  cmd click:restart
+  expect connected "Retry, once Node runs the host: connected" 25
 fi
 
 # --- flow: the branch under the composer -------------------------------------------------------

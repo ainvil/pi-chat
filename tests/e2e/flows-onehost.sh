@@ -20,8 +20,6 @@ json.dump({"chat": chat, "hosts": [h for h in hosts.split(";") if h], "log": log
 PY
   }
   trap 'oh_artifact; cleanup' EXIT
-  # Every host terminal of chat $1 the core knows (live or finished): address, state.
-  hosts_of() { hc ls --all --json --label "pi-chat.chat=$1" | python3 -c 'import json,sys; [print(t["address"], t["state"]) for t in json.load(sys.stdin)["terminals"]]'; }
   live_hosts() { hosts_of "$1" | awk '$2 == "live"' | wc -l | tr -d ' '; }
   served() { grep -c " serve chat=$1 " "$STATE/logs/$1.log" || true; }
   refused() { grep -c " refused: chat $1 already has a host" "$STATE/logs/$1.log" || true; }

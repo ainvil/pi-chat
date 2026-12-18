@@ -1,8 +1,10 @@
 // Test harness: the real host process, a real TCP client, fake-pi or real Pi.
+// It also loads our Pi extensions with a stand-in for Pi.
 import assert from "node:assert/strict";
-import { after } from "node:test";
+import { after, type TestContext } from "node:test";
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, realpathSync, utimesSync } from "node:fs";
 import { basename, join, dirname } from "node:path";
 import { tmpdir } from "node:os";
@@ -267,3 +269,27 @@ export function piSession(path: string, cwd: string, t: string, messages: object
 }
 /** A message for `piSession`. */
 export const text = (role: string, t: string) => ({ role, content: [{ type: "text", text: t }], timestamp: 1 });
+
+/** The variables that our Pi extensions read. */
+export type ExtensionEnv = { HERDR_CHAT_HOST?: string; HERDR_CHAT_HANDOFF?: string };
+type Handler = (event: unknown, ctx: unknown) => unknown;
+
+/**
+ * Loads one of our Pi extensions with a stand-in for Pi's ExtensionAPI.
+ * Returns the extension's handlers, and the stand-in's event bus.
+ * The environment stays set until the test ends.
+ */
+export async function loadExtension(t: TestContext, file: string, env: ExtensionEnv = {}): Promise<{ handlers: Record<string, Handler>; events: EventEmitter }> {
+  for (const k of ["HERDR_CHAT_HOST", "HERDR_CHAT_HANDOFF"] as const) {
+    const was = process.env[k];
+    const set = (v: string | undefined) => void (v === undefined ? delete process.env[k] : (process.env[k] = v));
+    set(env[k]);
+    t.after(() => set(was));
+  }
+  const handlers: Record<string, Handler> = {};
+  const events = new EventEmitter();
+  // A variable path: tsc doesn't resolve the extension's Pi type imports (Pi isn't a dependency here).
+  const mod = await import(join(ROOT, "extension", file));
+  mod.default({ on: (name: string, fn: Handler) => (handlers[name] = fn), events });
+  return { handlers, events };
+}

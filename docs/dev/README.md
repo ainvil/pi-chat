@@ -13,7 +13,18 @@ These documents came with the code from [herdr-chat](https://github.com/ChmaraX/
 ## Tests of the host
 
 The command `npm test` runs `tests/host/*.test.ts`: the real host process with a fake pi ([tests/fake-pi/](../../tests/fake-pi/README.md)) and with recorded sessions of the real one ([tests/fixtures/](../../tests/fixtures/README.md)).
+
+The fake pi and the recordings stay the same when pi changes.
+So [real-pi.test.ts](../../tests/host/real-pi.test.ts) runs the host with the real pi, and fails if the host no longer understands it.
+A scripted model ([tests/real-pi/](../../tests/real-pi/scripted-model.ts)) answers there, so these tests run without a login.
+They use the pi that is installed, and are skipped if there is none.
+CI installs a fixed version of pi for them, and they fail there if pi is missing.
+Before we use a newer pi, we raise that version in [ci.yml](../../.github/workflows/ci.yml), and CI shows whether the host works with it.
+
 With `LIVE=1`, a few more tests run the real pi with your login, on a cheap model.
+
+The tests of the SSH forward (`forward.test.ts`) run the real `ssh` against an `sshd` that they start themselves.
+If the machine has no `/usr/sbin/sshd`, these tests are skipped, but in CI they fail.
 
 Write a test as something that a person does, and check what that person would see: the timeline, the state or the transcript.
 For the ways in which the host can fail, and which of them a test catches, see [tests/host/FAILURE-MODES.md](../../tests/host/FAILURE-MODES.md).
