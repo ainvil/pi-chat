@@ -153,7 +153,8 @@ test("a stalled reader: a WebSocket client that stops ACKing mid-stream keeps it
     ws.resume();
     const wsTurnOf = () => ws!.records.slice(wsFrom);
     await ws.until(() => wsTurnOf().length >= tcpTurn.length, 5000, "the WebSocket client catches up");
-    assert.deepEqual(wsTurnOf().map(withoutSeq), tcpTurn.map(withoutSeq), "the same records, in order");
+    // Only as many as the JSONL client had when the turn ended: the usage record that follows may have come since.
+    assert.deepEqual(wsTurnOf().slice(0, tcpTurn.length).map(withoutSeq), tcpTurn.map(withoutSeq), "the same records, in order");
     const seqs = ws.records.flatMap((r) => (typeof r.seq === "number" ? [r.seq] : []));
     assert.deepEqual(seqs.slice(1), seqs.slice(0, -1).map((n) => n + 1), "no seq gaps");
     assert.deepEqual(ws.nonJson, []);
