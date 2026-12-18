@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { startHost, idle, piSession, text, FAKE_PI } from "./harness.ts";
+import { startHost, idle, piSession, text, FAKE_PI, ROOT } from "./harness.ts";
 import type { Span } from "../../host/ansi.ts";
 import type { ChatClient } from "../../host/client.ts";
 import { lockPath } from "../../host/registry.ts";
@@ -405,7 +405,9 @@ test("a lost agent_settled: the get_state probe settles the run", async () => {
 });
 
 test("a command that never answers: a hint after 10 s, Esc still stops it; the child gets HERDR_CHAT_HOST and HC_TERMINAL_ID", async () => {
-  const h = await startHost({ name: "hung-cmd", speed: 1, env: { HC_TERMINAL_ID: "t42" }, scenario: { extensionCommands: { panel: [{ hang: true }] } } });
+  // (The stand-in core has no terminal t42, so the host's pane watch turns itself off.)
+  const fakeHc = { HERDR_CHAT_HC: join(ROOT, "tests", "fake-hc", "hc.mjs"), FAKE_HC_DIR: mkdtempSync(join(tmpdir(), "pich-")) };
+  const h = await startHost({ name: "hung-cmd", speed: 1, env: { HC_TERMINAL_ID: "t42", ...fakeHc }, scenario: { extensionCommands: { panel: [{ hang: true }] } } });
   try {
     const c = h.client;
     await c.waitFor(idle, 10_000);

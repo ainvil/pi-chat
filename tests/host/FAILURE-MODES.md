@@ -135,6 +135,7 @@ All of the Linux rows run on any OS (`HERDR_CHAT_PLATFORM=linux`, stand-ins on P
 | Pi never answers at startup (an extension dialog in `session_start`) | `dialogs.test.ts` "startup dialog" |
 | Pi is slow or silent at startup with no dialog | not covered (the 10 s hint and the 45 s error) |
 | The chat's pane closes, and its host and Pi run on, or the host's hidden pane leaves a black tab | `panewatch.test.ts`: the host has the app close the tab (or only its own pane, if the tab has another one), then ends |
+| The chat's tab on a server closes, and its host there runs on | `panewatch.test.ts` "a host on a server"; app test `remote`: the host ends with its chat's tab |
 | A host that somebody started by hand ends because no pane shows its chat | `panewatch.test.ts` "a host that no chat started" |
 | Leftover processes after shutdown | `ops.test.ts` "shutdown": registry `pid: null`, the Pi pid is gone |
 | The lock not released, or released when another host holds it | `handoff.test.ts` "forks and exits" (released for the TUI); `conflict.test.ts` (the holder keeps it; taken once it's released); `ops.test.ts` "/new"; `lifecycle.test.ts` "Pi crashes mid-run", "Pi doesn't start" |
