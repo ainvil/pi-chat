@@ -1,0 +1,328 @@
+// Opens a chat in the stand-in app (tests/fake-herdr/), with a stand-in host, and uses it as a person does.
+import "../fake-herdr/register.ts";
+import { afterEach, beforeEach, mock } from "node:test";
+import { app, endTerminal, resetApp, startTerminal } from "../fake-herdr/app.ts";
+import type { Node, Socket } from "../fake-herdr/app.ts";
+import { cx } from "../fake-herdr/context.ts";
+import { Element } from "../fake-herdr/element.ts";
+import { Field } from "../fake-herdr/gpui-base.ts";
+import { Screen } from "../fake-herdr/screen.ts";
+import type { ChatState } from "../../host/chat.ts";
+import { builtins } from "../../host/commands.ts";
+import { deltaKind, makeDelta } from "../../host/delta.ts";
+import type { AssistantItem, NoticeItem, ThinkingItem, WireItem } from "../../host/timeline.ts";
+
+export { app, cx, Screen };
+
+/** The time when each test starts. Only `pass()` moves the clock. */
+export const NOW = new Date(2026, 0, 15, 12, 0, 0).getTime();
+
+beforeEach(() => {
+  resetApp();
+  mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: NOW });
+});
+afterEach(() => mock.timers.reset());
+
+/** Lets everything that waits for nothing but other code run. */
+export const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+/** Lets time pass. */
+export async function pass(ms: number): Promise<void> {
+  for (let left = ms; left > 0; left -= 50) {
+    mock.timers.tick(Math.min(50, left));
+    await settle();
+  }
+}
+
+/** Random whole numbers below n, the same ones in each run: a test that fails for a seed fails again. */
+export function dice(seed: number): (n: number) => number {
+  let x = seed * 7919;
+  return (n) => (x = (x * 48_271) % 2_147_483_647) % n;
+}
+
+// ---- what a conversation holds ---------------------------------------------------
+
+type Wire<K extends WireItem["kind"]> = Extract<WireItem, { kind: K }>;
+let items = 0;
+const base = <K extends WireItem["kind"]>(kind: K) => ({ id: `${kind[0]}${++items}`, kind, ts: Date.now() });
+
+export const user = (text: string, more: Partial<Wire<"user">> = {}): Wire<"user"> =>
+  ({ ...base("user"), text, images: 0, source: "composer", ...more });
+export const answer = (text: string, more: Partial<AssistantItem> = {}): AssistantItem =>
+  ({ ...base("assistant"), text, streaming: false, stopReason: "stop", blocks: [{ type: "markdown", text }], ...more });
+export const thinking = (text: string, more: Partial<ThinkingItem> = {}): ThinkingItem =>
+  ({ ...base("thinking"), text, streaming: false, durationMs: 1200, ...more });
+export const tool = (command: string, more: Partial<Wire<"tool">> = {}): Wire<"tool"> => ({
+  ...base("tool"), toolCallId: `call-${items}`, name: "bash", title: command, status: "done", args: "", output: "", outputTruncated: false,
+  detail: { type: "bash", command }, ...more,
+});
+export const notice = (text: string, more: Partial<NoticeItem> = {}): NoticeItem => ({ ...base("notice"), level: "warning", source: "notify", text, ...more });
+
+const COMMANDS = builtins({ utility: ["pi", "--no-session"], tuiCommands: [{ name: "tree", description: "Browse the session" }] });
+const IDLE: ChatState = {
+  phase: "idle", error: null, cwd: "/work", sessionFile: "/sessions/s1.jsonl", sessionName: null, agentVersion: "1.10.0",
+  model: { provider: "anthropic", id: "claude-haiku", name: "Claude Haiku", reasoning: true, contextWindow: 200_000, input: ["text"] },
+  thinking: "medium", thinkingLevels: ["off", "medium", "high"], usage: null, queue: { steering: [], followUp: [] }, dialog: null, dialogsPending: 0,
+  statuses: [], widgets: [], title: null, editorText: null, commands: COMMANDS, handoff: null, conflict: null, git: null, historyPending: false,
+};
+
+// ---- the host --------------------------------------------------------------------
+
+/** Data, or a function of the request that returns it. One that throws refuses the request. */
+export type Answer = unknown;
+/** An answer that refuses the request. */
+export const refuse = (why: string) => (): never => {
+  throw new Error(why);
+};
+/** An answer that never comes. */
+export const SILENCE = new Promise<never>(() => {});
+/** An answer that the test gives when it wants to. */
+export function later() {
+  let give!: (data: object) => void;
+  const reply = new Promise<object>((resolve) => (give = resolve));
+  return { reply, give };
+}
+
+/** A chat's host, as the view meets it: a terminal, an entry in the registry and a WebSocket (docs/dev/protocol.md). */
+export class Host {
+  chat: string;
+  state: ChatState;
+  items: WireItem[];
+  hasOlder: boolean;
+  answers: Record<string, Answer>;
+  /** What the view asked for, in order. */
+  asked: [op: string, args: Record<string, any>][] = [];
+  build = { version: "1.0.0", build: "b1" };
+  pid = 4242;
+  port = 4100;
+  connections = 0;
+  private socket: Socket | null = null;
+  private seq = 0;
+
+  constructor({ chat = "c-1", items = [], state = {}, hasOlder = false, answers = {} }: ChatOptions) {
+    this.chat = chat;
+    this.state = { ...IDLE, ...state };
+    this.items = items;
+    this.hasOlder = hasOlder;
+    this.answers = answers;
+  }
+
+  /** The host answers on its port, and the registry says so. */
+  start(terminal: string): void {
+    const { chat, pid, port } = this;
+    app.files.set(registry(chat), JSON.stringify({ v: 1, chat, pid, port, wsPort: port, token: "secret", cwd: "/work", sessionFile: this.state.sessionFile, terminal }));
+    app.servers.set(`ws://127.0.0.1:${port}/`, (socket) => {
+      socket.onText = (text) => void this.receive(socket, JSON.parse(text));
+    });
+  }
+
+  /** The host's process ends: its port is closed and its terminal is gone. */
+  stop(): void {
+    app.servers.delete(`ws://127.0.0.1:${this.port}/`);
+    for (const { address, labels } of app.terminals) if (labels["pi-chat.chat"] === this.chat) endTerminal(address);
+    this.hangUp();
+  }
+
+  hangUp(): void {
+    this.socket?.end();
+  }
+
+  private async receive(socket: Socket, rec: any): Promise<void> {
+    if (rec.t === "hello") {
+      if (rec.token !== "secret") return socket.end();
+      this.socket = socket;
+      this.seq = 0;
+      this.connections++;
+      this.send({ t: "welcome", v: 1, chat: this.chat, host: { pid: this.pid, ...this.build } });
+      this.send({ t: "snapshot", seq: ++this.seq, state: this.state, items: this.items, hasOlder: this.hasOlder });
+    }
+    if (rec.t !== "req") return;
+    const { t: _t, id, op, ...args } = rec;
+    this.asked.push([op, args]);
+    try {
+      const reply = this.answers[op];
+      const data = await (typeof reply === "function" ? reply(args) : reply);
+      socket.send(JSON.stringify({ t: "res", id, ok: true, data: data ?? {} }));
+    } catch (e) {
+      socket.send(JSON.stringify({ t: "res", id, ok: false, error: (e as Error).message }));
+    }
+  }
+
+  send(rec: object): void {
+    this.sendText(JSON.stringify(rec));
+  }
+
+  sendText(text: string): void {
+    this.socket?.send(text);
+  }
+
+  /** Something changed: the view gets what is new, a streaming item only as what it gained. */
+  async patch({ state = {}, upsert = [], remove = [] }: { state?: Partial<ChatState>; upsert?: WireItem[]; remove?: string[] }): Promise<void> {
+    Object.assign(this.state, state);
+    const sent = upsert.map((item) => {
+      const i = this.items.findIndex((x) => x.id === item.id);
+      const before = this.items[i];
+      if (before) this.items[i] = item;
+      else this.items.push(item);
+      return before && deltaKind(before) ? makeDelta(before, item) : item;
+    });
+    this.items = this.items.filter((x) => !remove.includes(x.id));
+    this.send({ t: "patch", seq: ++this.seq, state, upsert: sent, remove });
+    await settle();
+  }
+
+  /** The requests for one op. */
+  requests(op: string): Record<string, any>[] {
+    return this.asked.filter(([name]) => name === op).map(([, args]) => args);
+  }
+}
+
+// ---- the chat --------------------------------------------------------------------
+
+export type ChatOptions = {
+  chat?: string;
+  items?: WireItem[];
+  state?: Partial<ChatState>;
+  hasOlder?: boolean;
+  /** The host's answers to the view's requests, by op. */
+  answers?: Record<string, Answer>;
+  /** More props for the chat's pane (session, hostEnv). */
+  props?: Record<string, unknown>;
+  /** With false, no host runs when the chat opens. */
+  running?: boolean;
+  /** With false, the test starts as the chat opens, not once it has drawn itself and its first timers are done. */
+  atRest?: boolean;
+  /** The size of the pane, in points of the window. */
+  width?: number;
+  height?: number;
+};
+
+const registry = (chat: string): string => `${app.appHome}/data/pi-chat/chats/${chat}.json`;
+
+/** A tab whose root holds these panes. */
+export const tab = (id: string, name: string, ...children: Node[]) => ({ id, name, root: { id: `${id}-root`, type: "row" as const, children } });
+export const chatPane = (id: string, chat: string, props = {}): Node => ({ id, type: "block", content: { mod: "pi-chat", props: { chat, cwd: "/work", ...props } } });
+export const terminalPane = (id: string, terminal: string, hidden = false): Node => ({ id, type: "block", ...(hidden ? { hidden } : {}), content: { terminal } });
+
+/** Opens a chat in a tab of its own. Unless told otherwise, its host runs in a hidden pane of that tab. */
+export async function openChat(options: ChatOptions = {}): Promise<Chat> {
+  const { chat = "c-1", running = true, props = {} } = options;
+  const host = new Host(options);
+  const pane = chatPane("p1", chat, props);
+  app.props = pane.content!.props!;
+  app.focusedPane = "p1";
+  app.files.set(`${app.appHome}/mods/pi-chat/config.json`, JSON.stringify({ host: "/opt/pi-chat/bin/herdr-chat-host", node: "/opt/node", pi: "pi", ...host.build }));
+  const panes = [pane];
+  if (running) {
+    const { address } = startTerminal({ argv: ["/opt/pi-chat/bin/herdr-chat-host", "serve"], status: "idle",
+      labels: { "pi-chat.chat": chat, "herdr.space": "s1", "herdr.tab": "tab1" } });
+    host.start(address);
+    panes.push(terminalPane("p2", address, true));
+  }
+  app.spaces = [{ id: "s1", name: "work", tabs: [tab("tab1", "pi", ...panes)] }];
+  const { default: HerdrChat } = await import("../../herdr-app/mods/chat/main.js");
+  const view = new HerdrChat();
+  view.init({}, cx);
+  await settle();
+  const opened = new Chat(view, host, options);
+  if (options.atRest ?? true) {
+    void opened.screen;
+    await pass(600);
+  }
+  return opened;
+}
+
+export class Chat {
+  readonly view: any;
+  readonly host: Host;
+  width: number;
+  height: number;
+
+  constructor(view: any, host: Host, { width = 900, height = 800 }: ChatOptions) {
+    this.view = view;
+    this.host = host;
+    this.width = width;
+    this.height = height;
+  }
+
+  private drawn: { screen: Screen; redraws: number; told: string } | null = null;
+
+  /**
+   * The chat as it was drawn last. As in Herdr, the view draws again only once it asked for that (`cx.notify()`),
+   * or once something changed that the app tells it. It is told how large its parts came out, and may then ask again.
+   */
+  get screen(): Screen {
+    for (let frame = 0; frame < 20; frame++) {
+      const { redraws } = app;
+      const told = JSON.stringify([app.spaces, app.terminals, app.focusedPane, app.zoomedPane, app.theme, app.settings, [...app.shared]]);
+      if (this.drawn?.redraws !== redraws || this.drawn.told !== told) this.drawn = { screen: new Screen(this.view.render(cx)), redraws, told };
+      if (this.view.renderError) throw new Error(`the chat can't be drawn: ${this.view.renderError}`);
+      const { screen } = this.drawn;
+      for (const { el } of screen.all((x) => "on_size_change" in x.handlers)) el.handlers.on_size_change!(this.sizeOf(el), cx);
+      if (app.redraws === redraws) return screen;
+    }
+    throw new Error("the chat never comes to rest: it keeps asking to be drawn again");
+  }
+
+  private sizeOf(el: Element): { width: number; height: number } {
+    if (el.props.id === "herdr-chat") return { width: this.width, height: this.height };
+    if (el.props.id === "herdr-chat-timeline") return { width: this.width, height: this.height - 150 };
+    return { width: this.width, height: 40 };
+  }
+
+  get text(): string {
+    return this.screen.text;
+  }
+
+  /** What is typed in the composer. */
+  get typed(): string {
+    return this.view.composer.value;
+  }
+
+  /** Types where the keyboard is. */
+  async type(text: string): Promise<void> {
+    for (const letter of text) {
+      if (!(app.focus instanceof Field)) throw new Error("no text field has the keyboard");
+      app.focus.replace(letter);
+      await settle();
+    }
+  }
+
+  /** Types a command and runs it: the first Enter takes it from the menu, where it is in the menu. */
+  async command(line: string): Promise<void> {
+    await this.type(line);
+    await this.press("enter");
+    if (this.typed) await this.press("enter");
+    await settle();
+  }
+
+  async press(...chords: string[]): Promise<void> {
+    for (const chord of chords) {
+      this.screen.press(chord);
+      await settle();
+    }
+  }
+
+  /** Opens the list of the extensions' statuses, or closes it. */
+  async openStatuses(): Promise<void> {
+    this.screen.toggle("statuses");
+    await settle();
+  }
+
+  /** Pastes into the composer when the clipboard holds no text. */
+  async paste(): Promise<void> {
+    this.view.composer.ta.report("paste_other");
+    await settle();
+  }
+
+  /** Drops files on the chat. */
+  async drop(...paths: string[]): Promise<void> {
+    this.screen.all((el) => "on_drop" in el.handlers)[0]!.el.handlers.on_drop!({ paths }, cx);
+    await settle();
+  }
+
+  async click(label: string): Promise<void> {
+    this.screen.click(label);
+    await settle();
+  }
+}

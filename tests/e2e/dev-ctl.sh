@@ -15,7 +15,7 @@ case "${1:-}" in
     sleep 1.2; "$APP" status | python3 -c 'import json,sys; e=json.load(sys.stdin).get("errors"); print(json.dumps(e, indent=1) if e else "no errors")' ;;
   open) # open <scenario> [name]: a chat tab on tests/fake-pi/scenarios/<scenario>.json
     c="c-$(openssl rand -hex 4)"
-    "$APP" do pane.focus --terminal "$SHELL_T" >/dev/null; keys 56:shift
+    "$APP" do pane.focus --terminal "$SHELL_T" >/dev/null; keys shift
     "$APP" do tab.new "{\"name\":\"${3:-pi}\",\"space\":\"$SPACE\",\"mod\":\"pi-chat\",\"props\":{\"chat\":\"$c\",\"cwd\":\"$PROJ\",\"hostEnv\":{\"FAKE_PI_SCENARIO\":\"$REPO/tests/fake-pi/scenarios/$2.json\"}}}" >/dev/null
     echo "$c" >"$DEV/chat"; echo "$c" ;;
   use) echo "$2" >"$DEV/chat" ;;

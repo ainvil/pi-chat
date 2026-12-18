@@ -112,16 +112,16 @@ export const spansText = (list) => (list ?? []).map((s) => s.text ?? "").join(""
 export function duration(ms) {
   if (ms == null) return "";
   if (ms < 1000) return `${Math.round(ms)}ms`;
-  if (ms < 60000) return `${(ms / 1000).toFixed(ms < 10000 ? 1 : 0)}s`;
-  const m = Math.floor(ms / 60000);
-  return `${m}m${Math.round((ms % 60000) / 1000)}s`;
+  if (ms < 10000) return `${(ms / 1000).toFixed(1)}s`;
+  const s = Math.round(ms / 1000);
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m${s % 60}s`;
 }
 
 // 1234 → "1.2k", 1234567 → "1.2M".
 export function count(n) {
   if (n == null) return "";
   if (n < 1000) return String(Math.round(n));
-  if (n < 1e6) return `${(n / 1000).toFixed(n < 10000 ? 1 : 0)}k`;
+  if (n < 999500) return `${(n / 1000).toFixed(n < 10000 ? 1 : 0)}k`; // (from there it rounds to a million)
   return `${(n / 1e6).toFixed(1)}M`;
 }
 
@@ -227,7 +227,7 @@ export async function hcOutput(...args) {
 }
 
 // A one-line label button.
-export function pill(id, label, t, { onClick, active = false, title } = {}) {
+export function pill(id, label, t, { onClick = null, active = false, title = null } = {}) {
   let el = h_flex().id(id).h(22).px(8).gap(5).items_center().rounded(6).text_size(12)
     .text_color(active ? t.foreground : t.muted).cursor_pointer()
     .hover((s) => s.bg(t.hover).text_color(t.foreground));

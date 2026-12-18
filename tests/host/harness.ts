@@ -5,8 +5,8 @@ import { after, type TestContext } from "node:test";
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, realpathSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, realpathSync, utimesSync } from "node:fs";
+import { basename, join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { ChatClient } from "../../host/client.ts";
@@ -177,6 +177,30 @@ export class Host {
     return readFileSync(this.piLog, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
   }
 
+  /** The fake Pis' starts (`_start`) and exits (`_exit`), in order. They alternate if each Pi exited by itself before the next one started. */
+  get piLives(): string[] {
+    return this.piCommands().map((x) => x.type).filter((t) => t === "_start" || t === "_exit");
+  }
+
+  /** Waits until fake-pi's log has `n` records of this type. */
+  async waitPi(type: string, n: number, timeoutMs = 10_000): Promise<void> {
+    const t0 = Date.now();
+    while (this.piCommands().filter((x) => x.type === type).length < n) {
+      if (Date.now() - t0 > timeoutMs) throw new Error(`fake-pi never logged ${type} ${n}x: ${this.piCommands().map((x) => x.type).join(", ")}`);
+      await sleep(20);
+    }
+  }
+
+  /** Runs `send`, and sends all its requests to the host in one packet. Otherwise, the second one can come 40 ms after the first. */
+  atOnce<T>(send: () => T): T {
+    this.client.socket.cork();
+    try {
+      return send();
+    } finally {
+      this.client.socket.uncork();
+    }
+  }
+
   /** Waits until the transcript matches (stdout can trail the TCP stream). */
   async waitTranscript(re: RegExp, timeoutMs = 5000): Promise<void> {
     const t0 = Date.now();
@@ -282,6 +306,15 @@ export async function startTerminalPi(at: { dir: string; cwd: string }, argv: st
 }
 
 export const idle = (c: ChatClient) => c.state.phase === "idle";
+
+/** A Pi session file as Pi writes it (header, then entries), last written at `t`. */
+export function piSession(path: string, cwd: string, t: string, messages: object[]): void {
+  const entries = messages.map((message, i) => ({ type: "message", id: `m${i}`, parentId: i ? `m${i - 1}` : null, timestamp: t, message }));
+  writeFileSync(path, [{ type: "session", version: 3, id: basename(path), timestamp: t, cwd }, ...entries].map((e) => JSON.stringify(e)).join("\n") + "\n");
+  utimesSync(path, new Date(t), new Date(t));
+}
+/** A message for `piSession`. */
+export const text = (role: string, t: string) => ({ role, content: [{ type: "text", text: t }], timestamp: 1 });
 
 /** The variables that our Pi extensions read. */
 export type ExtensionEnv = { HERDR_CHAT_HOST?: string; HERDR_CHAT_HANDOFF?: string; HC_TERMINAL_ID?: string };

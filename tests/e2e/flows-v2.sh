@@ -66,9 +66,9 @@ if want v2; then
   WANT=$(host | python3 -c 'import json,sys; L=[i for i in json.load(sys.stdin)["items"] if i["id"]==sys.argv[1]][0]["output"].split("\n"); print(L[0][2:] + "\n" + L[1][:1], end="")' "$X")
   cmd "codesel:out:$X:0:2:1:1"
   shot v2-3-tool-output-selected 0.3
-  keys 8:$PK
+  keys c:$PK
   expect '[ "$(d "d[\"lastCopy\"][\"text\"]")" = "$WANT" ]' "$(label copy) copies the selected output" 5
-  keys 53
+  keys esc
   expect '[ "$(d "[b[\"sel\"] for b in d[\"codeBlocks\"] if b[\"key\"]==\"out:$X\"][0]")" = null ]' "Esc clears it" 5
   cmd "toggle:$X"
   expect '[ "$(d "\"out:$X\" in [b[\"key\"] for b in d[\"codeBlocks\"]]")" = false ]' "closing the card lets its view go" 5
@@ -85,9 +85,9 @@ if want v2; then
   cmd "codesel:$A:3:1:4:2:6"
   expect '[ "$(d "[b[\"focused\"] for b in d[\"codeBlocks\"] if b[\"key\"]==\"$A:3\"][0]")" = true ]' "a selection gives the code block the keyboard" 5
   shot v2-3-code-selected 0.3
-  keys 8:$PK
+  keys c:$PK
   expect '[ "$(d "d[\"lastCopy\"][\"text\"]")" = "$WANT" ]' "$(label copy) copies the selected text, across the line break" 5
-  keys 53
+  keys esc
   expect '[ "$(d "[b[\"sel\"] for b in d[\"codeBlocks\"] if b[\"key\"]==\"$A:3\"][0]")" = null ]' "Esc clears the selection" 5
   cmd click:latest
 

@@ -25,8 +25,6 @@ jobs:
       - name: install pi, for tests/host/real-pi.test.ts
         run: npm install --global --ignore-scripts @earendil-works/pi-coding-agent@1.10.0 # (raise it to test a newer pi)
       - run: npm test
-      - name: node --check the mods
-        run: for f in herdr-app/mods/*/*.js; do node --check "$f"; done
       - name: check that every suite has a job
         run: |
           for workflow in ci release; do
@@ -38,7 +36,9 @@ jobs:
   e2e:
     # The tests of the chat view (tests/e2e) in the test box (tests/box), one job per suite.
     # On macOS they run before a release (release.yml). GitHub often has too few macOS runners, so no merge waits for one.
-    name: e2e-${{ matrix.suite }} (Linux)
+    # A push to a pull request doesn't run them: the merge queue does, before every merge, and a push to main fills the
+    # cache of the box's image. The job has no name of its own, because a skipped job shows its name's template unexpanded.
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30 # the flows have a limit of their own, so that a run cut short still keeps its artifact
     strategy:
@@ -77,9 +77,10 @@ jobs:
 
   all-passed:
     # The one check that the rule for main requires, so that the rule doesn't have to list the jobs.
+    # On a pull request, the app tests are skipped, so only the job test counts there.
     if: always()
     needs: [test, e2e]
     runs-on: ubuntu-latest
     steps:
-      - if: needs.test.result != 'success' || needs.e2e.result != 'success'
+      - if: needs.test.result != 'success' || (needs.e2e.result != 'success' && github.event_name != 'pull_request')
         run: exit 1

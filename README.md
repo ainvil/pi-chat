@@ -63,7 +63,8 @@ npm run typecheck
 npm test
 ```
 
-The tests run the real host with a fake pi, so they need neither pi nor the Herdr app.
+The tests run the real host with a fake pi, and the chat view with stand-ins for the Herdr app.
+So they need neither pi nor the app.
 If pi is installed, a few more tests run the host with the real one.
 For the tests that need the app, and for the design documents, see [docs/dev/README.md](docs/dev/README.md).
 
@@ -90,3 +91,4 @@ If a fix also changes a part that we removed, the cherry-pick stops with a confl
 
 [MIT](LICENSE), with herdr-chat's copyright notice next to ours.
 Most of the icons come from [Lucide](https://lucide.dev), and [their licence](herdr-app/mods/chat/icons/LICENSE) is next to them.
+The types in `herdr-app/types/` come from [Herdr](https://github.com/herdrdev/herdr-app), and so does [their licence](herdr-app/types/LICENSE).

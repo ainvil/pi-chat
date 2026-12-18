@@ -11,7 +11,7 @@ if want keymap; then
   key_until() {
     local i
     for i in 1 2 3; do
-      keys 56:shift $1
+      keys shift $1
       until_ "$2" 3 && return 0
       [ "$(d '"\n" in d["composer"]["text"]')" = False ] || { note "a newline: $(d 'repr(d["composer"]["text"])')"; return 1; }
       note "$1 didn't land ($i)"
@@ -67,7 +67,7 @@ PY
   CHAT=$(open_chat keymap-2)
   B=$CHAT
   ready
-  key_until "46:$PK,shift" '[ "$(d "(d[\"picker\"] or {}).get(\"kind\")")" = model ]' && ok "$(label model) opens the model picker (a chat shortcut)" || fail "$(label model) did nothing"
+  key_until "m:$PK,shift" '[ "$(d "(d[\"picker\"] or {}).get(\"kind\")")" = model ]' && ok "$(label model) opens the model picker (a chat shortcut)" || fail "$(label model) did nothing"
   key_until esc '[ "$(d "d[\"picker\"]")" = null ]' && ok "Esc closes it (a composer key)" || fail "Esc didn't close the picker"
   type_text "in a new chat"
   enter_sends "in a new chat" "Enter sends in the new chat"
