@@ -195,6 +195,12 @@ function runScenario() {
     renameSync(`${out}.${process.pid}.tmp`, out);
   }
 
+  function openNewSession() {
+    S.sessionName = null;
+    openSession(undefined);
+    S.lastUsage = null;
+  }
+
   function openSession(path, fallbackHistory) {
     openSessionFile(path, fallbackHistory);
     reportHandoff();
@@ -482,6 +488,14 @@ function runScenario() {
       await waitUntil(() => false, ctx, typeof step.hang === "number" ? step.hang : 0);
     } else if (step.run) {
       await startRun({ steps: step.run, autonomous: true });
+    } else if (step.prompt !== undefined) {
+      // An extension's awaited `sendUserMessage`: a run with this message, done before the next step.
+      await startRun({ text: String(step.prompt) });
+    } else if (step.newSession) {
+      // An extension command's `ctx.newSession()`: as new_session, but Pi tells the client nothing in RPC mode.
+      if (scenario.sessionShutdown) await runSteps(scenario.sessionShutdown, makeCtx("extension"));
+      openNewSession();
+      if (scenario.sessionStart) await runSteps(scenario.sessionStart, makeCtx("extension"));
     } else if (step.compaction) {
       const c = step.compaction;
       S.isCompacting = true;
@@ -734,11 +748,7 @@ function runScenario() {
     },
     new_session(rec) {
       if (scenario.cancelNewSession) return respond(rec.id, "new_session", { cancelled: true });
-      changeSession(() => {
-        S.sessionName = null;
-        openSession(undefined);
-        S.lastUsage = null;
-      }, () => respond(rec.id, "new_session", { cancelled: false }));
+      changeSession(openNewSession, () => respond(rec.id, "new_session", { cancelled: false }));
     },
     switch_session(rec) {
       const p = rec.sessionPath;

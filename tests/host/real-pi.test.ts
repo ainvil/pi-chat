@@ -494,6 +494,39 @@ test("real pi: after /new, /resume and /fork, the chat shows only what the new s
   }
 });
 
+test("real pi: an extension's command that starts a new session moves the chat there, and /reload keeps it there", real, async () => {
+  // /handoff as in pi's docs (extensions.md, "Session replacement lifecycle and footguns"); /fresh only starts the session.
+  const h = await start("extension-new-session", { "extensions/handoff.ts": `export default (pi) => {
+    pi.registerCommand("fresh", { handler: async (_args, ctx) => { await ctx.newSession(); } });
+    pi.registerCommand("handoff", { handler: async (_args, ctx) => {
+      await ctx.newSession({ withSession: async (ctx) => { await ctx.sendUserMessage("Continue from the replacement session"); } });
+    } });
+  };` });
+  try {
+    const c = h.client;
+    await ask(h, "first message");
+    const first = c.state.sessionFile;
+    await c.req("send", { text: "/fresh" });
+    await c.waitFor((x) => idle(x) && x.state.sessionFile !== first && !x.items.length, 10_000, "/fresh: the new session");
+    const second = c.state.sessionFile;
+    await ask(h, "second message");
+    await c.req("send", { text: "/reload" });
+    await c.waitFor((x) => idle(x) && x.items.length === 2, 20_000, "reloaded");
+    assert.equal(c.state.sessionFile, second);
+    assert.deepEqual(shown(c.items), [["user", "second message"], ["assistant", '["second message"]']]);
+
+    await c.req("send", { text: "/handoff" });
+    await c.waitFor((x) => idle(x) && x.state.sessionFile !== second && x.items.length === 2, 20_000, "/handoff: the new session");
+    const third = c.state.sessionFile;
+    await c.req("send", { text: "/reload" });
+    await c.waitFor((x) => idle(x) && x.items.length === 2, 20_000, "reloaded");
+    assert.equal(c.state.sessionFile, third);
+    assert.deepEqual(shown(c.items), [["user", "Continue from the replacement session"], ["assistant", '["Continue from the replacement session"]']]);
+  } finally {
+    await h.stop();
+  }
+});
+
 test("real pi: a run that an extension starts shows who started it", real, async () => {
   const h = await start("extension-run");
   try {

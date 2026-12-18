@@ -1135,10 +1135,12 @@ export class Chat {
         }
       }
     };
-    const reply = agent.prompt({ id, text: message, ...(lead ? { lead } : {}), images, mode, busy: working }).then((d) => {
+    const reply = agent.prompt({ id, text: message, ...(lead ? { lead } : {}), images, mode, busy: working }).then(async (d) => {
       if (isCommand) this.clearCommandHint();
       if (d.disposition === "handled") {
         undo();
+        // The command put Pi on another session (an extension's `ctx.newSession()`): the chat shows that one, as after /new.
+        if (d.sessionChanged) await this.afterSessionChange();
         // An extension command answered without a run: no settle will send the next follow-up.
         this.drainHeld();
       }

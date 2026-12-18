@@ -171,8 +171,10 @@ export class PiAdapter {
    * first looks up skill files can't be overtaken (Pi matches echoes by order).
    */
   private sendOrder: Promise<unknown> = Promise.resolve();
-  /** For each session change under way: what extensions have set since its command, in order. */
+  /** For each session change under way, and each extension command (it may change the session): what extensions have set since its command, in order. */
   private sessionChanges = new Set<ExtensionUi[]>();
+  /** The session Pi was on when it last answered `get_state`. */
+  private sessionId: unknown = undefined;
   /** Changes of the model and the thinking level run one at a time: until Pi has switched the model, it answers about the old one. */
   private changes: Promise<unknown> = Promise.resolve();
 
@@ -254,6 +256,7 @@ export class PiAdapter {
     this.emit({ type: "thinking_levels", levels });
     if (typeof st.thinkingLevel === "string") this.emit({ type: "thinking", level: st.thinkingLevel });
     this.emit({ type: "session", file: typeof st.sessionFile === "string" ? st.sessionFile : null, name: typeof st.sessionName === "string" ? st.sessionName : null });
+    this.sessionId = st.sessionId;
     return { st, levels };
   }
 
@@ -538,7 +541,34 @@ export class PiAdapter {
 
   // ---------------------------------------------------------------- commands
 
-  async prompt(p: Prompt): Promise<{ disposition: Disposition }> {
+  /**
+   * The result has `sessionChanged` when the message was an extension's command that put Pi on another session, as
+   * `ctx.newSession()` does. Pi doesn't say so in RPC mode, so this asks Pi for its state once the command is done.
+   */
+  async prompt(p: Prompt): Promise<{ disposition: Disposition; sessionChanged?: boolean }> {
+    if (!/^\/\S/.test(p.text)) return this.send(p);
+    // A command: what extensions set while it runs is kept, as during a session change (changeSession).
+    const before = this.sessionId;
+    const shown: ExtensionUi[] = [];
+    this.sessionChanges.add(shown);
+    try {
+      const r = await this.send(p);
+      if (r.disposition !== "handled") return r;
+      let st: Rec;
+      try {
+        st = (await this.readState(15_000)).st;
+      } catch {
+        return r;
+      }
+      if (st.sessionId === before) return r;
+      this.showSessionUi(shown, st);
+      return { ...r, sessionChanged: true };
+    } finally {
+      this.sessionChanges.delete(shown);
+    }
+  }
+
+  private async send(p: Prompt): Promise<{ disposition: Disposition }> {
     const pi = this.require();
     const behavior: "steer" | "followUp" | undefined = p.busy ? (p.mode === "followUp" ? "followUp" : "steer") : undefined;
     const images = p.images.map((i) => ({ type: "image", data: i.data, mimeType: i.mimeType }));
@@ -776,13 +806,18 @@ export class PiAdapter {
       const d = (await this.require().request(command, args, 30_000)) as Rec;
       if (d?.cancelled) throw new Error(cancelled);
       const { st } = await this.readState(15_000);
-      this.emit({ type: "extension_ui_cleared" });
-      // No session yet: Pi answers in order, so this came after its answer to the command.
-      for (const { ev, session } of shown) if (session === undefined || session === st.sessionId) this.emit(ev);
+      this.showSessionUi(shown, st);
       return d;
     } finally {
       this.sessionChanges.delete(shown);
     }
+  }
+
+  /** Clears what the old session's extensions showed, then shows again what the new session's (`st`) have set since the command. */
+  private showSessionUi(shown: ExtensionUi[], st: Rec): void {
+    this.emit({ type: "extension_ui_cleared" });
+    // No session yet: Pi answers in order, so this came after its answer to the command.
+    for (const { ev, session } of shown) if (session === undefined || session === st.sessionId) this.emit(ev);
   }
 
   async newSession(): Promise<void> {

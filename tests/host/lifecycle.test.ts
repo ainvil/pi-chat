@@ -265,6 +265,54 @@ test("after /new, the title of the new session's extension stays, and the old on
   }
 });
 
+test("an extension's command that starts a new session moves the chat there, and /reload keeps it there", async () => {
+  // As in Pi's docs: /fresh only calls ctx.newSession(); /handoff also sends a message in the new session.
+  const h = await startHost({ name: "ext-new-session", speed: 4, scenario: {
+    startup: [status("branch", "main")],
+    extensionCommands: {
+      show: [status("build", "building")],
+      fresh: [{ newSession: true }],
+      handoff: [{ newSession: true }, { prompt: "Continue from the replacement session" }],
+    },
+    sessionStart: [status("branch", "main")],
+  } });
+  try {
+    const c = h.client;
+    const texts = (x: ChatClient) => x.items.map((i: any) => i.text);
+    await c.waitFor((x) => idle(x) && x.state.statuses.length === 1, 10_000, "started");
+    await c.req("send", { text: "first message" });
+    await c.waitFor((x) => idle(x) && x.items.length === 2, 5000, "answered");
+    await c.req("send", { text: "/show" });
+    await c.waitFor((x) => x.state.statuses.length === 2, 5000, "the old session's status");
+    const first = c.state.sessionFile;
+
+    assert.equal((await c.req("send", { text: "/fresh" })).disposition, "handled");
+    await c.waitFor((x) => idle(x) && x.state.sessionFile !== first && x.items.length === 0, 5000, "/fresh: the new session");
+    assert.deepEqual(extensionUi(c).statuses, ["branch: main"], "the old session's status is gone");
+    assert.ok(!existsSync(lockPath(first)), "the old session's lock released");
+    const second = c.state.sessionFile;
+    assert.ok(existsSync(lockPath(second)), "the new session's lock taken");
+
+    await c.req("send", { text: "second message" });
+    await c.waitFor((x) => idle(x) && x.items.length === 2, 5000, "answered in the new session");
+    await c.req("send", { text: "/reload" });
+    await c.waitFor((x) => idle(x) && x.items.length === 2, 5000, "reloaded");
+    assert.equal(c.state.sessionFile, second);
+    assert.deepEqual(texts(c), ["second message", "ok: second message"]);
+
+    await c.req("send", { text: "/handoff" });
+    await c.waitFor((x) => idle(x) && x.state.sessionFile !== second, 5000, "/handoff: the new session");
+    assert.deepEqual(texts(c), ["Continue from the replacement session", "ok: Continue from the replacement session"]);
+    const third = c.state.sessionFile;
+    await c.req("send", { text: "/reload" });
+    await c.waitFor((x) => idle(x) && x.items.length === 2, 5000, "reloaded");
+    assert.equal(c.state.sessionFile, third);
+    assert.deepEqual(texts(c), ["Continue from the replacement session", "ok: Continue from the replacement session"]);
+  } finally {
+    await h.stop();
+  }
+});
+
 test("a session change that an extension cancels, or that fails, leaves what extensions show", async () => {
   const h = await startHost({ name: "ext-ui-cancel", scenario: {
     cancelNewSession: true, cancelFork: true,
