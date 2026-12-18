@@ -1,9 +1,12 @@
 // Text that the host hands back goes to one chat view only: the one that it came from (host/editortext.ts, protocol.md "v3.13").
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { Attachments } from "../../host/attachments.ts";
+import { Chat } from "../../host/chat.ts";
 import { EditorTexts } from "../../host/editortext.ts";
+import { PiAdapter } from "../../host/providers/pi/adapter.ts";
 import type { ChatClient } from "../../host/client.ts";
-import { startHost, idle, sleep } from "./harness.ts";
+import { startHost, idle, sleep, tempDir, FAKE_PI } from "./harness.ts";
 import type { Host } from "./harness.ts";
 
 const SCENARIO = {
@@ -124,6 +127,24 @@ test("text from an extension goes to the client that sent the last request", asy
     await sleep(200);
     gotNoText(b);
   });
+});
+
+test("a confirmation that arrives together with new text: the host sends the new text before it clears anything", async () => {
+  const cwd = tempDir("pich-ack-");
+  const chat = new Chat({
+    chat: "c-a", cwd, session: null, log: () => {},
+    adapter: new PiAdapter({ cwd, command: FAKE_PI, args: [] }), attachments: new Attachments(cwd),
+  });
+  const sent: (string | null)[] = [];
+  chat.sinks.push({ patch: () => sent.push(chat.editorTextFor("mac-a")), snapshot() {}, toast() {}, bye() {} });
+  chat.viewConnected("mac-a");
+  chat["returnToComposer"]([{ text: "first", view: "mac-a" }]);
+  chat.flush();
+  // The confirmation of the first text comes in before the host has sent the second one.
+  chat["returnToComposer"]([{ text: "second", view: "mac-a" }]);
+  await chat.op("ack_editor_text", {}, "mac-a");
+  chat.flush();
+  assert.deepEqual(sent, ["first", "first\n\nsecond", null]);
 });
 
 /** Random whole numbers below n, the same ones in each run (as in tests/view/harness.ts, which loads the stand-in app). */

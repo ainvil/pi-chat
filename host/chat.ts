@@ -1451,6 +1451,7 @@ export class Chat {
   }
 
   ackEditorText(view: string): Record<string, never> {
+    this.flush(); // the confirmation clears all of the view's text, so the view must have all of it
     this.changeEditorTexts((t) => t.ack(view));
     return {};
   }
