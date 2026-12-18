@@ -120,7 +120,7 @@ test("fixture dialog: /rpc-input outside a run, then a select from a tool_call h
     await c.waitFor((x) => x.state.dialog?.method === "select", 10_000, "select");
     assert.equal(c.state.dialog.title, "Dangerous command: rm -rf ./tmpdir");
     await h.waitStatus(/^blocked\(Dangerous command: rm -rf \.\/tmpdir\)$/);
-    await c.req("dialog_answer", { dialog: c.state.dialog.id, value: "Block" });
+    await c.req("dialog_answer", { dialog: c.state.dialog.id, option: c.state.dialog.options.find((o: any) => o.text === "Block").id });
     await c.waitFor(answered(/blocked/i), 10_000);
     const tool = c.items.find((i) => i.kind === "tool");
     assert.equal(tool.status, "error");

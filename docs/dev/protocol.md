@@ -1,4 +1,4 @@
-# Wire protocol (v1)
+# Wire protocol (`v: 2`)
 
 The contract between **herdr-chat-host** (Node, owns `pi --mode rpc`) and its
 clients (the Herdr mod `pi-chat` (folder `herdr-app/mods/chat`), the `herdr-chat-host inspect` CLI, tests).
@@ -6,6 +6,7 @@ Both sides change only together. Bump `v` on breaking changes.
 
 The sections from v3 on keep herdr-chat's version numbers, because the host and the chat view cite them.
 Numbers that are missing here belonged to parts of herdr-chat that we dropped.
+They are not the `v` of the messages, and neither is the v2 in the comments below.
 
 ## Transport
 
@@ -104,7 +105,7 @@ images, the agent), `serve` claims the chat (`host/claim.ts`):
 ## Records: client → host
 
 ```jsonc
-{"t":"hello","v":1,"token":"…","client":"mod"|"cli"|"test","deltas":true}   // deltas: optional, see Deltas
+{"t":"hello","v":2,"token":"…","client":"mod"|"cli"|"test","deltas":true}   // deltas: optional, see Deltas
 {"t":"req","id":"r1","op":"<op>", ...args}          // see Ops
 {"t":"ack"}                                        // WebSocket only: one per message read (see Transport)
 ```
@@ -112,7 +113,7 @@ images, the agent), `serve` claims the chat (`host/claim.ts`):
 ## Records: host → client
 
 ```jsonc
-{"t":"welcome","v":1,"chat":"c-…","host":{"pid":1,"version":"0.3.0","build":"9b33f09757a7","startedAt":1793700000000}}   // build, startedAt: v3.5
+{"t":"welcome","v":2,"chat":"c-…","host":{"pid":1,"version":"0.3.0","build":"9b33f09757a7","startedAt":1793700000000}}   // build, startedAt: v3.5
 {"t":"snapshot","seq":12,"state":ChatState,"items":Item[],"hasOlder":false}
 {"t":"patch","seq":13,"state":{…partial ChatState},"upsert":[Item…],"remove":["id"]}
 {"t":"res","id":"r1","ok":true,"data":…}            // or {"ok":false,"error":"text"}
@@ -187,7 +188,8 @@ type Span = { text: string; fg?: string; bg?: string; bold?: true; dim?: true; i
 type Dialog = {
   id: string;                    // Pi's extension_ui_request id
   method: "select" | "confirm" | "input" | "editor";
-  title: string; message?: string; options?: string[]; placeholder?: string; prefill?: string;
+  title: string; message?: string; placeholder?: string; prefill?: string;  // ANSI stripped
+  options?: { id: string; text: string }[];  // a select's, in order; `text` ANSI stripped, so two can have the same
   timeoutAt?: number;            // epoch ms, when Pi auto-resolves it
 };
 
@@ -307,7 +309,7 @@ type ToolDetail =
 |---|---|---|---|
 | `send` | `text`, `images?: string[]` (abs paths), `mode?: "auto"\|"steer"\|"followUp"` | `{disposition: "started"\|"queued"\|"handled"\|"pending"}` | `auto`: steer while working, else prompt. `followUp` while working: held by the host until the run settles (v3.2). A leading `/name` that is a host built-in runs that built-in. Pi's prompt reply can come late or never (an extension command waiting on a dialog or `custom()`), so the host answers with Pi's `disposition` if it arrives within 1.5 s, else `pending`. Later failures arrive as a toast + notice |
 | `abort` | | `{restored: string[]}` | `clear_queue` then `abort`. `restored` is the queued text, for the composer: the steers, then the follow-ups |
-| `dialog_answer` | `dialog`, one of `value` / `confirmed` / `cancelled: true` | `{}` | |
+| `dialog_answer` | `dialog`, one of `option` / `confirmed` / `value` / `cancelled: true` | `{}` | A select takes `option`, the `id` of the picked one; the extension gets that option as it gave it, with its ANSI. A confirm takes `confirmed`, an input or an editor `value` |
 | `ack_editor_text` | | `{}` | clears `state.editorText` |
 | `models` | | `{models: {provider,id,name,reasoning,enabled}[]}` | `enabled` = in the user's `enabledModels` |
 | `set_model` | `provider`, `modelId` (or `model: "provider/id"`) | `{}` | not `id`: that is the request's own id |

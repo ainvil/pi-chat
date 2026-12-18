@@ -45,7 +45,7 @@ test("shutdown ends the host even when a client never closes its side", async ()
     const reg = h.registry!;
     const raw = net.connect({ port: reg.port!, host: "127.0.0.1", allowHalfOpen: true });
     await new Promise<void>((r) => raw.once("connect", () => r()));
-    raw.write(JSON.stringify({ t: "hello", v: 1, token: reg.token, client: "test" }) + "\n");
+    raw.write(JSON.stringify({ t: "hello", v: 2, token: reg.token, client: "test" }) + "\n");
     raw.on("data", () => {});
     raw.on("end", () => {}); // and never end() back
     await sleep(300);
