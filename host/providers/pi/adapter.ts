@@ -30,6 +30,20 @@ type Rec = Record<string, any>;
 /** What an extension has set or asked, and the id of the session that Pi was on right after that (undefined until Pi has answered). */
 type ExtensionUi = { ev: EventOf<"status" | "widget" | "title" | "ask">; session?: string };
 
+/** What an event of extension UI sets: a later event with the same key replaces it. */
+function uiKey(ev: ExtensionUi["ev"]): string {
+  switch (ev.type) {
+    case "status":
+      return `status:${ev.key}`;
+    case "widget":
+      return `widget:${ev.key}`;
+    case "title":
+      return "title";
+    case "ask":
+      return `ask:${ev.ask.id}`;
+  }
+}
+
 function str(v: unknown): string | undefined {
   return typeof v === "string" ? v : undefined;
 }
@@ -171,7 +185,7 @@ export class PiAdapter {
    * first looks up skill files can't be overtaken (Pi matches echoes by order).
    */
   private sendOrder: Promise<unknown> = Promise.resolve();
-  /** For each session change under way, and each extension command (it may change the session): what extensions have set since its command, in order. */
+  /** For each session change under way, and each extension command (it may change the session): the last event that extensions have set for each status, widget, title or question since its command. */
   private sessionChanges = new Set<ExtensionUi[]>();
   /** The session Pi was on when it last answered `get_state`. */
   private sessionId: unknown = undefined;
@@ -481,7 +495,14 @@ export class PiAdapter {
     this.emit(ev);
     if (!this.sessionChanges.size) return;
     const ui: ExtensionUi = { ev };
-    for (const shown of this.sessionChanges) shown.push(ui);
+    // Only the last event for each status, widget, title or question is shown again, so the list keeps no other.
+    // A command can run for a long time, as `/handoff` does with a run in the new session.
+    const key = uiKey(ev);
+    for (const shown of this.sessionChanges) {
+      const i = shown.findIndex((x) => uiKey(x.ev) === key);
+      if (i >= 0) shown.splice(i, 1);
+      shown.push(ui);
+    }
     this.proc?.request("get_state", {}, 0).then((st) => (ui.session = (st as Rec).sessionId), () => {});
   }
 
@@ -547,7 +568,7 @@ export class PiAdapter {
    */
   async prompt(p: Prompt): Promise<{ disposition: Disposition; sessionChanged?: boolean }> {
     if (!/^\/\S/.test(p.text)) return this.send(p);
-    // A command: what extensions set while it runs is kept, as during a session change (changeSession).
+    // A command may change the session too, so the adapter keeps what extensions set while it runs, as changeSession does.
     const before = this.sessionId;
     const shown: ExtensionUi[] = [];
     this.sessionChanges.add(shown);
