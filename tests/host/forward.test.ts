@@ -265,11 +265,11 @@ test("a server that Herdr doesn't reach over SSH: the error says how Herdr reach
   for (const [name, message] of Object.entries(refusals)) await assert.rejects(withForward(name, 1, () => assert.fail("connected")), message);
 });
 
-test("hc fails: the caller gets its message, not the JSON around it", options, async (t) => {
+test("hc fails: the caller gets its message and hint, not the JSON around it", options, async (t) => {
   const before = listed;
   t.after(() => (listed = before));
   listed = { code: 5, stdout: "", stderr: JSON.stringify({ error: { kind: "unavailable", message: "cannot start core", hint: "check the log" } }) };
-  await assert.rejects(withForward("box", 1, () => assert.fail("connected")), /^Error: Herdr can't list its servers: cannot start core$/);
+  await assert.rejects(withForward("box", 1, () => assert.fail("connected")), /^Error: Herdr can't list its servers: cannot start core \(check the log\)$/);
 });
 
 test("a port that another program uses: the forward gets another one, and five such ports are an error", options, async (t) => {

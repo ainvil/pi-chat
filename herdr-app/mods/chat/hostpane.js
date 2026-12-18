@@ -13,6 +13,7 @@
 import { exec, panes, spaces } from "herdr";
 import { randomBytes } from "crypto";
 import { bare, machineOf, qualify } from "./machine.js";
+import { hcError } from "./hcerror.js";
 
 const HELLO = '{"jsonrpc":"2.0","id":1,"method":"hello","params":{"generation":1}}';
 const q = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
@@ -23,7 +24,7 @@ async function rpc(method, params, at = null) {
   const req = JSON.stringify({ jsonrpc: "2.0", id: 2, method, params });
   const wait = at ? `perl -MTime::HiRes=time,sleep -e '$d = $ARGV[0] - time; sleep($d) if $d > 0' ${(at / 1000).toFixed(3)}; ` : "";
   const r = await exec("/bin/sh", ["-c", `{ printf '%s\\n' ${q(HELLO)}; ${wait}printf '%s\\n' ${q(req)}; } | hc connect`]);
-  if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim() || `hc connect: exit ${r.code}`);
+  if (r.code !== 0) throw hcError(r, "hc connect");
   const res = r.stdout.trim().split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).find((x) => x?.id === 2);
   if (!res) throw new Error(`${method}: no answer`);
   if (res.error) throw Object.assign(new Error(res.error.message ?? `${method} failed`), { kind: res.error.data?.kind ?? null });

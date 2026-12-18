@@ -185,6 +185,8 @@ export class Chat {
   private compactionNotice: string | null = null;
   private onceRun = new Map<string, number>(); // notice key -> the run it was shown in
   private runSeq = 0;
+  /** The session changes under way (see changingSession): how many there are, and the notices and composer texts that wait for their end. */
+  private sessionChange: { depth: number; held: EventOf<"notice" | "editor_text">[] } | null = null;
   private lastRunError: string | null = null;
   private ready: Promise<void> = Promise.resolve();
   /** Resolves `ready`; null once it has. */
@@ -676,15 +678,12 @@ export class Chat {
       case "retry":
         this.onRetry(ev);
         return;
-      case "notice": {
-        if (ev.once === "run") {
-          const key = `${ev.source}:${ev.level}`;
-          if (this.onceRun.get(key) === this.runSeq) return;
-          this.onceRun.set(key, this.runSeq);
-        }
-        this.notice(ev.level, ev.text, ev.source);
+      case "notice":
+      case "editor_text":
+        if (this.sessionChange) this.sessionChange.held.push(ev);
+        else if (ev.type === "notice") this.onNotice(ev);
+        else this.set({ editorText: ev.text });
         return;
-      }
       case "ask":
         this.onAsk(ev.ask);
         return;
@@ -709,9 +708,6 @@ export class Chat {
         // Like Pi's terminal UI, this doesn't answer the old session's asks: their extensions have ended.
         this.clearDialogs(false);
         this.clearExtensionUi();
-        return;
-      case "editor_text":
-        this.set({ editorText: ev.text });
         return;
       case "session": {
         if (ev.name !== undefined) this.set({ sessionName: ev.name });
@@ -745,6 +741,15 @@ export class Chat {
       if (ev.type === "assistant_end" && ev.stopReason === "error") this.lastRunError = ev.error ?? "error";
       this.schedule();
     }
+  }
+
+  private onNotice(ev: EventOf<"notice">): void {
+    if (ev.once === "run") {
+      const key = `${ev.source}:${ev.level}`;
+      if (this.onceRun.get(key) === this.runSeq) return;
+      this.onceRun.set(key, this.runSeq);
+    }
+    this.notice(ev.level, ev.text, ev.source);
   }
 
   /** The lanes: the agent's queue, then the follow-ups the host holds, with each one's id, sender and whether it can be taken back. */
@@ -785,13 +790,21 @@ export class Chat {
    */
   private dropQueue(): void {
     const q = this.agentQueue;
-    const texts = [...q.steering, ...q.followUp].map((x) => parseHcEnvelope(x).text);
-    // None of the queue will be echoed now.
-    for (const id of [...q.steeringIds, ...q.followUpIds]) if (id) this.unconfirmed.delete(id);
-    this.agentQueue = NO_QUEUE;
+    const texts = this.forgetQueue(q, [...q.steering, ...q.followUp]);
     if (texts.length) this.returnToComposer(texts);
     this.returnHeld();
     this.publishQueue();
+  }
+
+  /**
+   * The agent's queue `q` is gone, and `texts` were in it. None of its messages will be echoed, so
+   * the host forgets them; a held follow-up it sent as a prompt stays, since its echo may still come.
+   * The texts go back without an `hc send` envelope, as the queue's lane showed them.
+   */
+  private forgetQueue(q: EventOf<"queue_changed">, texts: string[]): string[] {
+    for (const id of [...q.steeringIds, ...q.followUpIds]) if (id) this.unconfirmed.delete(id);
+    this.agentQueue = NO_QUEUE;
+    return texts.map((x) => parseHcEnvelope(x).text);
   }
 
   /** The held follow-ups go back to the composer, unsent: the run was stopped or failed, or the agent went away. */
@@ -1232,10 +1245,9 @@ export class Chat {
     // The held follow-ups first: none of them may start a run when this one settles.
     const held = this.held.map((h) => h.text);
     this.held = [];
-    const restored = [...(await this.adapter.clearQueue()), ...held];
-    // The queue is gone (its texts go back to the composer): none of it will be echoed.
-    for (const [id, p] of this.unconfirmed) if (p.source === "queued") this.unconfirmed.delete(id);
-    this.agentQueue = NO_QUEUE;
+    // Its ids before `clear_queue`: the agent may report the emptied queue before it answers.
+    const queue = this.agentQueue;
+    const restored = [...this.forgetQueue(queue, await this.adapter.clearQueue()), ...held];
     this.publishQueue();
     this.clearDialogs(true);
     if (this.busy || this.expectRun > 0) {
@@ -1347,6 +1359,24 @@ export class Chat {
     });
   }
 
+  /**
+   * Runs a session change. The new session's extensions can show notices and put text into the composer as they start,
+   * before Pi answers, and later. The chat holds these notices and texts until it has the new session's timeline, and
+   * then adds them after its history. If the change fails, the chat adds them to the timeline that it has then.
+   */
+  private async changingSession<T>(change: () => Promise<T>): Promise<T> {
+    const c = (this.sessionChange ??= { depth: 0, held: [] });
+    c.depth++;
+    try {
+      return await change();
+    } finally {
+      if (--c.depth === 0) {
+        this.sessionChange = null;
+        for (const ev of c.held) this.onEvent(ev);
+      }
+    }
+  }
+
   private async afterSessionChange(): Promise<void> {
     // Another session: the last one's "done" (or error) isn't this one's.
     this.terminalState("idle");
@@ -1374,8 +1404,10 @@ export class Chat {
     }
     const agent = this.requireAgent();
     if (this.runActive) await this.abort();
-    await agent.newSession();
-    await this.afterSessionChange();
+    await this.changingSession(async () => {
+      await agent.newSession();
+      await this.afterSessionChange();
+    });
   }
 
   async switchSession(path: string): Promise<void> {
@@ -1396,11 +1428,13 @@ export class Chat {
     }
     try {
       if (this.runActive) await this.abort();
-      await agent.switchSession(path);
+      await this.changingSession(async () => {
+        await agent.switchSession(path);
+        await this.afterSessionChange();
+      });
     } finally {
       if (path !== this.lockedFile) releaseLock(path); // Pi didn't open it
     }
-    await this.afterSessionChange();
   }
 
   async setName(name: string): Promise<void> {
@@ -1424,8 +1458,11 @@ export class Chat {
     if (!point) throw new Error("fork needs `point`: an id from fork_points");
     const agent = this.requireAgent();
     if (this.runActive) await this.abort();
-    const { text } = await agent.fork(point);
-    await this.afterSessionChange();
+    const { text } = await this.changingSession(async () => {
+      const r = await agent.fork(point);
+      await this.afterSessionChange();
+      return r;
+    });
     this.notice("info", "Forked: a new session up to that message. The original is unchanged (/resume).");
     return { text: this.asTyped(text) };
   }

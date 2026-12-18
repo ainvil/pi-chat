@@ -52,6 +52,7 @@ import { Updater, quiet } from "./update.js";
 import { CodeView, OutputView, owners } from "./codeview.js";
 import { Viewer, readSvgSize } from "./viewer.js";
 import { TermBar } from "./termbar.js";
+import { hcError } from "./hcerror.js";
 import { MOD, alpha, baseName, hcOutput, homeRel, icon, message, monoFont, plural, relTime, spansText, skillsOf, uiScale, spinner, tildePath, typedText } from "./util.js";
 
 const COL_MAX = 800;
@@ -581,7 +582,7 @@ export default class HerdrChat extends View {
           // Labels on a server leave its prefix out.
           const r = await hc(["label", term.address, `herdr.space=${bare(space)}`, `herdr.tab=${bare(tab)}`]);
           h.labeling = false;
-          if (r.code !== 0) this.log(`hc label ${term.address}: ${(r.stderr || r.stdout).trim()}`);
+          if (r.code !== 0) this.log(`hc label ${term.address}: ${hcError(r, "hc label").message}`);
           else this.log(`host ${term.address}: labeled for tab ${tab}`);
         }
       } catch (e) {
@@ -691,7 +692,7 @@ export default class HerdrChat extends View {
     this.seenSent = key;
     cx.spawn(async () => {
       const r = await hc(["label", term.address, `herdr.seen=${term.turn}`]);
-      if (r.code !== 0) { this.seenSent = null; this.log(`hc label herdr.seen: ${(r.stderr || r.stdout).trim()}`); }
+      if (r.code !== 0) { this.seenSent = null; this.log(`hc label herdr.seen: ${hcError(r, "hc label").message}`); }
     });
   }
 

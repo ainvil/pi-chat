@@ -28,11 +28,20 @@ const typed = (text: string) => {
 
 type Rec = Record<string, any>;
 
-/** What an extension has set or asked, and the id of the session that Pi was on right after that (undefined until Pi has answered). */
-type ExtensionUi = { ev: EventOf<"status" | "widget" | "title" | "ask">; session?: string };
+/**
+ * What extensions have set, asked or shown during one session change, each with the id of the session that Pi was on
+ * right after that (undefined until Pi has answered). `set`: statuses, widgets, titles and questions, which the chat shows
+ * at once, and which the change shows again after it has cleared them. `held`: notices and texts for the composer, which
+ * wait for the end of the change. `sent` marks one that a change has passed on, so that two overlapping changes pass it
+ * on only once. An extension's command, which may change the session too, has no `held`: it can run for a long time,
+ * and its notices show at once.
+ */
+type SetUi = { ev: EventOf<"status" | "widget" | "title" | "ask">; session?: string };
+type HeldUi = { ev: EventOf<"notice" | "editor_text">; session?: string; sent?: boolean };
+type ExtensionUi = { set: SetUi[]; held: HeldUi[] | null };
 
-/** What an event of extension UI sets: a later event with the same key replaces it. */
-function uiKey(ev: ExtensionUi["ev"]): string {
+/** What an event of `set` sets: a later event with the same key replaces it. */
+function uiKey(ev: SetUi["ev"]): string {
   switch (ev.type) {
     case "status":
       return `status:${ev.key}`;
@@ -186,8 +195,8 @@ export class PiAdapter {
    * first looks up skill files can't be overtaken (Pi matches echoes by order).
    */
   private sendOrder: Promise<unknown> = Promise.resolve();
-  /** For each session change under way, and each extension command (it may change the session): the last event that extensions have set for each status, widget, title or question since its command. */
-  private sessionChanges = new Set<ExtensionUi[]>();
+  /** For each session change under way, and each extension's command (it may change the session): what extensions have set since its command. */
+  private sessionChanges = new Set<ExtensionUi>();
   /** The session Pi was on when it last answered `get_state`. */
   private sessionId: unknown = undefined;
   /** Changes of the model and the thinking level run one at a time: until Pi has switched the model, it answers about the old one. */
@@ -399,7 +408,7 @@ export class PiAdapter {
         return;
       case "extension_error": {
         const ext = typeof ev.extensionPath === "string" ? basename(ev.extensionPath) : "an extension";
-        this.emit({ type: "notice", level: "error", source: "extension_error", text: `Extension error in ${ext}${ev.event ? ` (${ev.event})` : ""}: ${ev.error ?? ""}` });
+        this.emitExtensionUi({ type: "notice", level: "error", source: "extension_error", text: `Extension error in ${ext}${ev.event ? ` (${ev.event})` : ""}: ${ev.error ?? ""}` });
         return;
       }
       case "extension_ui_request":
@@ -467,7 +476,7 @@ export class PiAdapter {
         return;
       case "notify": {
         const level = ev.notifyType === "error" ? "error" : ev.notifyType === "warning" ? "warning" : "info";
-        this.emit({ type: "notice", level, source: "notify", text: String(ev.message ?? "") });
+        this.emitExtensionUi({ type: "notice", level, source: "notify", text: String(ev.message ?? "") });
         return;
       }
       case "setStatus":
@@ -483,7 +492,7 @@ export class PiAdapter {
         this.emitExtensionUi({ type: "title", text: typeof ev.title === "string" && ev.title ? ev.title : null });
         return;
       case "set_editor_text":
-        this.emit({ type: "editor_text", text: typeof ev.text === "string" ? ev.text : null });
+        this.emitExtensionUi({ type: "editor_text", text: typeof ev.text === "string" ? ev.text : null });
         return;
       default:
         // An unknown method that may await an answer: cancel it so Pi doesn't hang.
@@ -491,18 +500,30 @@ export class PiAdapter {
     }
   }
 
-  /** During a session change, this also asks Pi which session it is on (see changeSession). */
-  private emitExtensionUi(ev: ExtensionUi["ev"]): void {
-    this.emit(ev);
-    if (!this.sessionChanges.size) return;
-    const ui: ExtensionUi = { ev };
-    // Only the last event for each status, widget, title or question is shown again, so the list keeps no other.
-    // A command can run for a long time, as `/handoff` does with a run in the new session.
-    const key = uiKey(ev);
-    for (const shown of this.sessionChanges) {
-      const i = shown.findIndex((x) => uiKey(x.ev) === key);
-      if (i >= 0) shown.splice(i, 1);
-      shown.push(ui);
+  /**
+   * During a session change, this also asks Pi which session it is on (see changeSession). A notice and text for the
+   * composer wait until the change ends. Then changeSession passes on only those from the session that Pi ends on.
+   * It drops those that the old session's extensions show as they end.
+   */
+  private emitExtensionUi(ev: SetUi["ev"] | HeldUi["ev"]): void {
+    if (!this.sessionChanges.size) return this.emit(ev);
+    let ui: SetUi | HeldUi;
+    if (ev.type === "notice" || ev.type === "editor_text") {
+      const holding = [...this.sessionChanges].filter((change) => change.held);
+      if (!holding.length) return this.emit(ev);
+      const held: HeldUi = (ui = { ev });
+      for (const change of holding) change.held!.push(held);
+    } else {
+      const set: SetUi = (ui = { ev });
+      // Only the last event for each status, widget, title or question is shown again, so `set` keeps no other.
+      // A command can run for a long time, as `/handoff` does with a run in the new session.
+      const key = uiKey(ev);
+      for (const change of this.sessionChanges) {
+        const i = change.set.findIndex((x) => uiKey(x.ev) === key);
+        if (i >= 0) change.set.splice(i, 1);
+        change.set.push(set);
+      }
+      this.emit(ev);
     }
     this.proc?.request("get_state", {}, 0).then((st) => (ui.session = (st as Rec).sessionId), () => {});
   }
@@ -571,8 +592,8 @@ export class PiAdapter {
     if (!/^\/\S/.test(p.text)) return this.send(p);
     // A command may change the session too, so the adapter keeps what extensions set while it runs, as changeSession does.
     const before = this.sessionId;
-    const shown: ExtensionUi[] = [];
-    this.sessionChanges.add(shown);
+    const change: ExtensionUi = { set: [], held: null };
+    this.sessionChanges.add(change);
     try {
       const r = await this.send(p);
       if (r.disposition !== "handled") return r;
@@ -588,10 +609,11 @@ export class PiAdapter {
         return r;
       }
       if (st.sessionId === before) return r;
-      this.showSessionUi(shown, st);
+      this.sessionChanges.delete(change);
+      this.showSet(change, st);
       return { ...r, sessionChanged: true };
     } finally {
-      this.sessionChanges.delete(shown);
+      this.sessionChanges.delete(change);
     }
   }
 
@@ -690,9 +712,9 @@ export class PiAdapter {
 
   answer(askId: string, a: AskAnswer): void {
     // An answered question is over: a session change under way doesn't show it again.
-    for (const shown of this.sessionChanges) {
-      const i = shown.findIndex((ui) => ui.ev.type === "ask" && ui.ev.ask.id === askId);
-      if (i >= 0) shown.splice(i, 1);
+    for (const change of this.sessionChanges) {
+      const i = change.set.findIndex((ui) => ui.ev.type === "ask" && ui.ev.ask.id === askId);
+      if (i >= 0) change.set.splice(i, 1);
     }
     this.proc?.write({ type: "extension_ui_response", id: askId, ...a });
   }
@@ -825,7 +847,9 @@ export class PiAdapter {
   /**
    * Has Pi change its session. Before Pi answers, it ends the old session's extensions and starts the new session's.
    * Pi's terminal UI clears what the old ones showed and closes their open questions, but in RPC mode Pi doesn't say
-   * that these have to go. So this clears everything, then shows again what the new ones have set and asked.
+   * that these have to go. So this clears everything, then shows again what the new ones have set and asked, and only
+   * then the notices and the text for the composer that the new ones have shown. If the change is cancelled or fails,
+   * Pi stays on its session. Then this passes on every notice and text that it held.
    *
    * The old ones can set something after the command too, such as a title as they end. So emitExtensionUi asks Pi each
    * time which session it is on, and only what came from the final session is shown again. If the chat switches to the
@@ -836,24 +860,35 @@ export class PiAdapter {
    * that is, however late Pi answers.
    */
   private async changeSession(command: string, args: Rec, cancelled: string): Promise<Rec> {
-    const shown: ExtensionUi[] = [];
-    this.sessionChanges.add(shown);
+    const change: ExtensionUi = { set: [], held: [] };
+    this.sessionChanges.add(change);
+    const pass = (ui: HeldUi) => {
+      if (ui.sent) return;
+      ui.sent = true;
+      this.emit(ui.ev);
+    };
     try {
       const d = (await this.require().request(command, args, 0)) as Rec;
       if (d?.cancelled) throw new Error(cancelled);
       const { st } = await this.readState(0);
-      this.showSessionUi(shown, st);
+      this.sessionChanges.delete(change);
+      // No session yet: Pi answers in order, so this came after its answer to the command.
+      const fromFinal = (ui: SetUi | HeldUi) => ui.session === undefined || ui.session === st.sessionId;
+      this.showSet(change, st);
+      for (const ui of change.held!) if (fromFinal(ui)) pass(ui);
       return d;
-    } finally {
-      this.sessionChanges.delete(shown);
+    } catch (e) {
+      this.sessionChanges.delete(change);
+      for (const ui of change.held!) pass(ui);
+      throw e;
     }
   }
 
-  /** Clears what the old session's extensions showed, then shows again what the new session's (`st`) have set since the command. */
-  private showSessionUi(shown: ExtensionUi[], st: Rec): void {
+  /** Clears what the old session's extensions showed, then shows again what the session that Pi ends on (`st`) has set since the command. */
+  private showSet(change: ExtensionUi, st: Rec): void {
     this.emit({ type: "extension_ui_cleared" });
     // No session yet: Pi answers in order, so this came after its answer to the command.
-    for (const { ev, session } of shown) if (session === undefined || session === st.sessionId) this.emit(ev);
+    for (const ui of change.set) if (ui.session === undefined || ui.session === st.sessionId) this.emit(ui.ev);
   }
 
   async newSession(): Promise<void> {
