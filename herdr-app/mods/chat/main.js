@@ -734,7 +734,8 @@ export default class HerdrChat extends View {
         else if (!chats.has(chat)) why = `orphan host ${t.address} (chat ${chat} has no pane)`;
         else {
           const key = `${machine ?? ""}/${chat}`;
-          if (!registries.has(key)) registries.set(key, await readRegistry(chat, machine));
+          // A registry that can't be read names no host: then the sweep ends no host of that chat.
+          if (!registries.has(key)) registries.set(key, await readRegistry(chat, machine).catch(() => null));
           const host = registeredHost(registries.get(key), machine);
           if (host && host.address !== t.address) why = `${t.address} is a second host of chat ${chat} (its registry names ${host.address})`;
         }
@@ -2030,6 +2031,7 @@ export default class HerdrChat extends View {
     const restart = (label) => [["banner-btn", label, "restart"]];
     if (c.status === "stopped" && this.byeAt) return row(t.muted, icon("info", 13), "This chat was closed: its session moved to another chat (Take over there).", restart("Reopen here"));
     if (c.status === "stopped") return row(t.blocked, icon("alert", 13), "The chat's host stopped. The session is kept.", restart("Restart"));
+    if (c.status === "unreachable") return row(t.blocked, spinner(12), `${c.error} The chat connects again once the server answers.`);
     if (c.status === "failed") return row(t.ansi1, icon("alert", 13), c.error ?? "Couldn't start the host", restart("Retry"));
     if (c.status === "starting") return row(t.muted, spinner(12), "Starting Pi…");
     if (c.status === "connecting" && !this.store.loaded) return row(t.muted, spinner(12), c.error ? `Connecting… (${c.error})` : "Connecting…");
