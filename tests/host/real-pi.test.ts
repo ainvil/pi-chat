@@ -531,6 +531,25 @@ test("real pi: after /new, /resume and /fork, the chat shows the notice and the 
   }
 });
 
+test("real pi: after /new, the old session's open question goes, and the new session's question stays", real, async () => {
+  // The command waits for its answer. Each session's extension asks as it starts, without waiting.
+  const h = await start("extension-ask-session", { "extensions/ask.ts": `export default (pi) => {
+    pi.registerCommand("delete-branch", { description: "Asks before it deletes the branch", handler: async (_args, ctx) => { await ctx.ui.confirm("Delete the branch?", "It has no upstream."); } });
+    pi.on("session_start", (_event, { ui }) => { void ui.confirm("Trust this folder?", "It is new."); });
+  };` });
+  try {
+    const c = h.client;
+    await c.waitFor((x) => x.state.dialog?.title === "Trust this folder?", 30_000, "the first session's question");
+    await c.req("dialog_answer", { dialog: c.state.dialog.id, confirmed: true });
+    await c.req("send", { text: "/delete-branch" });
+    await c.waitFor((x) => x.state.dialog?.title === "Delete the branch?", 10_000, "the command's question");
+    await c.req("new_session");
+    assert.deepEqual([c.state.dialogsPending, c.state.dialog?.title], [1, "Trust this folder?"]);
+  } finally {
+    await h.stop();
+  }
+});
+
 test("real pi: a run that an extension starts shows who started it", real, async () => {
   const h = await start("extension-run");
   try {

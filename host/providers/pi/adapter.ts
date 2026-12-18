@@ -28,12 +28,13 @@ const typed = (text: string) => {
 type Rec = Record<string, any>;
 
 /**
- * What extensions have set or shown during one session change, each with the id of the session that Pi was on right
- * after that (undefined until Pi has answered). `set`: statuses, widgets and titles, which the chat shows at once, and
- * which the change shows again after it has cleared them. `held`: notices and texts for the composer, which wait for the
- * end of the change. `sent` marks one that a change has passed on, so that two overlapping changes pass it on only once.
+ * What extensions have set, asked or shown during one session change, each with the id of the session that Pi was on
+ * right after that (undefined until Pi has answered). `set`: statuses, widgets, titles and questions, which the chat shows
+ * at once, and which the change shows again after it has cleared them. `held`: notices and texts for the composer, which
+ * wait for the end of the change. `sent` marks one that a change has passed on, so that two overlapping changes pass it
+ * on only once.
  */
-type SetUi = { ev: EventOf<"status" | "widget" | "title">; session?: string };
+type SetUi = { ev: EventOf<"status" | "widget" | "title" | "ask">; session?: string };
 type HeldUi = { ev: EventOf<"notice" | "editor_text">; session?: string; sent?: boolean };
 type ExtensionUi = { set: SetUi[]; held: HeldUi[] };
 
@@ -442,7 +443,7 @@ export class PiAdapter {
       case "confirm":
       case "input":
       case "editor":
-        this.emit({
+        this.emitExtensionUi({
           type: "ask",
           ask: {
             id, kind: ev.method, title: String(ev.title ?? ""),
@@ -649,6 +650,11 @@ export class PiAdapter {
   }
 
   answer(askId: string, a: AskAnswer): void {
+    // An answered question is over: a session change under way doesn't show it again.
+    for (const change of this.sessionChanges) {
+      const i = change.set.findIndex((ui) => ui.ev.type === "ask" && ui.ev.ask.id === askId);
+      if (i >= 0) change.set.splice(i, 1);
+    }
     this.proc?.write({ type: "extension_ui_response", id: askId, ...a });
   }
 
@@ -779,16 +785,16 @@ export class PiAdapter {
 
   /**
    * Has Pi change its session. Before Pi answers, it ends the old session's extensions and starts the new session's.
-   * Pi's terminal UI clears what the old ones showed, but in RPC mode Pi doesn't say that it has to go. So this clears
-   * everything, then shows again what the new ones have set, and only then the notices and the text for the composer
-   * that the new ones have shown. If the change is cancelled or fails, Pi stays on its session. Then this passes on
-   * every notice and text that it held.
+   * Pi's terminal UI clears what the old ones showed and closes their open questions, but in RPC mode Pi doesn't say
+   * that these have to go. So this clears everything, then shows again what the new ones have set and asked, and only
+   * then the notices and the text for the composer that the new ones have shown. If the change is cancelled or fails,
+   * Pi stays on its session. Then this passes on every notice and text that it held.
    *
    * The old ones can set something after the command too, such as a title as they end. So emitExtensionUi asks Pi each
    * time which session it is on, and only what came from the final session is shown again. If the chat switches to the
    * session that it is already on, this can't tell the old ones from the new ones, so all that came after the command stays.
    *
-   * Neither the command nor readState has a time limit. An extension may ask the person before Pi changes the session,
+   * Neither the command nor get_state has a time limit. An extension may ask the person before Pi changes the session,
    * and the person takes as long as they need. The host locks the session that Pi is on, so it has to learn which one
    * that is, however late Pi answers.
    */
