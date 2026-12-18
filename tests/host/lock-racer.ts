@@ -5,14 +5,14 @@ import { createInterface } from "node:readline";
 import { processStamp, releaseLock, takeLock } from "../../host/registry.ts";
 
 const session = process.argv[2]!;
-const me = { pid: process.pid, chat: `c-${process.pid}`, terminal: null, stamp: processStamp(process.pid) };
+processStamp(process.pid); // takeLock needs it: read now, it is there at once in the race
 for await (const line of createInterface({ input: process.stdin })) {
   let holder: number | null = null;
   if (line === "release") releaseLock(session);
   else {
     const at = Number(line);
     while (Date.now() < at) {} // a busy wait, so that the contenders take the lock as close together as the machine lets them
-    holder = takeLock(session, { ...me, startedAt: at })?.pid ?? null;
+    holder = takeLock(session, `c-${process.pid}`)?.pid ?? null;
   }
   process.stdout.write(`${holder}\n`);
 }

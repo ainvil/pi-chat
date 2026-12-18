@@ -769,7 +769,7 @@ export class PiAdapter {
    * time which session it is on, and only what came from the final session is shown again. If the chat switches to the
    * session that it is already on, this can't tell the old ones from the new ones, so all that came after the command stays.
    *
-   * Neither the command nor readState has a time limit. An extension may ask the person before Pi changes the session,
+   * Neither the command nor get_state has a time limit. An extension may ask the person before Pi changes the session,
    * and the person takes as long as they need. The host locks the session that Pi is on, so it has to learn which one
    * that is, however late Pi answers.
    */
