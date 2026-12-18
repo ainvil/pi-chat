@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { startHost, idle, piSession, text, FAKE_PI, ROOT, tempDir } from "./harness.ts";
 import type { Span } from "../../host/ansi.ts";
@@ -681,6 +681,57 @@ test("Pi auto-retries after an errored request: a recovered retry ends done and 
     await h.waitStatus(/^error\(Headers Timeout Error\)$/);
     assert.equal(c.state.editorText, "follow up again", "the follow-up waits in the composer");
     h.artifact("retry-recovers");
+  } finally {
+    await h.stop();
+  }
+});
+
+test("a message, /name or /model right after /new reaches the new session", async () => {
+  // Pi takes 400 ms for the new session, as on a busy machine.
+  const h = await startHost({ name: "after-new", scenario: { sessionShutdown: [{ wait: 400 }] } });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    const old = c.state.sessionFile;
+    await Promise.all(h.atOnce(() => [c.req("send", { text: "/new" }), c.req("send", { text: "Run the task" })]));
+    await c.waitFor((x) => idle(x) && x.items.some((i) => i.kind === "assistant" && i.text === "ok: Run the task"), 10_000, "the answer");
+    assert.notEqual(c.state.sessionFile, old);
+    assert.deepEqual(c.items.filter((i) => i.kind === "user").map((i) => i.text), ["Run the task"]);
+    assert.match(readFileSync(c.state.sessionFile, "utf8"), /Run the task/);
+
+    await Promise.all(h.atOnce(() => [c.req("send", { text: "/new" }), c.req("send", { text: "/name Refactor auth" }), c.req("send", { text: "/model local/tiny" })]));
+    assert.equal(c.state.sessionName, "Refactor auth");
+    assert.equal(c.state.model.id, "tiny");
+    assert.equal(c.items.filter((i) => i.kind === "user").length, 0, "a new session again");
+  } finally {
+    await h.stop();
+  }
+});
+
+test("a command right after /reload waits for the new Pi", async () => {
+  // The old Pi needs 500 ms to exit.
+  const h = await startHost({ name: "after-reload", scenario: { exitDelayMs: 500 } });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    await Promise.all(h.atOnce(() => [c.req("send", { text: "/reload" }), c.req("send", { text: "/name Refactor auth" })]));
+    await c.waitFor((x) => x.state.sessionName === "Refactor auth", 2000, "/name");
+    assert.deepEqual(h.piLives, ["_start", "_exit", "_start"]);
+  } finally {
+    await h.stop();
+  }
+});
+
+test("/tui at the same moment as /new hands off the new session", async () => {
+  const h = await startHost({ name: "tui-after-new", scenario: { sessionShutdown: [{ wait: 400 }] } });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    const old = c.state.sessionFile;
+    const [, handoff] = await Promise.all(h.atOnce(() => [c.req("new_session"), c.req("handoff")]));
+    assert.equal(c.state.phase, "handoff");
+    assert.notEqual(handoff.sessionFile, old);
+    assert.equal(c.state.sessionFile, handoff.sessionFile);
   } finally {
     await h.stop();
   }
