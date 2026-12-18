@@ -184,7 +184,7 @@ export class Chat {
   private compactionNotice: string | null = null;
   private onceRun = new Map<string, number>(); // notice key -> the run it was shown in
   private runSeq = 0;
-  /** A session change under way (changingSession): how many, and the notices and texts for the composer that wait for them. */
+  /** The session changes under way (see changingSession): how many there are, and the notices and composer texts that wait for their end. */
   private sessionChange: { depth: number; held: EventOf<"notice" | "editor_text">[] } | null = null;
   private lastRunError: string | null = null;
   private ready: Promise<void> = Promise.resolve();
@@ -681,7 +681,8 @@ export class Chat {
       case "notice":
       case "editor_text":
         if (this.sessionChange) this.sessionChange.held.push(ev);
-        else this.onExtensionShown(ev);
+        else if (ev.type === "notice") this.onNotice(ev);
+        else this.set({ editorText: ev.text });
         return;
       case "ask":
         this.onAsk(ev.ask);
@@ -740,11 +741,7 @@ export class Chat {
     }
   }
 
-  private onExtensionShown(ev: EventOf<"notice" | "editor_text">): void {
-    if (ev.type === "editor_text") {
-      this.set({ editorText: ev.text });
-      return;
-    }
+  private onNotice(ev: EventOf<"notice">): void {
     if (ev.once === "run") {
       const key = `${ev.source}:${ev.level}`;
       if (this.onceRun.get(key) === this.runSeq) return;
@@ -1352,8 +1349,8 @@ export class Chat {
 
   /**
    * Runs a session change. The new session's extensions can show notices and put text into the composer as they start,
-   * before Pi answers, and later. They wait until the chat has the new session's timeline, and then show after its history.
-   * If the change fails, they show in the timeline that the chat has then.
+   * before Pi answers, and later. The chat holds these notices and texts until it has the new session's timeline, and
+   * then adds them after its history. If the change fails, the chat adds them to the timeline that it has then.
    */
   private async changingSession<T>(change: () => Promise<T>): Promise<T> {
     const c = (this.sessionChange ??= { depth: 0, held: [] });
@@ -1363,7 +1360,7 @@ export class Chat {
     } finally {
       if (--c.depth === 0) {
         this.sessionChange = null;
-        for (const ev of c.held) this.onExtensionShown(ev);
+        for (const ev of c.held) this.onEvent(ev);
       }
     }
   }

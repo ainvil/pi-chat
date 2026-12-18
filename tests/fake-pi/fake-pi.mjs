@@ -733,8 +733,10 @@ function runScenario() {
       S.lastUsage = null;
       respond(rec.id, "compact", result);
     },
+    // beforeSwitch: what an extension's handler does before Pi leaves the session, such as asking the person.
     async new_session(rec) {
-      if (scenario.sessionBefore) await runSteps(scenario.sessionBefore, makeCtx("extension"));
+      // Only with such steps: handoff.test.ts sends a prompt right behind `new_session`.
+      if (scenario.beforeSwitch) await runSteps(scenario.beforeSwitch, makeCtx("switch"));
       if (scenario.cancelNewSession) return respond(rec.id, "new_session", { cancelled: true });
       changeSession(() => {
         S.sessionName = null;
@@ -742,7 +744,6 @@ function runScenario() {
         S.lastUsage = null;
       }, () => respond(rec.id, "new_session", { cancelled: false }));
     },
-    // beforeSwitch: what an extension's handler does before Pi leaves the session, such as asking the person.
     async switch_session(rec) {
       const p = rec.sessionPath;
       if (!p || (!existsSync(p) && !scenario.sessions?.[p])) return respond(rec.id, "switch_session", undefined, `Session not found: ${p}`);
@@ -761,7 +762,7 @@ function runScenario() {
       const entries = forkEntries();
       const i = entries.findIndex((e) => e.id === rec.entryId && e.message.role === "user");
       if (i < 0) return respond(rec.id, "fork", undefined, `Entry not found: ${rec.entryId}`);
-      if (scenario.sessionBefore) await runSteps(scenario.sessionBefore, makeCtx("extension"));
+      await runSteps(scenario.beforeSwitch, makeCtx("switch"));
       if (scenario.cancelFork) return respond(rec.id, "fork", { text: "", cancelled: true });
       changeSession(() => {
         const parent = S.sessionFile;

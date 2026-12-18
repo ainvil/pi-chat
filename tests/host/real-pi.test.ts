@@ -496,7 +496,7 @@ test("real pi: after /new, /resume and /fork, the chat shows only what the new s
 
 test("real pi: after /new, /resume and /fork, the chat shows the notice and the error of an extension that starts", real, async () => {
   // As in pi's example claude-rules.ts, the extension shows a notice as a session starts. Then it fails.
-  // The old session's extension shows a notice as it ends, which the new session doesn't show.
+  // The old session's extension shows a notice as it ends. The chat drops that notice after the change.
   const h = await start("extension-notices", { "extensions/rules.ts": `export default (pi) => {
     pi.on("session_start", (_event, { ui }) => {
       ui.notify("Found 3 rules", "info");

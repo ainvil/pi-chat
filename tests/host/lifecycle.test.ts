@@ -319,7 +319,7 @@ const extensionNotices = (c: ChatClient) => c.items.filter((i) => i.kind === "no
 
 test("after /new, /resume and /fork, the chat shows the notices, errors and composer text of the new session's extensions", async () => {
   // The extensions of every session show a notice, fail and fill the composer as they start, and show another notice later.
-  // The old session's show a notice as they end. Pi's terminal UI doesn't show that one in the new session either.
+  // The old session's extensions show a notice as they end.
   const start = [notify("Found 3 rules"), { extensionError: { path: "/ext/rules.ts", event: "session_start", error: "no rules folder" } }, editorText("draft")];
   const h = await startHost({ name: "ext-notices-session", scenario: {
     startup: start, sessionStart: start,
@@ -356,7 +356,7 @@ test("after /new, /resume and /fork, the chat shows the notices, errors and comp
 });
 
 test("a session change that an extension cancels leaves the notice it showed", async () => {
-  const h = await startHost({ name: "ext-notice-cancel", scenario: { cancelNewSession: true, sessionBefore: [notify("Commit your changes first", "warning")] } });
+  const h = await startHost({ name: "ext-notice-cancel", scenario: { cancelNewSession: true, beforeSwitch: [notify("Commit your changes first", "warning")] } });
   try {
     const c = h.client;
     await c.waitFor(idle, 10_000);
