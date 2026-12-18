@@ -29,9 +29,12 @@ function where(lock: LockInfo): string {
 // set to a file. Every session it opens (the hand-off's, then a fork or a
 // /resume) is written there, so the chat continues on the session the TUI
 // ended on.
-function reportHandoffSession(file: string | undefined) {
+// Only the TUI writes there. A subagent runs in the same Pi with a session of its
+// own, and a `pi -p` started from the TUI inherits the variable. Both run in
+// print mode, and the chat must not continue on their sessions.
+function reportHandoffSession(ctx: ExtensionContext, file: string | undefined) {
   const out = process.env.HERDR_CHAT_HANDOFF;
-  if (!out || !file) return;
+  if (!out || !file || ctx.mode !== "tui") return;
   try {
     mkdirSync(dirname(out), { recursive: true });
     const tmp = `${out}.${process.pid}.tmp`;
@@ -61,7 +64,7 @@ export default function herdrChatLock(pi: ExtensionAPI) {
 
   pi.on("session_start", (_event, ctx: ExtensionContext) => {
     const file = ctx.sessionManager.getSessionFile();
-    reportHandoffSession(file);
+    reportHandoffSession(ctx, file);
     if (!file) return; // --no-session
     // Pi may create the folder of a new session only with the first message. The lock then waits for that too
     // (agent_start), so that a Pi that is opened and closed leaves no empty folder.
