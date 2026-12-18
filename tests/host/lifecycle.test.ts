@@ -717,6 +717,15 @@ test("a command right after /reload waits for the new Pi", async () => {
     await Promise.all(h.atOnce(() => [c.req("send", { text: "/reload" }), c.req("send", { text: "/name Refactor auth" })]));
     await c.waitFor((x) => x.state.sessionName === "Refactor auth", 2000, "/name");
     assert.deepEqual(h.piLives, ["_start", "_exit", "_start"]);
+
+    // A switch to another session (/resume) waits for the new Pi too.
+    await c.req("send", { text: "Remember this" }); // fake-pi writes the session file with its first message
+    await c.waitFor((x) => idle(x) && x.items.some((i) => i.kind === "assistant"), 10_000, "the answer");
+    const other = c.state.sessionFile;
+    await c.req("new_session");
+    await Promise.all(h.atOnce(() => [c.req("send", { text: "/reload" }), c.req("switch_session", { path: other })]));
+    assert.equal(c.state.sessionFile, other);
+    assert.ok(c.items.some((i) => i.kind === "user" && i.text === "Remember this"), "its history");
   } finally {
     await h.stop();
   }

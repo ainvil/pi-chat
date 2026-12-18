@@ -491,15 +491,17 @@ The host answers the requests like this:
   After 30 s, the host answers them anyway.
   The same holds for `new_session` and `switch_session` if the chat was in `conflict`.
 - If a later `handoff` wins, the host answers all of these without an error, and the phase is `handoff`.
-- A `send` waits for the last Pi too, and so do built-in commands such as `/name` and `/model`, and the requests `set_model`, `set_thinking`, `set_name`, `compact`, `models` and `fork_points`.
+- A `send` waits for the last Pi too, and so do built-in commands such as `/name` and `/model`, the requests `set_model`, `set_thinking`, `set_name`, `compact`, `models` and `fork_points`, and the session changes `new_session`, `switch_session` and `fork`.
 - All the requests above fail if the last Pi fails to start.
 - A `take_over` also fails if a `switch_session` moves the chat to another session while the other chat closes.
 - A `handoff` stops Pi, and so does a `switch_session` if another chat holds the session.
   If another request starts or stops Pi in the meantime, they fail with "Another request replaced this one while Pi was stopping."
 
 A session change through Pi (`new_session` or `/new`, `switch_session`, `fork`) keeps the same Pi.
-Pi takes a prompt during the change on the session that it leaves, and the new session doesn't have it.
-So the host holds every request that comes in during the change, and that talks to Pi, until the change has ended:
+Pi takes a prompt during the change on the session that it leaves.
+The new session doesn't receive the prompt.
+So the host holds each request that talks to Pi and comes in during the change.
+It passes them on once the change has ended:
 
 - A `send`, a built-in command, and the requests listed above wait, and then go to the new session.
   If the change fails or an extension cancels it, they go to the session that the chat still shows.

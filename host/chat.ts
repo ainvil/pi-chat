@@ -188,7 +188,7 @@ export class Chat {
   private runSeq = 0;
   /** The session changes under way (see changingSession): how many there are, and the notices and composer texts that wait for their end. */
   private sessionChange: { depth: number; held: EventOf<"notice" | "editor_text">[] } | null = null;
-  /** The session changes through Pi under way, each from its request to its end (see alone()). A request that talks to Pi waits until they end. */
+  /** The session changes through Pi under way, each from its request to its end (see alone()). */
   private changes = new Set<Promise<unknown>>();
   private lastRunError: string | null = null;
   private ready: Promise<void> = Promise.resolve();
@@ -660,7 +660,7 @@ export class Chat {
   /**
    * Waits until the session changes that started before this call have ended, and until Pi has started. A message
    * or a command then reaches the session that the chat shows next. Pi takes a prompt during `new_session` on the
-   * session that it leaves, and the new session doesn't have it.
+   * session that it leaves. The new session doesn't receive the prompt.
    */
   private async afterChanges(): Promise<void> {
     await this.changesEnded();
@@ -669,8 +669,10 @@ export class Chat {
 
   /**
    * Runs `f`, a session change through Pi (`new_session`, `switch_session`, `fork`), once those that started before
-   * it have ended. The requests that come after it wait until `f` has ended. A request that restarts Pi doesn't wait:
-   * the later one of two restarts wins.
+   * it have ended. These requests that come after it wait until `f` has ended: a message, a command, another session
+   * change, the requests that set the model, the thinking level or the name, and a hand-off. A request that restarts
+   * Pi doesn't wait: the later one of two restarts wins. Nor do `abort` and the answer to a dialog, which may be what
+   * the change waits for.
    */
   private alone<T>(f: () => Promise<T>): Promise<T> {
     const p = this.afterChanges().then(f);
@@ -1157,7 +1159,8 @@ export class Chat {
     const imagePaths = Array.isArray(args.images) ? args.images.map(String) : [];
     if (!text.trim() && !imagePaths.length) throw new Error("Nothing to send");
     // A follow-up while working: the host holds it (a command too: it runs after the run) and sends it when the run settles.
-    // Not during a session change, which drops what the host holds: such a follow-up waits for the change (below).
+    // The host doesn't hold a follow-up during a session change. The change ends the run and drops what the host holds.
+    // Such a follow-up waits for the change instead (below).
     if (args.mode === "followUp" && this.busy && this.adapter.alive && !this.changes.size) {
       this.held.push({ id: randomUUID(), text, images: imagePaths, ...(args.from ? { from: args.from } : {}) });
       this.publishQueue();
@@ -1478,7 +1481,6 @@ export class Chat {
       this.start(path);
       return this.whenStarted();
     }
-    const agent = this.requireAgent();
     const conflict = this.takeLock(path); // before Pi opens it, as in start()
     if (conflict) {
       if (this.runActive) await this.abort();
@@ -1488,6 +1490,7 @@ export class Chat {
     }
     try {
       await this.alone(async () => {
+        const agent = this.requireAgent();
         if (this.runActive) await this.abort();
         await this.changingSession(async () => {
           await agent.switchSession(path);
@@ -1711,7 +1714,7 @@ export class Chat {
 
   /** Stops the agent so its TUI can take the session. `argv` is the TUI's command, run in the chat's cwd. */
   async handoff(): Promise<{ sessionFile: string; argv: string[] }> {
-    // After a session change under way, so the terminal UI opens the session that the chat shows next.
+    // The hand-off waits for a session change under way. The terminal UI then opens the session that the chat shows next.
     if (this.changes.size) await this.changesEnded();
     const file = this.state.sessionFile;
     if (!file) throw new Error("This chat has no session file to hand off");
