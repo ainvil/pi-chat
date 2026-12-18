@@ -141,6 +141,7 @@ export type NormalizedEvent = Common &
     | { type: "thinking"; level: string }
     | { type: "version"; version: string | null }
     | { type: "compaction"; phase: "start"; reason: "manual" | "overflow" | "auto" }
+    /** The agent's `error` is a message for the user that says the compaction failed, as "Compaction failed: Nothing to compact". */
     | { type: "compaction"; phase: "end"; outcome: "done" | "aborted" | "failed"; tokensBefore?: number; tokensAfter?: number; error?: string }
     | { type: "retry"; phase: "start"; attempt: number; maxAttempts: number | null; delayMs: number; error: string }
     | { type: "retry"; phase: "end"; success: boolean; attempt: number | null; error?: string }
@@ -161,9 +162,12 @@ export type PromptMode = "auto" | "steer" | "followUp";
  * it on the message's echo (`user_message.clientId`) and queue entries. `text`:
  * the message as typed (its skills as leading `/command`s). `lead`: those
  * skills and the rest, when it starts with any; the adapter sends them from
- * this, never by splitting `text` again.
+ * this, never by splitting `text` again. `onHandled`: the adapter calls it
+ * when the agent answers "handled", before it emits any event that came
+ * after that answer. So a run that the command starts reaches the core as
+ * a run the host did not start.
  */
-export type Prompt = { id: string; text: string; lead?: SkillLead; images: ImageBlock[]; mode: PromptMode; busy: boolean };
+export type Prompt = { id: string; text: string; lead?: SkillLead; images: ImageBlock[]; mode: PromptMode; busy: boolean; onHandled?: () => void };
 
 /**
  * "started": a run begins; "handled": the agent answered without a run (a

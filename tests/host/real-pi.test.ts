@@ -1,44 +1,19 @@
 // The host with the real pi, so that a change to pi's RPC messages fails a test before it breaks a chat.
 // The other tests can't show that, because their fake pi stays the same.
-// A scripted model answers (tests/real-pi/scripted-model.ts), so these tests need neither a login nor the network.
-// CI installs the version of pi that .github/workflows/ci.yml names.
+// The tests start pi as real-pi.ts describes.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { FIXTURES, Host, idle, ROOT, type HostOptions } from "./harness.ts";
+import { FIXTURES, Host, idle } from "./harness.ts";
+import { agentDir, extension, PI, PI_ARGS, piEnv, piMissing, start } from "./real-pi.ts";
 import { PiProcess, type PiRecord } from "../../host/providers/pi/rpc.ts";
 import { piSkillBlock } from "../../host/providers/pi/skill.ts";
 
-const PI = process.env.PI_BIN ?? "pi";
-const agentDir = (dir: string) => join(dir, "home", ".pi", "agent");
-/** Pi gets a home of its own in the test's folder, so it doesn't see the user's settings, extensions and sessions. */
-const piEnv = (dir: string) => ({ HOME: join(dir, "home"), PI_CODING_AGENT_DIR: agentDir(dir), PI_CODING_AGENT_SESSION_DIR: "", PI_OFFLINE: "1" });
-
 // A machine where pi doesn't run skips these tests. In CI, they fail then.
-const version = spawnSync(PI, ["--version"], { env: { ...process.env, ...piEnv(tmpdir()) }, encoding: "utf8" });
-const real = { skip: version.status === 0 || process.env.CI ? false : `pi doesn't run here: ${version.error?.message ?? version.stderr.trim()}`, timeout: 120_000 };
-
-const extension = (...path: string[]) => ["-e", join(ROOT, ...path)];
-const PI_ARGS = [...extension("tests", "real-pi", "scripted-model.ts"), ...extension("tests", "real-pi", "extension.ts"), "--provider", "fake", "--model", "scripted"];
+const real = { skip: piMissing(), timeout: 120_000 };
 const THINKING = { piArgs: [...PI_ARGS, "--thinking", "low"] };
-
-/** Starts a chat with the real pi, and waits for pi. Pi's agent directory holds these `files`, named by their path in it. */
-async function start(name: string, files: Record<string, string> = {}, opts: Partial<HostOptions> = {}): Promise<Host> {
-  const h = new Host({ name: `real-${name}`, pi: PI, piArgs: [...PI_ARGS, "--thinking", "off"], ...opts });
-  h.opts.env = piEnv(h.dir);
-  for (const [path, text] of Object.entries(files)) {
-    mkdirSync(dirname(join(agentDir(h.dir), path)), { recursive: true });
-    writeFileSync(join(agentDir(h.dir), path), text);
-  }
-  await h.start();
-  await h.client.waitFor((x) => x.state.phase !== "starting", 30_000, "pi's start");
-  assert.equal(h.client.state.error, null);
-  return h;
-}
 
 /** What `promise` gives, or an error after 30 s. */
 const limited = <T>(promise: Promise<T>, what: string): Promise<T> =>
@@ -52,14 +27,6 @@ async function ask(h: Host, text: string, images: string[] = []): Promise<void> 
   await h.client.waitFor(idle, 20_000, "the end of the run before");
   await h.client.req("send", { text, images });
   await h.client.waitFor(idle, 20_000, `the answer to ${text}`);
-}
-
-/** Has the test's extension send its message, as `/remind` and `/say` do after a yes. */
-async function extensionSends(h: Host, command: string): Promise<void> {
-  const c = h.client;
-  await c.req("send", { text: command });
-  await c.waitFor((x) => x.state.dialog, 10_000, "the extension's question");
-  await c.req("dialog_answer", { dialog: c.state.dialog.id, confirmed: true });
 }
 
 /** The user messages that pi sent to the model: the scripted model's answer is this list. */
@@ -187,7 +154,7 @@ test("real pi: messages sent during a run wait in the queue, can be taken back, 
     const [first, , third] = c.state.queue.steeringIds;
     await c.req("queue_remove", { message: first });
     assert.deepEqual(await c.req("queue_edit", { message: third }), { text: "third", images: [] });
-    await extensionSends(h, "/say from an extension");
+    await c.req("send", { text: "/say from an extension" });
     await c.waitFor((x) => x.state.queue.followUp.length === 2, 10_000, "the extension's message in the queue");
     assert.deepEqual([c.state.queue.steering, c.state.queue.followUp], [["second"], ["from an extension", "last"]]);
 
@@ -199,7 +166,7 @@ test("real pi: messages sent during a run wait in the queue, can be taken back, 
 
     await run(1);
     await c.req("send", { text: "never mind", mode: "steer" });
-    await extensionSends(h, "/say from an extension");
+    await c.req("send", { text: "/say from an extension" });
     await c.waitFor((x) => x.state.queue.followUp.length === 1, 10_000, "the extension's second message in the queue");
     assert.deepEqual(await c.req("abort"), { restored: ["never mind", "from an extension"] });
     await ask(h, "go on");
@@ -225,11 +192,10 @@ test("real pi: a chat that starts again on its session shows the same conversati
     const c = live.client;
     await ask(live, [step("read", { path: image }), step("write", { path: "notes.md", content: "one\n" })].join("\n"));
     await ask(live, [step("edit", { path: "notes.md", edits: [{ oldText: "one", newText: "two" }] }), step("bash", { command: "echo broken; exit 3" })].join("\n"));
-    await extensionSends(live, "/remind");
+    await c.req("send", { text: "/remind" });
     await c.waitFor((x) => idle(x) && live.items("assistant").length === 3, 15_000, "the answer to the extension's message");
-    // The next message isn't compared: the chat adds "[image]" to its text when it starts again (ainvil/pi-chat#53).
-    before = conversation(live.items());
     await ask(live, "what is this?", [image]);
+    before = conversation(live.items());
     await c.req("set_name", { name: "Notes" });
     file = c.state.sessionFile;
   } finally {
@@ -340,9 +306,9 @@ test("real pi: a compaction, the user's or pi's own, shows while it runs and rep
     };
     const compact = "/compact keep the numbers";
     assert.equal(await compaction(compact, "Compacting the conversation…", false), "keep the numbers");
-    assert.equal(notices(h)[0].text, "Compaction cancelled."); // the notice after it calls this an error (ainvil/pi-chat#50)
-    // The next compaction has to wait: pi's error for the cancelled one comes a few milliseconds late,
-    // and the host would take it for an error of the new one (also ainvil/pi-chat#50).
+    await delay(500); // pi's error answer for the cancelled compaction comes after compaction_end
+    assert.deepEqual(notices(h).map((n: any) => n.text), ["Compaction cancelled."]);
+    assert.deepEqual(c.toasts.filter((t: any) => /Compaction/.test(t.text)), []);
     await ask(h, "three");
     assert.deepEqual(sentToModel(h), ["one", "two", "three"]);
     await compaction(compact, "Compacting the conversation…", true);
@@ -494,6 +460,59 @@ test("real pi: after /new, /resume and /fork, the chat shows only what the new s
   }
 });
 
+test("real pi: an extension's command that starts a new session moves the chat there, and /reload keeps it there", real, async () => {
+  // The /handoff command is the one in pi's docs (extensions.md, "Session replacement lifecycle and footguns"); /fresh only starts the session.
+  const h = await start("extension-new-session", { "extensions/handoff.ts": `export default (pi) => {
+    pi.registerCommand("fresh", { handler: async (_args, ctx) => { await ctx.newSession(); } });
+    pi.registerCommand("handoff", { handler: async (_args, ctx) => {
+      await ctx.newSession({ withSession: async (ctx) => { await ctx.sendUserMessage("Continue from the replacement session"); } });
+    } });
+  };` });
+  try {
+    const c = h.client;
+    await ask(h, "first message");
+    const first = c.state.sessionFile;
+    await c.req("send", { text: "/fresh" });
+    await c.waitFor((x) => idle(x) && x.state.sessionFile !== first && !x.items.length, 10_000, "/fresh: the new session");
+    const second = c.state.sessionFile;
+    await ask(h, "second message");
+    await c.req("send", { text: "/reload" });
+    await c.waitFor((x) => idle(x) && x.items.length === 2, 20_000, "reloaded");
+    assert.equal(c.state.sessionFile, second);
+    assert.deepEqual(shown(c.items), [["user", "second message"], ["assistant", '["second message"]']]);
+
+    await c.req("send", { text: "/handoff" });
+    await c.waitFor((x) => idle(x) && x.state.sessionFile !== second && x.items.length === 2, 20_000, "/handoff: the new session");
+    const third = c.state.sessionFile;
+    await c.req("send", { text: "/reload" });
+    await c.waitFor((x) => idle(x) && x.items.length === 2, 20_000, "reloaded");
+    assert.equal(c.state.sessionFile, third);
+    assert.deepEqual(shown(c.items), [["user", "Continue from the replacement session"], ["assistant", '["Continue from the replacement session"]']]);
+  } finally {
+    await h.stop();
+  }
+});
+
+test("real pi: an extension's command that starts a run in its new session without waiting for it: the chat shows the run until it ends", real, async () => {
+  // As /handoff in pi's docs, but the command doesn't wait for the message it sends. The run lasts while `sleep 2` runs.
+  const h = await start("extension-unawaited-run", { "extensions/later.ts": `export default (pi) => {
+    pi.registerCommand("later", { handler: async (_args, ctx) => {
+      await ctx.newSession({ withSession: async (ctx) => { void ctx.sendUserMessage('bash {"command":"sleep 2"}'); } });
+    } });
+  };` });
+  try {
+    const c = h.client;
+    await ask(h, "first message");
+    const first = c.state.sessionFile;
+    await c.req("send", { text: "/later" });
+    await c.waitFor((x) => x.state.sessionFile !== first, 10_000, "the new session");
+    assert.equal(c.state.phase, "working");
+    await c.waitFor((x) => idle(x) && x.items.some((i: any) => i.kind === "assistant" && i.text === "Done."), 20_000, "the run's end");
+  } finally {
+    await h.stop();
+  }
+});
+
 test("real pi: after /new, /resume and /fork, the chat shows the notice and the error of an extension that starts", real, async () => {
   // As in pi's example claude-rules.ts, the extension shows a notice as a session starts. Then it fails.
   // The old session's extension shows a notice as it ends. The chat drops that notice after the change.
@@ -558,7 +577,7 @@ test("real pi: a run that an extension starts shows who started it", real, async
   try {
     const c = h.client;
     for (const [n, text] of ["/remind", "/say hello"].entries()) {
-      await extensionSends(h, text);
+      await c.req("send", { text });
       await c.waitFor((x) => idle(x) && h.items("assistant").length === n + 1, 15_000, `the answer after ${text}`);
     }
     assert.deepEqual(shown(c.items), [

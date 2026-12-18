@@ -302,7 +302,7 @@ export async function startTerminalPi(at: { dir: string; cwd: string }, argv: st
   if (opts.extension !== false) args.push("-e", LOCK_EXTENSION);
   const pi = new PiProcess({
     command: command!, args: ["--mode", "rpc", ...args, "--session-dir", join(at.dir, "sessions")], cwd: at.cwd,
-    env: { ...envOutsideHerdr(), HC_TERMINAL_ID: "t-pi", FAKE_PI_SPEED: "4", ...own },
+    env: { ...envOutsideHerdr(), HC_TERMINAL_ID: "t-pi", FAKE_PI_SPEED: "4", FAKE_PI_MODE: "tui", ...own },
   });
   terminalPis.push(pi);
   let settled = () => {};

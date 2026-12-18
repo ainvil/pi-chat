@@ -129,6 +129,9 @@ All of the Linux rows run on any OS (`HERDR_CHAT_PLATFORM=linux`, stand-ins on P
 | A second request comes while the old Pi is still exiting or the new one is starting: two Pis run on one session, or a request gets no answer | `lifecycle.test.ts` "/reload again, and a message"; `handoff.test.ts` "a /reload at the same time", "Return to chat twice"; `conflict.test.ts` "take_over twice", "take_over, then switch_session into another held session", "/reload or /tui right after switch_session" |
 | Pi hangs after the host has stopped it, and then the host ends: that Pi runs on | `lifecycle.test.ts` "the host ends while the old Pi hangs after a /reload" |
 | A `/reload` during a session change: the chat is `idle` before the new Pi is ready | `lifecycle.test.ts` "/reload while the host reads the history of another session" |
+| A message or a command right after `/new` reaches the old session, and the chat drops it | `lifecycle.test.ts` "a message, /name or /model right after /new reaches the new session" |
+| A command right after `/reload` fails with "Pi is not running" while the old Pi exits | `lifecycle.test.ts` "a command right after /reload waits for the new Pi" |
+| A `/tui` at the same moment as `/new` makes `/new` fail, and the terminal UI opens the old session | `lifecycle.test.ts` "/tui at the same moment as /new hands off the new session" |
 | Pi doesn't start, or answers `get_state` with an error: the request is answered only after 30 s, or without the error | `lifecycle.test.ts` "Pi doesn't start, or is killed"; `conflict.test.ts` "Pi doesn't start on new_session" |
 | A `take_over` fails because the other chat's host is already ending | `conflict.test.ts` "take_over from a host that is ending already" |
 | After Pi exits or restarts, the chat still shows the statuses, widgets and title of its extensions, such as a list of running subagents | `lifecycle.test.ts` "an extension's status, widget and title go": when Pi exits by itself, and when `/reload` restarts it |
@@ -220,7 +223,7 @@ releases a mod's `net` socket once its build reloads or its view closes.
 | The list also has the subagents that another subagent or a workflow started | "it leaves out the subagents" |
 | A subagent that has no description shows as "Explore · undefined" | "without a description" |
 | The lists stay after `/new` | "all three lists go when the session ends" |
-| A new version of pi-subagents or pi-processes changes its events or its list, and the chat lists nothing | not covered (the tests run with stand-ins for both) |
+| A new version of pi-subagents or pi-processes changes its events or its list, and the chat lists nothing | `real-extensions.test.ts`, which runs the real pi with the versions of both that CI installs |
 
 ## Terminal
 

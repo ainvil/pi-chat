@@ -166,6 +166,16 @@ test("the session is open in another chat: this one leads there, or takes it ove
   assert.equal(chat.host.requests("take_over").length, 1);
 });
 
+test("the session is open in Pi in a terminal: this chat leads there, and without a terminal it can't", async () => {
+  const chat = await openChat({ state: { phase: "conflict", conflict: { pid: 77, chat: null, terminal: "t44" } as never } });
+  assert.match(chat.text, /This session is open in another Pi \(terminal t44, pid 77\)\. Quit it there, then check again\./);
+  await chat.click("Go to that terminal");
+  assert.deepEqual(app.ran.at(-1), ["agent.focus", { terminal: "t44" }]);
+  await chat.host.patch({ state: { conflict: { pid: 78, chat: null, terminal: null } } });
+  assert.match(chat.text, /open in another Pi \(pid 78\)\. Quit it there, then check again\. Check again/);
+  assert.doesNotMatch(chat.text, /Go to that terminal/);
+});
+
 test("after an install, the new version of the mod closes the links that the one before left open", async () => {
   const closed: string[] = [];
   app.servers.set("ws://127.0.0.1:4100/", (socket) => (socket.onClose = () => closed.push("a link")));

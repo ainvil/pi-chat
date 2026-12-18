@@ -16,7 +16,8 @@ import type { SkillLead, SkillRef } from "./skill.ts";
 import type { Command } from "./commands.ts";
 import { takeLock, releaseLock, lockHolder, pidAlive, readRegistry } from "./registry.ts";
 import type { LockInfo } from "./registry.ts";
-import { ChatClient } from "./client.ts";
+import { ChatClient, Refused } from "./client.ts";
+import { PROTOCOL_VERSION } from "./server.ts";
 import { FileIndex } from "./files.ts";
 import { GitWatch } from "./git.ts";
 import type { GitState } from "./git.ts";
@@ -38,6 +39,7 @@ const STARTUP_TIMEOUT_MS = 45_000;
 /** How long `resume` waits for the TUI to end. Herdr ends the program of a terminal that it closes within about a second. */
 const TUI_END_MS = 3000;
 const COMMAND_HINT_MS = 10_000;
+const CHANGE_WAIT_MS = 30_000;
 /** The error for a request that stops the agent, if another request starts or stops an agent before the old one is gone. */
 const REPLACED = "Another request replaced this one while Pi was stopping.";
 // A chat host's own command line (bin/herdr-chat-host, or host/main.ts run by node): not a TUI.
@@ -183,10 +185,17 @@ export class Chat {
   private heldSending = false;
   private retryNotice: string | null = null;
   private compactionNotice: string | null = null;
+  /**
+   * The compact requests that the agent hasn't answered, oldest first. A request's `ended` is set when the agent reports
+   * the end of its compaction. That report already shows how the compaction ended, so the request's error is not shown again.
+   */
+  private compactRequests: { ended: boolean }[] = [];
   private onceRun = new Map<string, number>(); // notice key -> the run it was shown in
   private runSeq = 0;
   /** The session changes under way (see changingSession): how many there are, and the notices and composer texts that wait for their end. */
   private sessionChange: { depth: number; held: EventOf<"notice" | "editor_text">[] } | null = null;
+  /** The session changes through Pi under way, each from its request to its end (see alone()). */
+  private changes = new Set<Promise<unknown>>();
   private lastRunError: string | null = null;
   private ready: Promise<void> = Promise.resolve();
   /** Resolves `ready`; null once it has. */
@@ -420,7 +429,7 @@ export class Chat {
   async takeOver(): Promise<void> {
     const file = this.state.sessionFile;
     if (this.state.phase !== "conflict" || !file) throw new Error("Nothing to take over: no other chat has this session.");
-    const c = conflictWith(lockHolder(file, this.opts.chat)) ?? this.state.conflict;
+    const c = conflictWith(lockHolder(file, this.opts.chat));
     if (c && pidAlive(c.pid)) {
       if (!c.chat) throw new Error(`${this.conflictText(c)} Quit it there, then use resume.`);
       await this.closeOtherChat(c);
@@ -439,13 +448,20 @@ export class Chat {
     const where = c.terminal ? `terminal ${c.terminal}` : c.chat;
     const reg = this.opts.stateDir && c.chat ? readRegistry(this.opts.stateDir, c.chat) : null;
     // A host that is already ending has cleared its entry, or may not answer any more. So wait until its process is gone.
+    const refused: { v?: number } = {};
     if (reg?.port && reg.pid === c.pid) {
       ChatClient.connect(reg.port, reg.token, "host", 5000)
         .then((client) => client.req("shutdown", {}, 5000).finally(() => client.close()))
-        .catch((e) => this.opts.log(`shutdown of chat ${c.chat} failed: ${errText(e)}`));
+        .catch((e) => {
+          if (e instanceof Refused) refused.v = e.v;
+          this.opts.log(`shutdown of chat ${c.chat} failed: ${errText(e)}`);
+        });
     } else if (!reg || reg.pid !== null) throw new Error(`Can't reach the other chat (${where}). Close it there, then use resume.`);
     const t0 = Date.now();
     while (pidAlive(c.pid)) {
+      if (refused.v !== undefined) {
+        throw new Error(`The other chat (${where}) runs a pi-chat whose protocol version (${refused.v}) is too far from this chat's (${PROTOCOL_VERSION}). Close it there, then use resume.`);
+      }
       if (Date.now() - t0 > 15_000) throw new Error(`The other chat (${where}) did not close. Close it there, then use resume.`);
       await new Promise((r) => setTimeout(r, 100));
     }
@@ -511,10 +527,7 @@ export class Chat {
         this.notice("warning", `Could not load the session history: ${errText(e)}`);
       }
     } else if (this.state.historyPending) this.set({ historyPending: false });
-    if (info.streaming && !this.runActive) {
-      this.runActive = true;
-      this.adapter.watchRun();
-    }
+    if (info.streaming) this.adoptRun();
     if (this.state.phase === "starting") this.set({ phase: this.runActive || info.streaming ? "working" : "idle" });
     this.readyResolve?.();
   }
@@ -641,6 +654,45 @@ export class Chat {
   private async whenStarted(): Promise<void> {
     await this.whenReady(30_000);
     if (this.state.phase === "error") throw new Error(this.state.error ?? "Pi failed to start");
+  }
+
+  /**
+   * Waits until the session changes that started before this call have ended (see alone()). Throws if they take
+   * longer than 30 s, as when an extension waits for the person to answer a dialog.
+   */
+  private async changesEnded(): Promise<void> {
+    const before = [...this.changes]; // now, before any await: a change that starts later waits for this request instead
+    if (!before.length) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<boolean>((r) => (timer = setTimeout(() => r(true), CHANGE_WAIT_MS)));
+    const timedOut = await Promise.race([Promise.allSettled(before).then(() => false), late]);
+    clearTimeout(timer);
+    if (timedOut) throw new Error("Pi is still changing the session. Send it again once Pi is done.");
+  }
+
+  /**
+   * Waits until the session changes that started before this call have ended, and until Pi has started. A message
+   * or a command then reaches the session that the chat shows next. Pi takes a prompt during `new_session` on the
+   * session that it leaves. The new session doesn't receive the prompt.
+   */
+  private async afterChanges(): Promise<void> {
+    await this.changesEnded();
+    if (this.state.phase === "starting") await this.whenStarted();
+  }
+
+  /**
+   * Runs `f`, a session change through Pi (`new_session`, `switch_session`, `fork`), once those that started before
+   * it have ended. These requests that come after it wait until `f` has ended: a message, a command, another session
+   * change, the requests that set the model, the thinking level or the name, and a hand-off. A request that restarts
+   * Pi doesn't wait: the later one of two restarts wins. Nor do `abort` and the answer to a dialog, which may be what
+   * the change waits for.
+   */
+  private alone<T>(f: () => Promise<T>): Promise<T> {
+    const p = this.afterChanges().then(f);
+    this.changes.add(p);
+    const done = () => this.changes.delete(p);
+    p.then(done, done);
+    return p;
   }
 
   // ---------------------------------------------------------------- events
@@ -856,11 +908,13 @@ export class Chat {
       ? `Compacted the conversation: ${Math.round((ev.tokensBefore ?? 0) / 1000)}k → ${Math.round((ev.tokensAfter ?? 0) / 1000)}k tokens.`
       : ev.outcome === "aborted"
         ? "Compaction cancelled."
-        : `Compaction failed: ${ev.error ?? "unknown error"}`;
+        : ev.error ?? "Compaction failed.";
     const level = ev.outcome === "failed" ? "error" : "info";
     if (this.compactionNotice) this.timeline.updateNotice(this.compactionNotice, { text, level });
     else this.timeline.addNotice(level, "compaction", text);
     this.compactionNotice = null;
+    const request = this.compactRequests.find((r) => !r.ended);
+    if (request) request.ended = true;
     this.set({ phase: this.runActive ? "working" : "idle" });
     this.refreshStats();
     if (!this.runActive && this.held.length) this.drainHeld();
@@ -882,6 +936,13 @@ export class Chat {
     else this.timeline.addNotice(ev.success ? "info" : "error", "retry", text);
     this.retryNotice = null;
     this.schedule();
+  }
+
+  /** The core follows a run that Pi reports as under way. If Pi never says that the run is over, a probe settles it. */
+  private adoptRun(): void {
+    if (this.runActive) return;
+    this.runActive = true;
+    this.adapter.watchRun();
   }
 
   private onRunStart(): void {
@@ -1113,7 +1174,9 @@ export class Chat {
     const imagePaths = Array.isArray(args.images) ? args.images.map(String) : [];
     if (!text.trim() && !imagePaths.length) throw new Error("Nothing to send");
     // A follow-up while working: the host holds it (a command too: it runs after the run) and sends it when the run settles.
-    if (args.mode === "followUp" && this.busy && this.adapter.alive) {
+    // The host doesn't hold a follow-up during a session change. The change ends the run and drops what the host holds.
+    // Such a follow-up waits for the change instead (below).
+    if (args.mode === "followUp" && this.busy && this.adapter.alive && !this.changes.size) {
       this.held.push({ id: randomUUID(), text, images: imagePaths, ...(args.from ? { from: args.from } : {}) });
       this.publishQueue();
       return { disposition: "queued" };
@@ -1125,6 +1188,7 @@ export class Chat {
       if (builtin.name !== "compact") this.drainHeld();
       return { disposition: "handled" };
     }
+    await this.afterChanges();
     if (this.state.phase === "exited" || (this.state.phase === "error" && !this.adapter.alive)) this.start();
     if (this.state.phase === "starting") await this.whenStarted();
     const agent = this.requireAgent();
@@ -1164,7 +1228,10 @@ export class Chat {
         }
       }, COMMAND_HINT_MS);
     }
+    let undone = false;
     const undo = () => {
+      if (undone) return;
+      undone = true;
       this.unconfirmed.delete(id);
       if (sent.item && this.timeline.remove(sent.item)) this.schedule();
       if (counted && this.expectRun > 0 && !this.runActive) {
@@ -1175,10 +1242,21 @@ export class Chat {
         }
       }
     };
-    const reply = agent.prompt({ id, text: message, ...(lead ? { lead } : {}), images, mode, busy: working }).then((d) => {
+    // The chat stops expecting a run as soon as Pi says it handled the command, before a run that the command starts.
+    const reply = agent.prompt({ id, text: message, ...(lead ? { lead } : {}), images, mode, busy: working, onHandled: undo }).then(async (d) => {
       if (isCommand) this.clearCommandHint();
       if (d.disposition === "handled") {
-        undo();
+        // The command put Pi on another session (an extension's `ctx.newSession()`): the chat shows that one, as after /new.
+        // If another chat holds that session, the chat has stopped Pi and shows why instead (the "session" event).
+        if (d.sessionChanged && this.adapter.alive) {
+          await this.afterSessionChange();
+          // The command started a run in the new session and didn't wait for it, so Pi still works.
+          if (d.streaming && this.adapter.alive) {
+            this.adoptRun();
+            this.set({ phase: "working" });
+            this.terminalState("working");
+          }
+        }
         // An extension command answered without a run: no settle will send the next follow-up.
         this.drainHeld();
       }
@@ -1333,27 +1411,37 @@ export class Chat {
   }
 
   async models(): Promise<{ models: AgentModel[] }> {
+    await this.afterChanges();
     return { models: await this.requireAgent().listModels() };
   }
 
   async setModel(provider: string, id: string): Promise<void> {
+    await this.afterChanges();
     await this.requireAgent().setModel(provider, id);
     this.refreshStats();
   }
 
   async setThinking(level: string): Promise<void> {
+    await this.afterChanges();
     await this.requireAgent().setThinking(level);
   }
 
   async compact(instructions?: string): Promise<void> {
+    await this.afterChanges();
     const agent = this.requireAgent();
     if (this.runActive) throw new Error("Wait until Pi is done, or press Esc, before compacting.");
-    agent.compact(instructions).catch((e) => {
-      if (this.state.phase === "compacting") this.set({ phase: "idle" });
-      this.drainHeld();
-      this.toast("error", `Compaction failed: ${errText(e)}`);
-      if (!this.compactionNotice) this.notice("error", `Compaction failed: ${errText(e)}`);
-    });
+    // The agent may answer after the next compaction has started. The flag tells whether this request's compaction has ended.
+    const request = { ended: false };
+    this.compactRequests.push(request);
+    agent.compact(instructions)
+      .catch((e) => {
+        if (request.ended) return;
+        if (this.state.phase === "compacting") this.set({ phase: "idle" });
+        this.drainHeld();
+        this.toast("error", `Compaction failed: ${errText(e)}`);
+        if (!this.compactionNotice) this.notice("error", `Compaction failed: ${errText(e)}`);
+      })
+      .finally(() => this.compactRequests.splice(this.compactRequests.indexOf(request), 1));
   }
 
   /**
@@ -1399,11 +1487,13 @@ export class Chat {
       if (phase === "conflict") throw new Error("Pi opened a session that another Pi has open, instead of a new one. The arguments in `pi.args` make it do so.");
       return;
     }
-    const agent = this.requireAgent();
-    if (this.runActive) await this.abort();
-    await this.changingSession(async () => {
-      await agent.newSession();
-      await this.afterSessionChange();
+    return this.alone(async () => {
+      const agent = this.requireAgent();
+      if (this.runActive) await this.abort();
+      await this.changingSession(async () => {
+        await agent.newSession();
+        await this.afterSessionChange();
+      });
     });
   }
 
@@ -1415,7 +1505,6 @@ export class Chat {
       this.start(path);
       return this.whenStarted();
     }
-    const agent = this.requireAgent();
     const conflict = this.takeLock(path); // before Pi opens it, as in start()
     if (conflict) {
       if (this.runActive) await this.abort();
@@ -1424,10 +1513,13 @@ export class Chat {
       return;
     }
     try {
-      if (this.runActive) await this.abort();
-      await this.changingSession(async () => {
-        await agent.switchSession(path);
-        await this.afterSessionChange();
+      await this.alone(async () => {
+        const agent = this.requireAgent();
+        if (this.runActive) await this.abort();
+        await this.changingSession(async () => {
+          await agent.switchSession(path);
+          await this.afterSessionChange();
+        });
       });
     } finally {
       if (path !== this.lockedFile) releaseLock(path); // Pi didn't open it
@@ -1435,11 +1527,13 @@ export class Chat {
   }
 
   async setName(name: string): Promise<void> {
+    await this.afterChanges();
     await this.requireAgent().setName(name);
   }
 
   /** /fork's list: the person's messages in this session, newest first. */
   async forkPoints(): Promise<{ points: ForkPoint[] }> {
+    await this.afterChanges();
     const agent = this.requireAgent();
     return { points: (await agent.forkPoints()).reverse().map((p) => ({ id: p.id, text: this.asTyped(p.text) })) };
   }
@@ -1452,16 +1546,18 @@ export class Chat {
 
   /** A new session holding what came before that message; its text goes back to the client's composer. */
   async fork(point: string): Promise<{ text: string }> {
-    if (!point) throw new Error("fork needs `point`: an id from fork_points");
-    const agent = this.requireAgent();
-    if (this.runActive) await this.abort();
-    const { text } = await this.changingSession(async () => {
-      const r = await agent.fork(point);
-      await this.afterSessionChange();
-      return r;
+    return this.alone(async () => {
+      if (!point) throw new Error("fork needs `point`: an id from fork_points");
+      const agent = this.requireAgent();
+      if (this.runActive) await this.abort();
+      const { text } = await this.changingSession(async () => {
+        const r = await agent.fork(point);
+        await this.afterSessionChange();
+        return r;
+      });
+      this.notice("info", "Forked: a new session up to that message. The original is unchanged (/resume).");
+      return { text: this.asTyped(text) };
     });
-    this.notice("info", "Forked: a new session up to that message. The original is unchanged (/resume).");
-    return { text: this.asTyped(text) };
   }
 
   /** /resume's list (host/sessions.ts): `here` sessions switch this chat; another folder's opens a chat there (the client's). */
@@ -1642,6 +1738,8 @@ export class Chat {
 
   /** Stops the agent so its TUI can take the session. `argv` is the TUI's command, run in the chat's cwd. */
   async handoff(): Promise<{ sessionFile: string; argv: string[] }> {
+    // The hand-off waits for a session change under way. The terminal UI then opens the session that the chat shows next.
+    if (this.changes.size) await this.changesEnded();
     const file = this.state.sessionFile;
     if (!file) throw new Error("This chat has no session file to hand off");
     if (this.state.phase === "handoff" && this.state.handoff) return { sessionFile: file, argv: this.state.handoff.argv };

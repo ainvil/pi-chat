@@ -24,6 +24,8 @@ jobs:
       - run: npm run typecheck
       - name: install pi, for tests/host/real-pi.test.ts
         run: npm install --global --ignore-scripts @earendil-works/pi-coding-agent@1.10.0 # (raise it to test a newer pi)
+      - name: install pi-subagents and pi-processes, for tests/host/real-extensions.test.ts
+        run: npm install --global --ignore-scripts @tintinweb/pi-subagents@0.27.0 @aliou/pi-processes@0.14.0 # (raise them to test newer versions)
       - run: npm test
       - name: check that every suite has a job
         run: |

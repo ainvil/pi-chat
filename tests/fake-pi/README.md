@@ -16,10 +16,11 @@ FAKE_PI_SCENARIO=tests/fake-pi/scenarios/tools.json \
   - `--session-dir <dir>` is where new session files go. The default is Pi's `$PI_CODING_AGENT_DIR/sessions/--<cwd>--/` when that's set (the E2E sets it), else `$TMPDIR/fake-pi-sessions/--<cwd>--/`.
   - `--no-session` means no session file.
   - `--model provider/id`, `--thinking <level>` and `--name <name>` set the start state.
-  - `-e <file>` loads an extension. It gets Pi's events `session_start`, `agent_start` and `session_shutdown`, without a UI. If it throws, fake-pi reports an `extension_error` and goes on. With `extension/herdr-chat-lock.ts`, fake-pi stands in for the person's own Pi in a terminal.
+  - `-e <file>` loads an extension. It gets Pi's events `session_start`, `agent_start` and `session_shutdown`, without a UI. Its `ctx.mode` comes from `FAKE_PI_MODE` (below). If it throws, fake-pi reports an `extension_error` and goes on. With `extension/herdr-chat-lock.ts`, fake-pi stands in for the person's own Pi in a terminal.
   - `--version` prints `1.5.0` and exits.
 - `FAKE_PI_SCENARIO=<file.json>`: the script (format below). Without it, every prompt gets the answer `ok: <prompt>`.
 - `FAKE_PI_REPLAY=<fixture.jsonl>`: replay a recorded real session instead (see "Replay mode").
+- `FAKE_PI_MODE=<mode>`: the `ctx.mode` that an extension sees. Without it, fake-pi takes the mode from `--mode`, and uses `tui` if that flag is missing too, as Pi does. Tests drive a terminal's Pi over RPC, so they set `FAKE_PI_MODE=tui` for it.
 - `FAKE_PI_SPEED=<n>`: divides every wait by `n`, including the `timeout` a dialog advertises. Scenarios are written at real speed; tests use 1–5.
 - `HERDR_CHAT_HANDOFF=<file>` (outside the host, without `HERDR_CHAT_HOST=1`): like the herdr-chat-lock extension in a hand-off TUI, it writes `{sessionFile, pid, at}` there whenever it opens a session (start, `new_session`, `switch_session`).
 - `FAKE_PI_LOG=<file>`: appends every command fake-pi receives, one JSON per line, after a first `{"type":"_start", pid, ppid, argv, env: {HERDR_CHAT_HOST, HC_TERMINAL_ID}, cwd}` line (`ppid`: the host that started it). Fake-pi appends a last `{"type":"_exit", pid}` line as it exits, unless a signal kills it. Use the log to assert what the host sent, such as `clear_queue` before `abort`.
@@ -52,6 +53,8 @@ Behaviour that mirrors Pi 1.5:
 - On `new_session`, `switch_session` or `fork`, fake-pi first plays the scenario's `beforeSwitch`. Then it cancels `new_session` or `fork` if `cancelNewSession` or `cancelFork` says so.
 - On `new_session`, `switch_session` or `fork`, fake-pi plays the scenario's `sessionShutdown`, opens the new session, plays `sessionStart`, and only then replies. After the reply, it plays `sessionStarted`. As with Pi, it answers other commands meanwhile, so `get_state` names the old session until the new one is open.
 - `compact` emits `compaction_start {reason:"manual"}` and `compaction_end`, then replies with the result.
+  An `abort` during the compaction cancels it: `compaction_end` has `aborted: true`, and the reply is the error "Compaction cancelled".
+  With `compactError`, the compaction fails: `compaction_end` has `errorMessage` "Compaction failed: " and the error, and the reply is the error alone.
 - `set_session_name` emits `session_info_changed`.
 - A model's thinking levels follow from its `reasoning` and `thinkingLevelMap`, as in Pi.
   If the model lacks the level that it is asked for, `set_thinking_level` uses the next higher one, else the next lower one.
@@ -90,6 +93,8 @@ Behaviour that mirrors Pi 1.5:
   "expandPrompts": {"regex": "replacement"}, // the prompt as Pi expands it (a skill, a template): the echo and the turn get this text
   "abort": [Step, ...],                     // extra steps emitted after an aborted run's steps stop
   "compactMs": 150,
+  "compactError": "Nothing to compact (session too small)",  // every compact fails with this error
+  "compactReplyDelayMs": 0,                 // wait ms (scaled) after a cancelled or failed compaction's compaction_end before the error reply
   "beforeSwitch": [Step, ...],              // new_session, switch_session and fork run these first, like an extension's handler that asks the person (a dialog)
   "cancelNewSession": false,
   "cancelFork": false,  // an extension cancels `fork` (get_fork_messages and fork are Pi's own)
@@ -114,8 +119,13 @@ Behaviour that mirrors Pi 1.5:
 | `{"retry": {errorMessage, attempt, maxAttempts, delayMs, success, wait}}` | `auto_retry_start`, then `auto_retry_end` |
 | `{"compaction": {reason, duration, tokensBefore, tokensAfter, error}}` | `compaction_start`, then `compaction_end` |
 | `{"extensionError": {path, event, error}}` | `extension_error` |
+| `{"setModel": "provider/id"}` | Switches the model as an extension's `pi.setModel()` does: no event, so only `get_state` shows it |
 | `{"big": {bytes, toolCallId, type}}` | One oversized `tool_execution_update` (or `type`) whose text is `bytes` long (9 MiB default) |
 | `{"run": [Step, …]}` | A whole run nobody prompted (an autonomous run) |
+| `{"prompt": "text"}` | A run with this user message, as an extension's awaited `sendUserMessage`. The next step waits until the run settles. With `"noWait": true`, it stands for an unawaited `sendUserMessage`, and the next step runs at once |
+| `{"failNext": "type"}` | Pi's next answer to a request of this type is an error. A command can use it to make `get_state` fail after the command |
+| `{"newSession": true}` | An extension command's `ctx.newSession()`. It does what `new_session` does, `cancelNewSession` included, but as with Pi in RPC mode, the client is not told |
+| `{"switchSession": "path"}` | An extension command's `ctx.switchSession(path)`. It does what `switch_session` does, but the client is not told. If `switch_session` would refuse the path, the step does nothing |
 | `{"hang": ms?}` | Waits for an abort (or `ms`) |
 | `{"crash": code}` | Exits with that code at once |
 

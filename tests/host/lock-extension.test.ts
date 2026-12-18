@@ -21,7 +21,7 @@ function session(): { file: string; lock: (pid: number, own?: Partial<LockInfo>)
 }
 
 /** What Pi hands to a handler while it has `file` open: Pi with this UI, or without one. */
-const ctxFor = (file: string | undefined, ui?: object) => ({ hasUI: !!ui, ui, sessionManager: { getSessionFile: () => file } });
+const ctxFor = (file: string | undefined, ui?: object, mode = "tui") => ({ hasUI: !!ui, ui, mode, sessionManager: { getSessionFile: () => file } });
 
 test("lock extension: while Pi has a session open, it holds the session's lock, also through a /reload; it lets go when it opens another session or ends", async (t) => {
   const pi = await load(t, { HC_TERMINAL_ID: "t44" });
@@ -152,6 +152,14 @@ test("lock extension: in a hand-off's TUI, it reports each session that the TUI 
     const r = JSON.parse(readFileSync(report, "utf8"));
     assert.deepEqual([r.sessionFile, r.pid], [file, process.pid]);
   }
+});
+
+test("lock extension: a subagent's session, or that of a `pi -p` started in the hand-off's TUI, isn't reported to the chat", async (t) => {
+  const report = join(tempDir("herdr-chat-ext-"), "handoff", "c-1.json");
+  const pi = await load(t, { HERDR_CHAT_HANDOFF: report });
+  pi.session_start!({ reason: "startup" }, ctxFor("/s/tui.jsonl"));
+  for (const mode of ["print", "json", "rpc"]) pi.session_start!({ reason: "startup" }, ctxFor(`/s/${mode}.jsonl`, undefined, mode));
+  assert.equal(JSON.parse(readFileSync(report, "utf8")).sessionFile, "/s/tui.jsonl");
 });
 
 test("lock extension: it stays out of a chat host's own Pi (HERDR_CHAT_HOST=1)", async (t) => {

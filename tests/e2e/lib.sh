@@ -292,16 +292,7 @@ shot() {
 install_mods() {
   local extra="${1:-}"
   [ -n "$extra" ] || extra='{}'
-  mkdir -p "$HERDR_APP_HOME/mods"
-  for m in "$REPO"/herdr-app/mods/*/; do
-    [ -f "$m/main.js" ] || continue
-    # Herdr names a mod after its folder. `chat` and `new-chat` are herdr-chat's names, so ours are `pi-chat` and `new-pi-chat`.
-    local name; name=$(basename "$m"); name=${name/chat/pi-chat}
-    mkdir -p "$HERDR_APP_HOME/mods/$name"
-    # Files only (no jsconfig/d.ts the app writes); copy then replace keeps reloads atomic enough.
-    (cd "$m" && find . -type f ! -name '*.d.ts' ! -name 'jsconfig.json' ! -name 'config.json' | while read -r f; do
-      mkdir -p "$HERDR_APP_HOME/mods/$name/$(dirname "$f")"; cp "$f" "$HERDR_APP_HOME/mods/$name/$f"; done)
-  done
+  "$REPO/bin/copy-mods" "$REPO" "$HERDR_APP_HOME"
   if [ -d "$HERDR_APP_HOME/mods/pi-chat" ]; then
     mkdir -p "$STATE"
     python3 - "$HERDR_APP_HOME/mods/pi-chat/config.json" "$STATE/settings.json" "$REPO/bin/herdr-chat-host" "$NODE" "$extra" <<'EOF'
