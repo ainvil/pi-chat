@@ -806,9 +806,13 @@ export class PiAdapter {
       ui.sent = true;
       this.emit(ui.ev);
     };
+    // Pi echoes a message only in the session it was sent to. One that Pi hasn't echoed by now, such as an extension's
+    // command that still waits for an answer, would otherwise take the echo of the next message in the new session.
+    const before = new Set(this.unechoed);
     try {
       const d = (await this.require().request(command, args, 0)) as Rec;
       if (d?.cancelled) throw new Error(cancelled);
+      this.unechoed = this.unechoed.filter((u) => !before.has(u));
       const { st } = await this.readState(0);
       this.sessionChanges.delete(change);
       // No session yet: Pi answers in order, so this came after its answer to the command.
