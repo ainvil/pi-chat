@@ -141,6 +141,7 @@ export type NormalizedEvent = Common &
     | { type: "thinking"; level: string }
     | { type: "version"; version: string | null }
     | { type: "compaction"; phase: "start"; reason: "manual" | "overflow" | "auto" }
+    /** The agent's `error` is a message for the user that says the compaction failed, as "Compaction failed: Nothing to compact". */
     | { type: "compaction"; phase: "end"; outcome: "done" | "aborted" | "failed"; tokensBefore?: number; tokensAfter?: number; error?: string }
     | { type: "retry"; phase: "start"; attempt: number; maxAttempts: number | null; delayMs: number; error: string }
     | { type: "retry"; phase: "end"; success: boolean; attempt: number | null; error?: string }

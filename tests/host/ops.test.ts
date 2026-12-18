@@ -312,3 +312,58 @@ test("shutdown: bye, registry cleared, the Pi process group gone, the host exits
   assert.ok(!existsSync(lockPath(file)));
   h.artifact("shutdown");
 });
+
+const compactionNotices = (x: any) => x.items.filter((i: any) => i.kind === "notice" && i.source === "compaction").map((i: any) => [i.level, i.text]);
+const compactionToasts = (x: any) => x.toasts.filter((t: any) => /Compaction/.test(t.text));
+
+test("a cancelled compaction shows one notice, and its late error doesn't touch the next compaction", async () => {
+  // Pi answers the cancelled compaction 200 ms after its compaction_end, when the next compaction has started.
+  const h = await startHost({ name: "compact-cancel", speed: 4, scenario: { compactMs: 4000, compactReplyDelayMs: 800 } });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    await c.req("send", { text: "/compact" });
+    await c.waitFor((x) => x.state.phase === "compacting", 2000, "compacting");
+    await c.req("abort");
+    await c.waitFor((x) => x.state.phase === "idle", 2000, "cancelled");
+    await c.req("send", { text: "/compact" });
+    await c.waitFor((x) => x.state.phase === "compacting", 2000, "compacting again");
+    await sleep(400);
+    assert.equal(c.state.phase, "compacting", "the late error leaves the next compaction alone");
+    await c.req("abort");
+    await c.waitFor((x) => x.state.phase === "idle", 2000, "cancelled again");
+    await sleep(400);
+    assert.deepEqual(compactionNotices(c), [["info", "Compaction cancelled."], ["info", "Compaction cancelled."]]);
+    assert.deepEqual(compactionToasts(c), []);
+  } finally {
+    await h.stop();
+  }
+});
+
+test("a failed compaction shows one notice that says once that it failed", async () => {
+  const h = await startHost({ name: "compact-fail", speed: 4, scenario: { compactError: "Nothing to compact (session too small)" } });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    await c.req("send", { text: "/compact" });
+    await c.waitFor((x) => compactionNotices(x).some(([level]: string[]) => level === "error"), 2000, "failed");
+    await sleep(200);
+    assert.deepEqual(compactionNotices(c), [["error", "Compaction failed: Nothing to compact (session too small)"]]);
+    assert.deepEqual(compactionToasts(c), []);
+    assert.equal(c.state.phase, "idle");
+  } finally {
+    await h.stop();
+  }
+});
+
+test("a failed automatic compaction shows pi's message as it is", async () => {
+  const error = "Auto-compaction failed: the model is unavailable";
+  const h = await startHost({ name: "compact-auto-fail", speed: 4, scenario: { timers: [{ after: 300, steps: [{ compaction: { reason: "threshold", error } }] }] } });
+  try {
+    const c = h.client;
+    await c.waitFor((x) => compactionNotices(x).some(([level]: string[]) => level === "error"), 10_000, "failed");
+    assert.deepEqual(compactionNotices(c), [["error", error]]);
+  } finally {
+    await h.stop();
+  }
+});

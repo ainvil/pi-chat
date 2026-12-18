@@ -184,6 +184,11 @@ export class Chat {
   private heldSending = false;
   private retryNotice: string | null = null;
   private compactionNotice: string | null = null;
+  /**
+   * The compact requests that the agent hasn't answered, oldest first. A request's `ended` is set when the agent reports
+   * the end of its compaction. That report already shows how the compaction ended, so the request's error is not shown again.
+   */
+  private compactRequests: { ended: boolean }[] = [];
   private onceRun = new Map<string, number>(); // notice key -> the run it was shown in
   private runSeq = 0;
   /** The session changes under way (see changingSession): how many there are, and the notices and composer texts that wait for their end. */
@@ -895,11 +900,13 @@ export class Chat {
       ? `Compacted the conversation: ${Math.round((ev.tokensBefore ?? 0) / 1000)}k → ${Math.round((ev.tokensAfter ?? 0) / 1000)}k tokens.`
       : ev.outcome === "aborted"
         ? "Compaction cancelled."
-        : `Compaction failed: ${ev.error ?? "unknown error"}`;
+        : ev.error ?? "Compaction failed.";
     const level = ev.outcome === "failed" ? "error" : "info";
     if (this.compactionNotice) this.timeline.updateNotice(this.compactionNotice, { text, level });
     else this.timeline.addNotice(level, "compaction", text);
     this.compactionNotice = null;
+    const request = this.compactRequests.find((r) => !r.ended);
+    if (request) request.ended = true;
     this.set({ phase: this.runActive ? "working" : "idle" });
     this.refreshStats();
     if (!this.runActive && this.held.length) this.drainHeld();
@@ -1412,12 +1419,18 @@ export class Chat {
     await this.afterChanges();
     const agent = this.requireAgent();
     if (this.runActive) throw new Error("Wait until Pi is done, or press Esc, before compacting.");
-    agent.compact(instructions).catch((e) => {
-      if (this.state.phase === "compacting") this.set({ phase: "idle" });
-      this.drainHeld();
-      this.toast("error", `Compaction failed: ${errText(e)}`);
-      if (!this.compactionNotice) this.notice("error", `Compaction failed: ${errText(e)}`);
-    });
+    // The agent may answer after the next compaction has started. The flag tells whether this request's compaction has ended.
+    const request = { ended: false };
+    this.compactRequests.push(request);
+    agent.compact(instructions)
+      .catch((e) => {
+        if (request.ended) return;
+        if (this.state.phase === "compacting") this.set({ phase: "idle" });
+        this.drainHeld();
+        this.toast("error", `Compaction failed: ${errText(e)}`);
+        if (!this.compactionNotice) this.notice("error", `Compaction failed: ${errText(e)}`);
+      })
+      .finally(() => this.compactRequests.splice(this.compactRequests.indexOf(request), 1));
   }
 
   /**
