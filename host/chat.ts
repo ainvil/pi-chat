@@ -1165,7 +1165,8 @@ export class Chat {
       if (d.disposition === "handled") {
         undo();
         // The command put Pi on another session (an extension's `ctx.newSession()`): the chat shows that one, as after /new.
-        if (d.sessionChanged) await this.afterSessionChange();
+        // If another chat holds that session, the chat has stopped Pi and shows why instead (the "session" event).
+        if (d.sessionChanged && this.adapter.alive) await this.afterSessionChange();
         // An extension command answered without a run: no settle will send the next follow-up.
         this.drainHeld();
       }
