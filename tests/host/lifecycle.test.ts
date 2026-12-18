@@ -290,6 +290,62 @@ test("a session change that an extension cancels, or that fails, leaves what ext
   }
 });
 
+// What an extension shows in the timeline or puts into the composer, as a step of the fake Pi.
+const notify = (message: string, notifyType = "info") => ({ ui: { method: "notify", message, notifyType } });
+const editorText = (t: string) => ({ ui: { method: "set_editor_text", text: t } });
+const extensionNotices = (c: ChatClient) => c.items.filter((i) => i.kind === "notice" && i.source !== "host").map((i) => i.text);
+
+test("after /new, /resume and /fork, the chat shows the notices, errors and composer text of the new session's extensions", async () => {
+  // The extensions of every session show a notice, fail and fill the composer as they start, and show another notice later.
+  // The old session's show a notice as they end. Pi's terminal UI doesn't show that one in the new session either.
+  const start = [notify("Found 3 rules"), { extensionError: { path: "/ext/rules.ts", event: "session_start", error: "no rules folder" } }, editorText("draft")];
+  const h = await startHost({ name: "ext-notices-session", scenario: {
+    startup: start, sessionStart: start,
+    sessionStarted: [{ wait: 50 }, notify("Indexed 12 files")],
+    // The wait keeps Pi on the old session until the host has asked which one it is on.
+    sessionShutdown: [notify("Saved the notes", "warning"), { wait: 200 }],
+  } });
+  const expected = ["Found 3 rules", "Extension error in rules.ts (session_start): no rules folder", "Indexed 12 files"];
+  try {
+    const c = h.client;
+    await c.waitFor((x) => idle(x) && x.state.editorText === "draft", 10_000, "started");
+    assert.deepEqual(extensionNotices(c), expected.slice(0, 2));
+    await c.req("send", { text: "hello" });
+    await c.waitFor((x) => idle(x) && x.items.some((i) => i.kind === "assistant"), 5000, "answered");
+    const first = c.state.sessionFile;
+    const changes: [string, () => Promise<unknown>][] = [
+      ["/new", () => c.req("new_session")],
+      ["/resume", () => c.req("switch_session", { path: first })],
+      ["/fork", async () => c.req("fork", { point: (await c.req("fork_points")).points[0].id })],
+    ];
+    for (const [how, change] of changes) {
+      await c.req("ack_editor_text");
+      await c.waitFor((x) => x.state.editorText === null, 5000, `composer text taken before ${how}`);
+      await change();
+      await c.waitFor((x) => extensionNotices(x).length >= 3, 5000, `the later notice after ${how}`);
+      // The history comes first: after /resume, the first session's own notices are in it.
+      assert.deepEqual(extensionNotices(c).slice(-3), expected, `after ${how}`);
+      assert.ok(!extensionNotices(c).includes("Saved the notes"), `${how}: the old session's notice goes with it`);
+      assert.equal(c.state.editorText, "draft", `${how}: the composer text`);
+    }
+  } finally {
+    await h.stop();
+  }
+});
+
+test("a session change that an extension cancels leaves the notice it showed", async () => {
+  const h = await startHost({ name: "ext-notice-cancel", scenario: { cancelNewSession: true, sessionBefore: [notify("Commit your changes first", "warning")] } });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    await assert.rejects(c.req("new_session"), /cancelled the new session/);
+    await c.waitFor((x) => extensionNotices(x).length > 0, 5000, "the notice");
+    assert.deepEqual(extensionNotices(c), ["Commit your changes first"]);
+  } finally {
+    await h.stop();
+  }
+});
+
 test("an autonomous run: adopted, labelled by its cause, retry and compaction inside it", async () => {
   const h = await startHost({ name: "autonomous", scenario: "autonomous.json", speed: 1 });
   try {

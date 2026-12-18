@@ -590,6 +590,7 @@ function runScenario() {
       open();
       if (scenario.sessionStart) await runSteps(scenario.sessionStart, makeCtx("extension"));
       reply();
+      if (scenario.sessionStarted) await runSteps(scenario.sessionStarted, makeCtx("extension"));
     });
   }
 
@@ -732,7 +733,8 @@ function runScenario() {
       S.lastUsage = null;
       respond(rec.id, "compact", result);
     },
-    new_session(rec) {
+    async new_session(rec) {
+      if (scenario.sessionBefore) await runSteps(scenario.sessionBefore, makeCtx("extension"));
       if (scenario.cancelNewSession) return respond(rec.id, "new_session", { cancelled: true });
       changeSession(() => {
         S.sessionName = null;
@@ -753,10 +755,11 @@ function runScenario() {
     get_fork_messages(rec) {
       respond(rec.id, "get_fork_messages", { messages: forkEntries().filter((e) => e.message.role === "user").map((e) => ({ entryId: e.id, text: textOfContent(e.message.content) })) });
     },
-    fork(rec) {
+    async fork(rec) {
       const entries = forkEntries();
       const i = entries.findIndex((e) => e.id === rec.entryId && e.message.role === "user");
       if (i < 0) return respond(rec.id, "fork", undefined, `Entry not found: ${rec.entryId}`);
+      if (scenario.sessionBefore) await runSteps(scenario.sessionBefore, makeCtx("extension"));
       if (scenario.cancelFork) return respond(rec.id, "fork", { text: "", cancelled: true });
       changeSession(() => {
         const parent = S.sessionFile;

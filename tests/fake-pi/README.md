@@ -48,7 +48,8 @@ Behaviour that mirrors Pi 1.5:
 - Steering is delivered at the next turn: `queue_update` with the queue emptied, then a user message. The next turn starts when an `assistant` step follows a tool call. Steering left at the end of a run, then follow-ups, each get another turn in the same run, answered by the next matching prompt script.
 - `abort` interrupts the current step (waits, streaming, a running tool, a dialog). An open tool ends with `isError: true` and "Command aborted"; a streaming message ends with `stopReason: "aborted"`. After tool calls, like Pi 1.5, an empty assistant message follows with `stopReason: "error"` and `errorMessage: "This operation was aborted"`. Then come `turn_end`, `agent_end` and `agent_settled {aborted:true}`. The `abort` reply comes after the settle. Like Pi, messages still queued after an abort start a new run, which is why a client sends `clear_queue` first.
 - If a run is going, `new_session`, `switch_session` and `fork` abort it and wait until it settles. Its last messages then stay in its own session, as with Pi.
-- On `new_session`, `switch_session` or `fork`, fake-pi plays the scenario's `sessionShutdown`, opens the new session, plays `sessionStart`, and only then replies. As with Pi, it answers other commands meanwhile, so `get_state` names the old session until the new one is open.
+- On `new_session` or `fork`, fake-pi first plays the scenario's `sessionBefore`, then cancels the command if `cancelNewSession` or `cancelFork` says so.
+- On `new_session`, `switch_session` or `fork`, fake-pi plays the scenario's `sessionShutdown`, opens the new session, plays `sessionStart`, and only then replies. After the reply, it plays `sessionStarted`. As with Pi, it answers other commands meanwhile, so `get_state` names the old session until the new one is open.
 - `compact` emits `compaction_start {reason:"manual"}` and `compaction_end`, then replies with the result.
 - `set_session_name` emits `session_info_changed`.
 - A model's thinking levels follow from its `reasoning` and `thinkingLevelMap`, as in Pi.
@@ -78,6 +79,8 @@ Behaviour that mirrors Pi 1.5:
   "timers": [{"after": 300, "steps": [Step, ...]}],  // after startup; use {"run": [...]} for an autonomous run
   "sessionShutdown": [Step, ...],           // what the old session's extensions do as new_session, switch_session or fork ends them
   "sessionStart": [Step, ...],              // what the new session's extensions do as they start, before the reply to that command
+  "sessionStarted": [Step, ...],            // what the new session's extensions do after the reply, as with work they don't wait for
+  "sessionBefore": [Step, ...],             // what the extensions do before new_session or fork, before an extension can cancel it
   "prompts": [{"match": "regex", "once": true, "steps": [Step, ...]}],  // the first unused match runs
   "default": [Step, ...],                   // when no prompt matches
   "extensionCommands": {"name": [Step, ...]},  // "/name args" → disposition handled; "{args}" is replaced by args
