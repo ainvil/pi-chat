@@ -1,7 +1,7 @@
 // One chat: supervises Pi through its adapter (providers/pi/adapter.ts), turns
 // normalized events into ChatState + Items, runs ops.
 import { mkdirSync, writeFileSync, rmSync, readFileSync, existsSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { execFile } from "node:child_process";
 import { commandLines, programName, unwrapEnv } from "./process.ts";
 import { randomUUID } from "node:crypto";
@@ -14,7 +14,8 @@ import { splitSkills, typedText } from "./skill.ts";
 import { parseHcEnvelope } from "./sender.ts";
 import type { SkillLead, SkillRef } from "./skill.ts";
 import type { Command } from "./commands.ts";
-import { takeLock, releaseLock, readLock, pidAlive, processRuns, processStamp, readRegistry, servesChat } from "./registry.ts";
+import { takeLock, releaseLock, lockHolder, pidAlive, processStamp, readRegistry } from "./registry.ts";
+import type { LockInfo } from "./registry.ts";
 import { ChatClient } from "./client.ts";
 import { FileIndex } from "./files.ts";
 import { GitWatch } from "./git.ts";
@@ -45,6 +46,7 @@ export type Phase = "starting" | "idle" | "working" | "compacting" | "handoff" |
 export type Handoff = { argv: string[]; terminal: string | null; since: number };
 /** Another live process holds the session's lock. Its `chat` and `terminal` come from the lock: a process outside any chat has no `chat`. */
 export type Conflict = { chat: string | null; terminal: string | null; pid: number };
+const conflictWith = (l: LockInfo | null): Conflict | null => l && { chat: l.chat ?? null, terminal: l.terminal ?? null, pid: l.pid };
 export type Dialog = {
   id: string; method: "select" | "confirm" | "input" | "editor"; title: string;
   message?: string; options?: { id: string; text: string }[]; placeholder?: string; prefill?: string; timeoutAt?: number;
@@ -351,7 +353,7 @@ export class Chat {
   }
 
   /**
-   * Starts the agent on `sessionFile`, unless another live process holds its lock (phase "conflict").
+   * Starts the agent on `sessionFile`, unless the chat can't have that session (`refuse`).
    * The new agent starts only once the last one is gone, because two would write the same session.
    */
   start(sessionFile: string | null = this.state.sessionFile): void {
@@ -365,31 +367,26 @@ export class Chat {
         r();
       }));
     }
-    const conflict = sessionFile ? this.lockHolder(sessionFile) : null;
-    if (conflict) {
-      this.enterConflict(sessionFile!, conflict);
-      return;
-    }
+    const refusal = this.setLock(sessionFile, stopped); // before the agent opens the session: another chat may start on it right now
+    if (refusal) return this.refuse(sessionFile!, refusal);
     this.set({ phase: "starting", error: null, sessionFile, conflict: null, historyPending: sessionFile !== null });
+    // The run or the error that Herdr shows is over: the stopped Pi's events don't reach onEvent() to say so.
+    this.terminalState("idle");
     this.warm = warmRender().catch((e) => this.opts.log(`render warm-up failed: ${errText(e)}`)); // while the agent starts
     void this.boot(gen, sessionFile, stopped);
   }
 
   // ---------------------------------------------------------------- one writer per session
 
-  /**
-   * Another live host holding the session lock: its pid runs, with the start time the lock
-   * recorded (a host that died leaves its lock; its pid may go to another process). One of this
-   * same chat counts too: a chat has one host (claim.ts), so a live one that isn't this process is
-   * a second writer (the mod's orphan sweep ends it). This host didn't see its claim, because it's
-   * in another state folder or somebody deleted it. If such a lock records no start time (`ps`
-   * couldn't say), its pid must still run this chat's host (its command line).
-   */
-  private lockHolder(file: string): Conflict | null {
-    const l = readLock(file);
-    if (!l || !Number.isInteger(l.pid) || l.pid === process.pid || !processRuns(l.pid, l.stamp)) return null;
-    if (l.chat === this.opts.chat && !l.stamp && !servesChat(l.pid, this.opts.chat)) return null;
-    return { chat: l.chat ?? null, terminal: l.terminal ?? null, pid: l.pid };
+  /** The chat can't have the session `file`. Its phase becomes "conflict" if another live process holds the lock, and "error" if the lock can't be taken. No agent may still run. */
+  private refuse(file: string, why: Conflict | Error): void {
+    if (!(why instanceof Error)) return this.enterConflict(file, why);
+    this.opts.log(why.message);
+    if (file !== this.state.sessionFile) this.replaceTimeline(this.newTimeline());
+    this.set({ sessionFile: file, conflict: null });
+    this.fatal(why.message);
+    this.onTerminalState("error", why.message);
+    this.readyResolve?.();
   }
 
   private enterConflict(file: string, c: Conflict): void {
@@ -420,7 +417,7 @@ export class Chat {
   async takeOver(): Promise<void> {
     const file = this.state.sessionFile;
     if (this.state.phase !== "conflict" || !file) throw new Error("Nothing to take over: no other chat has this session.");
-    const c = this.lockHolder(file) ?? this.state.conflict;
+    const c = conflictWith(lockHolder(file, this.opts.chat)) ?? this.state.conflict;
     if (c && pidAlive(c.pid)) {
       if (!c.chat) throw new Error(`${this.conflictText(c)} Quit it there, then use resume.`);
       await this.closeOtherChat(c);
@@ -536,16 +533,33 @@ export class Chat {
     this.replaceTimeline(t, { historyPending: false });
   }
 
-  private setLock(file: string | null): void {
-    if (file === this.lockedFile) return;
-    if (this.lockedFile) releaseLock(this.lockedFile);
-    this.lockedFile = file;
-    if (file) {
-      const stamp = processStamp(process.pid);
-      const other = takeLock(file, { pid: process.pid, chat: this.opts.chat, terminal: this.opts.terminal, startedAt: Date.now(), stamp: stamp === "gone" ? null : stamp });
-      if (other) this.notice("warning", `This session is also open in another chat (pid ${other.pid}${other.terminal ? `, terminal ${other.terminal}` : ""}). Two writers can corrupt it.`);
+  /** Takes the session's lock, unless another live process holds it: returns that one. Throws if the lock can't be taken. */
+  private takeLock(file: string): Conflict | null {
+    const stamp = processStamp(process.pid);
+    try {
+      return conflictWith(takeLock(file, { pid: process.pid, chat: this.opts.chat, terminal: this.opts.terminal, startedAt: Date.now(), stamp: stamp === "gone" ? null : stamp }));
+    } catch (e) {
+      throw new Error(`Can't open this session, because the chat can't lock it: ${errText(e)}`, { cause: e });
     }
+  }
+
+  /** The chat goes on to `file`: lets go of its last session's lock, once `lastGone` resolves, and takes this one's. Returns what is in the way: the other live process that holds the lock, or the error. */
+  private setLock(file: string | null, lastGone?: Promise<unknown>): Conflict | Error | null {
+    if (file === this.lockedFile) return null;
+    const last = this.lockedFile;
+    this.lockedFile = null;
+    // The last agent may still write its session until it is gone, so the chat holds that lock until then.
+    if (last && lastGone) void lastGone.then(() => this.lockedFile !== last && releaseLock(last));
+    else if (last) releaseLock(last);
     this.opts.onSessionFile?.(file);
+    if (!file) return null;
+    try {
+      const other = this.takeLock(file);
+      if (!other) this.lockedFile = file;
+      return other;
+    } catch (e) {
+      return e as Error;
+    }
   }
 
   releaseLock(): void {
@@ -698,11 +712,14 @@ export class Chat {
         this.set({ editorText: ev.text });
         return;
       case "session": {
-        const patch: Partial<ChatState> = {};
-        if (ev.name !== undefined) patch.sessionName = ev.name;
-        if (ev.file !== undefined) patch.sessionFile = ev.file;
-        this.set(patch);
-        if (ev.file !== undefined) this.setLock(ev.file);
+        if (ev.name !== undefined) this.set({ sessionName: ev.name });
+        if (ev.file === undefined) return;
+        const refusal = this.setLock(ev.file);
+        if (!refusal) return this.set({ sessionFile: ev.file });
+        // Pi opened this session by itself: an extension's command or the user's Pi arguments (`--continue`) made it do so.
+        void this.stopAgent().then((last) => {
+          if (last) this.refuse(ev.file!, refusal); // else another agent has started meanwhile (`resume`)
+        });
         return;
       }
       case "model":
@@ -1337,7 +1354,10 @@ export class Chat {
     if (this.state.phase === "conflict") {
       this.replaceTimeline(this.newTimeline());
       this.start(null);
-      return this.whenStarted();
+      await this.whenStarted();
+      const phase = this.state.phase as Phase; // start() changed it
+      if (phase === "conflict") throw new Error("Pi opened a session that another chat has, instead of a new one. The arguments in `pi.args` make it do so.");
+      return;
     }
     const agent = this.requireAgent();
     if (this.runActive) await this.abort();
@@ -1346,22 +1366,27 @@ export class Chat {
   }
 
   async switchSession(path: string): Promise<void> {
-    if (!path) throw new Error("switch_session needs `path`");
+    // The lock goes beside this file, so Pi must not read the path as another one (a relative path, `~` or a `file:` URL).
+    if (resolve(path) !== path) throw new Error(`switch_session needs \`path\`, the session's absolute path, not "${path}"`);
     if (this.state.phase === "conflict") {
       if (path !== this.state.sessionFile) this.replaceTimeline(this.newTimeline());
       this.start(path);
       return this.whenStarted();
     }
     const agent = this.requireAgent();
-    const conflict = path === this.state.sessionFile ? null : this.lockHolder(path);
+    const conflict = this.takeLock(path); // before Pi opens it, as in start()
     if (conflict) {
       if (this.runActive) await this.abort();
       if (!(await this.stopAgent())) throw new Error(REPLACED);
       this.enterConflict(path, conflict);
       return;
     }
-    if (this.runActive) await this.abort();
-    await agent.switchSession(path);
+    try {
+      if (this.runActive) await this.abort();
+      await agent.switchSession(path);
+    } finally {
+      if (path !== this.lockedFile) releaseLock(path); // Pi didn't open it
+    }
     await this.afterSessionChange();
   }
 

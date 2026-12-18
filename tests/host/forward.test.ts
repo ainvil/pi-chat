@@ -41,6 +41,8 @@ let listed: Ran = { code: 0, stdout: JSON.stringify({ machines }), stderr: "" };
  * the background would block it. An `ssh` gets this test's config in place of ~/.ssh/config.
  */
 function exec(command: string, args: string[], { cwd = dir, timeout = 30_000 } = {}): Promise<Ran> {
+  // forward.js runs ssh through `sh -c 'exec "${PI_CHAT_SSH:-ssh}" "$@"' ssh <args>`.
+  if (command === "/bin/sh" && args[2] === "ssh") [command, args] = ["ssh", args.slice(3)];
   if (args.includes("-W")) {
     hooks.beforeCheck();
     timeout = answerTimeout ?? timeout;
@@ -66,11 +68,11 @@ const hc = async (args: string[]): Promise<Ran> => {
   return listed;
 };
 
-// What the mod takes from the app, and from connection.js, which itself needs much more of the app.
+// What the mod takes from the app, and from util.js, which itself needs much more of the app.
 Object.assign(globalThis, { standIns: { exec, hc, stateDir: () => stateDir } });
 registerHooks({
   resolve: (specifier, context, next) =>
-    specifier === "herdr" || specifier === "./connection.js"
+    specifier === "herdr" || specifier === "./util.js"
       ? { url: "data:text/javascript,export const { exec, hc, stateDir } = globalThis.standIns;", shortCircuit: true }
       : next(specifier, context),
 });
