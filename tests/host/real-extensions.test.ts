@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { idle, sleep } from "./harness.ts";
 import { extension, PI_ARGS, piMissing, start } from "./real-pi.ts";
 
-const globalRoot = () => spawnSync("npm", ["root", "--global"], { encoding: "utf8" }).stdout.trim();
+const globalRoot = () => spawnSync("npm", ["root", "--global"], { encoding: "utf8" }).stdout?.trim() ?? "";
 const SUBAGENTS = process.env.PI_SUBAGENTS ?? join(globalRoot(), "@tintinweb", "pi-subagents");
 const PROCESSES = process.env.PI_PROCESSES ?? join(globalRoot(), "@aliou", "pi-processes");
 
@@ -94,7 +94,7 @@ test("a subagent that is resumed in the foreground", opts, async (t) => {
 
 test("a process that ignores its stop signal, until /ps:kill ends it", opts, async (t) => {
   const { c, send, settled, shows } = await chat(t);
-  await send(startProcess("stubborn", "trap '' TERM; while true; do sleep 0.2; done"), bash("sleep 1"), { tool: "process", args: { action: "stop", id: "$PROC" } });
+  await send(startProcess("stubborn", "trap '' TERM; for i in $(seq 300); do sleep 0.2; done"), bash("sleep 1"), { tool: "process", args: { action: "stop", id: "$PROC" } });
   await shows({ processes: ["stubborn · running"] });
   await shows({ processes: ["stubborn · stopping"] });
   await shows({ processes: ["stubborn · did not stop in time"] });

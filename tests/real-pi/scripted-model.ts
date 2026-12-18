@@ -1,4 +1,4 @@
-// A pi extension with a model for tests/host/real-pi.test.ts.
+// A pi extension with a model for the tests that start the real pi (tests/host/real-pi.ts).
 // The model needs neither a login nor the network: the message says what it does.
 // A message is a script if each of its lines is `<step> {json}`:
 //
