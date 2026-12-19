@@ -127,7 +127,7 @@ async function checkOrOpen(server) {
   throw new Error(errorText(r, "ssh"));
 }
 
-// Server id → a connection that a chat is opening: {done, error}. Chats that connect at the same moment wait for that
+// Server id → a connection that a chat is opening: {at, done, error}. Chats that connect at the same moment wait for that
 // one: a second ssh would find the socket taken, and hang until its time limit.
 // A chat never awaits a promise of another chat. Herdr would count what the waiting chat does from then on as work of
 // the other one, and would stop it once the person closes the other chat's tab.
@@ -139,14 +139,14 @@ const OPENING_MAX = 95_000; // ms that an opening can take: three ssh calls (che
 async function openConnection(server, cx) {
   const other = openings.get(server.id);
   if (other) {
-    for (let waited = 0; !other.done && waited < OPENING_MAX; waited += OPENING_POLL) await cx.sleep(OPENING_POLL);
+    while (!other.done && Date.now() - other.at < OPENING_MAX) await cx.sleep(OPENING_POLL);
     if (other.error) throw other.error;
     if (other.done) return;
     // The other chat was closed while it opened the connection, so its opening never ends.
     if (openings.get(server.id) === other) openings.delete(server.id);
     return openConnection(server, cx);
   }
-  const opening = { done: false, error: null };
+  const opening = { at: Date.now(), done: false, error: null };
   openings.set(server.id, opening);
   try {
     await checkOrOpen(server);

@@ -202,10 +202,19 @@ test("a chat that is closed while it opens the connection doesn't keep the other
   t.after(() => (hooks.closeChat = () => false));
   void withForward("box", port, () => assert.fail("the closed chat connected"));
   while (!closed) await sleep(10);
-  let waits = 0;
-  const chat = await withForward("box", port, connect, () => (waits++, sleep(0))); // this chat's 95 s pass quickly
-  assert.ok(waits > 100, `it waited for the other chat: ${waits}`);
+  let waited = 0;
+  const now = Date.now;
+  t.mock.method(Date, "now", () => now() + waited);
+  const chat = await withForward("box", port, connect, (ms) => ((waited += ms), sleep(0))); // its 95 s pass quickly
+  assert.ok(waited > 90_000 && waited < 96_000, `it waited for the other chat: ${waited} ms`);
   assert.equal(await say(chat, "hi"), "host: hi");
+
+  await askSsh("box", "exit");
+  closed = 0;
+  void withForward("box", port, () => assert.fail("the closed chat connected"));
+  while (!closed) await sleep(10);
+  waited += 3_600_000; // the next chat comes an hour later
+  await withForward("box", port, connect, () => assert.fail("it waits for a chat that is long gone"));
 });
 
 test("the forward ends once the chat is connected, and the chat stays connected", options, async (t) => {
