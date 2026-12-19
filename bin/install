@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs or updates pi-chat from a checkout of this repo (README "Install").
+# Installs or updates pi-chat, from a checkout of this repo or from the archive of a release (README "Install").
 # The host and the pi extensions go to a server over SSH, then the mods go into the Herdr app on this computer.
 # Runs with macOS's bash 3.2.
 set -euo pipefail
@@ -10,7 +10,7 @@ Usage: bin/install [--main] [--node <path>] [--pi <path>] <server>
 
 Installs the newest release of pi-chat: the chat host and the pi extensions
 on <server>, then the mods in the Herdr app on this computer. Run it again
-to update.
+to update. In the archive of a release, it installs that release.
 
   <server>       the server, as ssh reaches it, such as me@devbox
   --main         install the current main instead of the newest release
@@ -47,6 +47,10 @@ done
 [ -n "$SERVER" ] || { usage >&2; exit 2; }
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
+# The archive of a release names its version in this file, and has its npm packages (bin/pack).
+ARCHIVE=
+[ ! -f "$REPO/VERSION" ] || ARCHIVE=$(cat "$REPO/VERSION")
+[ -z "$ARCHIVE" ] || [ -z "$MAIN" ] || die "--main needs a checkout of pi-chat, and this is the archive of release $ARCHIVE."
 APP_HOME=${HERDR_APP_HOME:-$HOME/.config/herdr-app}
 # The chat reaches a server with the same program (herdr-app/mods/chat/forward.js).
 SSH=${PI_CHAT_SSH:-ssh}
@@ -87,9 +91,11 @@ else
     problems+=("The Herdr app is version ${v:-unknown}. pi-chat needs $APP_MIN or later.")
   fi
 fi
-for tool in git npm; do
-  command -v "$tool" >/dev/null || problems+=("This computer has no $tool. The install needs it to build pi-chat.")
-done
+if [ -z "$ARCHIVE" ]; then
+  for tool in git npm; do
+    command -v "$tool" >/dev/null || problems+=("This computer has no $tool. The install needs it to build pi-chat.")
+  done
+fi
 
 # The server's Node and pi, as absolute paths, and their versions.
 # A command over ssh often lacks the PATH of an interactive shell, so the lookup runs in a login shell.
@@ -132,7 +138,10 @@ if [ ${#problems[@]} -gt 0 ]; then
 fi
 
 # --- what to install ---------------------------------------------------------------------------------------------
-if [ -n "$MAIN" ]; then
+if [ -n "$ARCHIVE" ]; then
+  VERSION=$ARCHIVE
+  LABEL="pi-chat $VERSION"
+elif [ -n "$MAIN" ]; then
   git -C "$REPO" fetch --quiet origin main
   REF=origin/main
   VERSION=
@@ -146,12 +155,17 @@ else
 fi
 echo "Installing $LABEL on $SERVER and in $APP_HOME"
 
-WORK=$(mktemp -d)
-trap 'rm -rf "$WORK"' EXIT
-mkdir "$WORK/tree"
-git -C "$REPO" archive "$REF" | tar -xf - -C "$WORK/tree"
-(cd "$WORK/tree" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund >"$WORK/npm.log" 2>&1) ||
-  { cat "$WORK/npm.log" >&2; die "npm ci failed. Nothing was changed."; }
+if [ -n "$ARCHIVE" ]; then
+  TREE=$REPO
+else
+  WORK=$(mktemp -d)
+  trap 'rm -rf "$WORK"' EXIT
+  TREE=$WORK/tree
+  mkdir "$TREE"
+  git -C "$REPO" archive "$REF" | tar -xf - -C "$TREE"
+  (cd "$TREE" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund >"$WORK/npm.log" 2>&1) ||
+    { cat "$WORK/npm.log" >&2; die "npm ci failed. Nothing was changed."; }
+fi
 
 # --- the server --------------------------------------------------------------------------------------------------
 # Each install gets a folder of its own, because a running host loads some of its packages only when it first needs
@@ -163,7 +177,7 @@ git -C "$REPO" archive "$REF" | tar -xf - -C "$WORK/tree"
 STAMP="${VERSION:-main}-$(date -u +%Y%m%d%H%M%S)"
 STAGE=".local/share/pi-chat/installs/.new-$STAMP"
 # (COPYFILE_DISABLE: macOS's tar would add a ._ file of metadata for each file.)
-COPYFILE_DISABLE=1 tar -C "$WORK/tree" -cf - bin/herdr-chat-host host extension package.json node_modules |
+COPYFILE_DISABLE=1 tar -C "$TREE" -cf - bin/herdr-chat-host host extension package.json node_modules |
   "$SSH" "$SERVER" "mkdir -p $STAGE && tar -xf - -C $STAGE" || die "Copying the host to $SERVER failed. Nothing was changed."
 
 "$SSH" "$SERVER" sh -s <<EOF || die "The install on $SERVER failed. The chats keep the previous install."
@@ -213,6 +227,6 @@ fi
 EOF
 
 # --- this computer -----------------------------------------------------------------------------------------------
-"$WORK/tree/bin/copy-mods" "$WORK/tree" "$APP_HOME"
+"$TREE/bin/copy-mods" "$TREE" "$APP_HOME"
 
 echo "Installed $LABEL. A chat that is open now offers a restart, and its conversation stays."

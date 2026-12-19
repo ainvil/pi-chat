@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# pack <version> <out dir>: writes pi-chat-<version>.tar.gz and SHA256SUMS, the files of a release, from the commit checked out here.
+# The workflow `release` runs it, and install.sh at the top of this repo downloads both files.
+# The archive holds what bin/install copies, with the npm packages, so an install needs neither git nor npm.
+# The packages are plain JavaScript, so one archive fits every computer.
+set -euo pipefail
+[ $# -eq 2 ] || { echo "usage: pack <version> <out dir>" >&2; exit 2; }
+version=$1
+mkdir -p "$2"
+out=$(cd "$2" && pwd)
+repo=$(cd "$(dirname "$0")/.." && pwd)
+name=pi-chat-$version
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+git -C "$repo" archive --prefix="$name/" HEAD \
+  bin host extension herdr-app/mods package.json package-lock.json README.md LICENSE | tar -xf - -C "$work"
+(cd "$work/$name" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund >&2)
+# The script bin/install takes the version from this file. A checkout doesn't have it.
+echo "$version" >"$work/$name/VERSION"
+COPYFILE_DISABLE=1 tar -C "$work" -czf "$out/$name.tar.gz" "$name"
+cd "$out"
+if command -v sha256sum >/dev/null; then sha256sum "$name.tar.gz"; else shasum -a 256 "$name.tar.gz"; fi >SHA256SUMS
+echo "$out/$name.tar.gz"

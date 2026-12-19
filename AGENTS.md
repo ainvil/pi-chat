@@ -13,6 +13,8 @@ The [README](README.md) says what the code can do and how to install it.
   In the app, these mods are called `pi-chat` and `new-pi-chat`.
 - `herdr-app/types/`: Herdr's own types, for the type check of the mods.
 - `bin/herdr-chat-host`: the script that starts the host.
+- `install.sh`: downloads a release and runs its `bin/install`.
+  The script `bin/pack` makes the files that it downloads.
 - `extension/`: our two extensions for pi.
   One makes pi's own terminal UI respect a chat's lock on a session.
   The other lists the running subagents, workflows and processes in a chat.

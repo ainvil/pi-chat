@@ -17,25 +17,34 @@ For more about the host and the chat view, see [docs/dev/architecture.md](docs/d
 
 ## Install
 
-The script `bin/install` installs pi-chat from a checkout of this repo.
-Run it on the Mac, with the server that the chats run on:
+Run this on the Mac, with the server that the chats run on:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ainvil/pi-chat/main/install.sh | sh -s -- me@devbox
+```
+
+It downloads the newest [release](docs/dev/README.md#releases), checks it against the checksum of the release, and runs the `bin/install` in it.
+For another release, put `--version <version>` before the server.
+The Mac needs neither `git` nor `npm` for this.
+
+Release 0.1.0 has no download.
+To install it, or the current `main`, run `bin/install` from a checkout, which needs `git` and `npm`:
 
 ```sh
 git clone https://github.com/ainvil/pi-chat
-pi-chat/bin/install me@devbox
+pi-chat/bin/install --main me@devbox
 ```
 
-It installs the newest [release](docs/dev/README.md#releases).
-With `--main`, it installs the current `main` instead.
+Without `--main`, it installs the newest release.
 A release has passed the app tests on macOS and on Linux.
 A commit of `main` has passed the app tests only on Linux.
 
-The script needs `git` and `npm` on the Mac, and it does this:
+The script `bin/install` does this:
 
 1. It checks the versions of the Herdr app on the Mac, and of Node and pi on the server.
    It takes the `node` and `pi` that a login shell on the server finds, unless you name them with `--node` and `--pi`.
    If one is missing or too old, the script says so and changes nothing.
-2. It builds the release with its npm packages on the Mac.
+2. From a checkout, it builds pi-chat with its npm packages on the Mac. A downloaded release has them already.
 3. It copies the host to a new folder in `~/.local/share/pi-chat/installs/` on the server, so the server doesn't need access to this repo.
    It writes `config.json` in `~/.local/state/pi-chat` there, and removes the earlier installs that no running host uses.
 4. It copies the pi extension `pi-chat-subagents-processes.ts` to `~/.pi/agent/extensions/` on the server.
@@ -45,7 +54,7 @@ The script needs `git` and `npm` on the Mac, and it does this:
 The command palette then lists "New pi chat".
 The script doesn't change the chat's `settings.json` or Herdr's `keys.json`.
 
-To update, run the script again.
+To update, run the same command again.
 An open chat keeps running the host that it started with, and offers a restart, which keeps the conversation.
 
 ## A chat on a server

@@ -1,6 +1,6 @@
 name: release
-# Tests the chat view on macOS, then releases the tested commit under the given version.
-# Without a version it only runs the tests, on any branch (docs/dev/README.md, "Releases").
+# Tests the chat view on macOS, then releases the tested commit under the given version, with the archive that install.sh downloads.
+# Without a version it only runs the tests and packs an archive, on any branch (docs/dev/README.md, "Releases").
 run-name: ${{ inputs.version && format('release {0}', inputs.version) || format('macOS tests on {0}', github.ref_name) }}
 on:
   workflow_dispatch:
@@ -66,15 +66,43 @@ jobs:
           name: e2e-${{ matrix.suite }}-macOS-attempt-${{ github.run_attempt }}
           path: ~/.cache/herdr-chat-box
 
+  archive:
+    # The files of the release (bin/pack). The job can't write to the repo, because npm's packages pass through it.
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: bin/pack "${VERSION:-0.0.0}" dist
+        env:
+          VERSION: ${{ inputs.version }}
+      - name: check that the host starts from the archive
+        run: |
+          mkdir "$RUNNER_TEMP/archive"
+          tar -xzf dist/pi-chat-*.tar.gz -C "$RUNNER_TEMP/archive" --strip-components=1
+          "$RUNNER_TEMP/archive/bin/herdr-chat-host" build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: archive
+          path: dist
+          if-no-files-found: error
+
   release:
-    needs: e2e
+    needs: [e2e, archive]
     if: inputs.version
     runs-on: ubuntu-latest
     permissions:
       contents: write # for the tag and the release
     steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: archive
+          path: dist
       # GitHub refuses this (HTTP 403) if a workflow file has changed on main since the run started. Then start a new run.
-      - run: gh release create "v$VERSION" --target "$GITHUB_SHA" --generate-notes
+      - run: gh release create "v$VERSION" "dist/pi-chat-$VERSION.tar.gz" dist/SHA256SUMS --target "$GITHUB_SHA" --generate-notes
         env:
           VERSION: ${{ inputs.version }}
           GH_TOKEN: ${{ github.token }}

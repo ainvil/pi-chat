@@ -118,7 +118,7 @@ export function protocolGap(v, machine = null) {
   const works = typeof v === "number" && Number.isInteger(v) && Math.abs(v - PROTOCOL) <= 1;
   const hostOlder = !(typeof v === "number" && v > PROTOCOL); // a host that doesn't say its version is older than any that does
   const host = machine ? `the host on ${machine}` : "this chat's host";
-  const install = `run bin/install${machine ? ` ${machine}` : ""} from your pi-chat checkout`;
+  const install = `install pi-chat again${machine ? ` for ${machine}` : ""}`; // (from a checkout or a release: README "Install")
   const text = hostOlder
     ? works
       ? `${upper(host)} runs an older pi-chat than this computer. The chat works. To update the host, ${install}, then restart the chat.`
