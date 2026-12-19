@@ -1,6 +1,6 @@
 // Starts a chat with the real pi, for the tests that need it: real-pi.test.ts and real-extensions.test.ts.
 // A scripted model answers (tests/real-pi/scripted-model.ts), so these tests need neither a login nor the network.
-// CI installs the version of pi that .github/workflows/ci.yml names.
+// CI installs the version of pi that tests/real-pi/package.json names.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";

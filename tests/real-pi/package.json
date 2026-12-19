@@ -1,0 +1,12 @@
+{
+  "name": "real-pi",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The versions of pi and its extensions that CI tests with",
+  "dependencies": {
+    "@aliou/pi-processes": "0.14.0",
+    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@tintinweb/pi-subagents": "0.27.0"
+  }
+}
