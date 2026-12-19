@@ -16,7 +16,7 @@ trap 'rm -rf "$work"' EXIT
 git -C "$repo" archive --prefix="$name/" HEAD \
   bin host extension herdr-app/mods package.json package-lock.json README.md LICENSE | tar -xf - -C "$work"
 (cd "$work/$name" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund >&2)
-# bin/install takes the version from this file. A checkout doesn't have it.
+# The script bin/install takes the version from this file. A checkout doesn't have it.
 echo "$version" >"$work/$name/VERSION"
 COPYFILE_DISABLE=1 tar -C "$work" -czf "$out/$name.tar.gz" "$name"
 cd "$out"

@@ -1,4 +1,4 @@
-// install.sh and bin/install, from the archive of a release. The releases are on a web server of this test, the server is
+// Tests of install.sh and bin/install, from the archive of a release. The releases are on a web server of this test, the server is
 // a folder of this computer that a stand-in for ssh uses as the home folder, and Herdr and pi are stand-ins too.
 // The workflow `release` packs a real archive (bin/pack), so this test puts one together from the working copy.
 import { after, before, beforeEach, test } from "node:test";
