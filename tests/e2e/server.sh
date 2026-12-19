@@ -52,6 +52,7 @@ start_server() {
   SRV_HOME="$SRV/home"
   SRV_STATE="$SRV_HOME/.local/state/pi-chat"
   SRV_PI_LOG="$BASE/fake-pi-server.log"
+  rm -rf "$SRV" "$SRV_PI_LOG" # what an earlier flow of this run left
   mkdir -p "$SRV_HOME" "$SRV/state" "$SRV/config" "$SRV/data" "$SRV_STATE"
   python3 - "$SRV_ENV" "pcs${HC_SESSION#pce}" "$SRV" "$SRV_HOME" <<'PY'
 import json, sys

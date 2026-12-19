@@ -297,6 +297,7 @@ PY
   do_ tab.close --id "$(d 'd["place"]["tab"]')"
   # The host's pane watch reads the server's layout document. The sweep would take a minute, and it runs only in an open chat.
   expect '! srv hc get "${HOST_T#box/}" --json | grep -q "\"state\":\"live\""' "the host on the server ended with its chat's tab" 15
+  hc machine rm box >>"$LOG" 2>&1 || fail "hc machine rm box" # the flow two-macs adds a server of that name too
   srv_cleanup
   trap cleanup EXIT
 fi
