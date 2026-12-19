@@ -107,6 +107,33 @@ PY
   send_text "and again"
   expect '[ "$(phase)" = idle ] && [ "$(count_kind user)" -gt "$USERS" ]' "the chat still answers" 40
 
+  step "remote: a dropped file is copied to the server"
+  # A paste needs the Mac's clipboard, which is the person's own: tests/view/uploads.test.ts checks it with stand-ins.
+  UP="$BASE/uploads"; mkdir -p "$UP"
+  python3 - "$UP" <<'PY'
+import struct, sys, zlib
+chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+open(f"{sys.argv[1]}/shot.png", "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 40, 30, 8, 2, 0, 0, 0)) +
+    chunk(b"IDAT", zlib.compress((b"\0" + b"\xff\0\xff" * 40) * 30)) + chunk(b"IEND", b""))
+open(f"{sys.argv[1]}/notes.txt", "w").write("the notes")
+open(f"{sys.argv[1]}/large.bin", "wb").write(bytes(9 * 1024 * 1024))
+PY
+  cmd "drop:$UP/shot.png,$UP/notes.txt"
+  expect '[ "$(d "len(d[\"composer\"][\"chips\"])")" = 1 ] && [ "$(d "d[\"composer\"][\"pending\"]")" = 0 ]' "the image has its chip" 15
+  IMG=$(d 'd["composer"]["chips"][0]')
+  [[ "$IMG" == "$SRV_STATE/attachments/$CHAT/"* ]] && cmp -s "$IMG" "$UP/shot.png" && ok "the host on the server has its own copy ($IMG)" || fail "the chip's file is $IMG"
+  expect '[[ "$(d "d[\"composer\"][\"text\"]")" == @*notes.txt* ]]' "the text names the other file" 15
+  NOTES=$(d 'd["composer"]["text"].strip()[1:]')
+  [[ "$NOTES" == "$SRV/state/"* ]] && cmp -s "$NOTES" "$UP/notes.txt" && ok "by its path on the server ($NOTES)" || fail "the text names $NOTES"
+  if needs_frames "the chip's thumbnail"; then
+    expect '[ "$(d "d[\"composer\"][\"chipsDrawn\"][0]")" = thumbnail ]' "the chip shows the image's thumbnail" 15
+  fi
+  shot remote-upload 0.3
+  cmd click:chip-x:0
+  cmd clear
+  cmd "drop:$UP/large.bin"
+  expect '[[ "$(d "d[\"flash\"]")" == *"larger than 8 MB"* ]] && [ "$(d "d[\"composer\"][\"text\"]")" = "" ]' "a file of 9 MB isn't copied, and the chat names the limit" 10
+
   step "remote: the host on the server blocks on a dialog: Herdr's agents list, the tab's dot and a toast say so"
   do_ pane.focus --terminal "$SRV_T" # the person looks at another tab
   srv hc send "${HOST_T#box/}" "clean the build" >>"$LOG" 2>&1

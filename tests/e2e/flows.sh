@@ -603,7 +603,7 @@ EOF2
   cmd "type:what is in this picture"
   BEFORE=$(count_kind user)
   cmd focus; sleep 0.3; keys enter
-  expect '[ "$(d "d[\"flash\"]")" = "Attaching the pasted image…" ]' "Enter says the image is still being attached" 3
+  expect '[ "$(d "d[\"flash\"]")" = "Attaching the image…" ]' "Enter says the image is still being attached" 3
   [ "$(d 'd["composer"]["text"]')" = "what is in this picture" ] && [ "$(chips)" = 1 ] && [ "$(count_kind user)" = "$BEFORE" ] \
     && ok "nothing is sent; the text and the chip stay" || fail "composer $(d 'd["composer"]') after Enter"
   expect '[ "$(pending)" = 0 ]' "the image is saved" 6
