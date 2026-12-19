@@ -4,17 +4,18 @@ import { div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { appHome, hc, settings } from "herdr";
 import { hcError } from "./hcerror.js";
+import { boxPx, textPx } from "./sizes.js";
 
 export const MOD = "pi-chat"; // the folder: mods/pi-chat (also the pane title)
 /** This computer's state folder of the chat: the registries of its local hosts, debug dumps, the SSH sockets. */
 export const stateDir = () => `${appHome()}/data/pi-chat`;
-export const icon = (name, size = 14) => svg(`mods/${MOD}/icons/${name}.svg`).size(size).flex_none();
+export const icon = (name, size = 14) => svg(`mods/${MOD}/icons/${name}.svg`).size(textPx(size)).flex_none();
 // Herdr's own spinner (workspace-chrome/spinner.svg, spin(900)). On its own the
 // native spin repaints at ~8 fps (a 50° jump every ~120 ms: the "laggy" look); a
 // near-invisible native opacity loop on it (~30 fps) makes the window repaint
 // often enough for ~25 fps (23° steps). Measured: ~2.5 % app CPU while one shows.
 export const spinner = (size = 12, color) => {
-  const s = svg(`mods/${MOD}/icons/spinner.svg`).size(size).flex_none().spin(900).loop("opacity", { from: 0.97, to: 1, period: 1000 });
+  const s = svg(`mods/${MOD}/icons/spinner.svg`).size(textPx(size)).flex_none().spin(900).loop("opacity", { from: 0.97, to: 1, period: 1000 });
   return color ? s.text_color(color) : s;
 };
 
@@ -190,8 +191,8 @@ export function thumbnail(id, { path, size }, w, h, c) {
 
 // An image file image() can't show: its icon and name.
 export function fileChip(id, label, t) {
-  return h_flex().id(id).flex_none().h(26).px(8).gap(6).items_center().rounded(6).border_1().border_color(t.border)
-    .text_size(11.5).text_color(t.muted).child(icon("image", 12)).child(div().max_w(220).truncate().child(label));
+  return h_flex().id(id).flex_none().h(boxPx(26)).px(8).gap(6).items_center().rounded(6).border_1().border_color(t.border)
+    .text_size(textPx(11.5)).text_color(t.muted).child(icon("image", 12)).child(div().max_w(220).truncate().child(label));
 }
 
 // A folder for a list row: under home as ~/…, a long one as …/its last two parts.
@@ -230,7 +231,7 @@ export async function hcOutput(...args) {
 
 // A one-line label button.
 export function pill(id, label, t, { onClick = null, active = false, title = null } = {}) {
-  let el = h_flex().id(id).h(22).px(8).gap(5).items_center().rounded(6).text_size(12)
+  let el = h_flex().id(id).h(boxPx(22)).px(8).gap(5).items_center().rounded(6).text_size(textPx(12))
     .text_color(active ? t.foreground : t.muted).cursor_pointer()
     .hover((s) => s.bg(t.hover).text_color(t.foreground));
   if (active) el = el.bg(t.raised);

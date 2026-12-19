@@ -33,7 +33,7 @@ composer becomes a single rounded card:
 
 ## 2. A centered content column
 
-- Timeline, dialogs, queue strip and composer share one column: `max_w(800)`, centered, 24 px side padding. Below ~600 px it shrinks to the pane width with 12 px padding.
+- Timeline, dialogs, queue strip and composer share one column: `columnWidth` (720 px by default), centered, 24 px side padding. Below ~600 px it shrinks to the pane width with 12 px padding.
 - Assistant prose and code fill the column. User messages are right-aligned bubbles, at most 85% of the column.
 - The scrollbar stays at the pane's edge, not the column's.
 
@@ -107,7 +107,9 @@ keyed, ANSI-to-theme, compact, and never in the way.
   - herdr-nvim when installed (look for `mods/herdr-nvim` and its CLI, the way gitview's `nvim.js` does);
   - else `$EDITOR` in a terminal pane right of the chat.
   - in a chat on a server, always the server's `$EDITOR`, in a terminal on the server.
-- **Spacing and type:** prose 14 px on a 22 px line, UI chrome 12–13 px, code 12.5 px in the terminal font. One radius scale: 6, 10 and 14 px (the user's bubble: 16).
+- **Spacing and type:** prose 15 px on a 24 px line by default. The person sets the text size, the line height and the column width (README "Configuration", `herdr-app/mods/chat/sizes.js`).
+  - The code and the numbers below give every size as it is with 14 px prose on a 22 px line: UI chrome 12–13 px, code 12.5 px in the terminal font. The functions `textPx()` and `boxPx()` scale the type, the icons and the rows that hold them with the text size, and `gapPx()` scales the spacing with the line height.
+  - One radius scale: 6, 10 and 14 px (the user's bubble: 16).
   - Spacing is on one scale (4, 6, 8, 12, 16, 20, 28), in one place (`herdr-app/mods/chat/space.js`): 28 px above a user message, 16 px after it; 12 px between an answer's paragraphs, lists, code, tables and diagrams; headings 20 px above, 6 px below; 8 px between tool rows or groups and the prose around them; 6 px between cards in a group.
   - The hover actions and the run's footer sit in a 20 px row inside the 28 px turn gap, so a turn has the same spacing with or without them. On an answer in the middle of a run they show over its last line instead.
 - **Motion:** new items appear at once, in the frame that makes room for them. A fade-in would leave a blank space first, because the rows above move at once (#16). Group expand and collapse animate height (`.transition`). The stick-to-bottom scroll stays instant.

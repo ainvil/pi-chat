@@ -37,6 +37,7 @@ export class Timeline {
     this.viewPt = 0; // the viewport's height as reported (window pt)
     this.anchor = null; // history went in front: {rows: [{id, dy}] on screen then, laid: `laid` then}
     this.laid = null; // the last view()'s layout: {items, offs (layout px)}
+    this.sizes = null; // the sizes (sizes.js) the rows were last laid out with
     this.heightsSeen = null; // debug only (trace()): row id → [[ms, height]…], the heights it was measured at
   }
 
@@ -95,9 +96,18 @@ export class Timeline {
     return i < 0 ? null : this.top + offs[i] - was.offs[before.get(items[i].id)];
   }
 
-  // items: the rows (rows.js); row(r): its element; onNearTop(): page older
-  // items; thumb: the scrollbar's color (drawn at the pane's edge while scrolled up).
-  view(items, row, { onNearTop = null, thumb = null } = {}) {
+  /**
+   * items: the rows (rows.js); row(r): its element; onNearTop(): page older
+   * items; thumb: the scrollbar's color (drawn at the pane's edge while scrolled up);
+   * sizes: those the rows are drawn with (sizes.js).
+   * @param {any[]} items @param {(r: any) => any} row
+   * @param {{onNearTop?: (() => void) | null, thumb?: any, sizes?: object | null}} [options]
+   */
+  view(items, row, { onNearTop = null, thumb = null, sizes = null } = {}) {
+    // Other sizes lay every row out again, as another width does. The heights stay until then: a row
+    // that comes out as tall as before reports nothing.
+    if (sizes !== this.sizes) this.widths = new Map([...this.widths.keys()].map((id) => [id, 0]));
+    this.sizes = sizes;
     let total = 0;
     const offs = new Array(items.length);
     for (let i = 0; i < items.length; i++) {
@@ -137,7 +147,7 @@ export class Timeline {
       const h = s.height / this.scale();
       const w = s.width / this.scale();
       const old = this.heights.get(it.id);
-      const rewrapped = Math.abs((this.widths.get(it.id) ?? w) - w) >= 0.5; // the pane's width or the zoom changed
+      const rewrapped = Math.abs((this.widths.get(it.id) ?? w) - w) >= 0.5; // the pane's width, the zoom or the sizes changed
       this.widths.set(it.id, w);
       if (old !== undefined && Math.abs(old - h) < 0.01) return;
       const was = this.h(it); // the height it was laid out with: its last measure, else the estimate
@@ -157,8 +167,9 @@ export class Timeline {
         const keepsBottom = straddles && (h < was || rewrapped || old === undefined);
         if (!this.sticky && (entirelyAbove || keepsBottom)) this.top += h - was;
       }
-      // Sticky, a known row growing needs no redraw: it's pinned to the bottom.
-      if (!this.sticky || old === undefined) cx.notify();
+      // Sticky, a known row growing needs no redraw: it's pinned to the bottom. One that other
+      // sizes made shorter does: the rows above it may no longer fill the view.
+      if (!this.sticky || old === undefined || rewrapped) cx.notify();
     });
     return div().id(this.id).relative().flex_1().min_h(0).w_full().overflow_hidden()
       .on_size_change((s, cx) => {

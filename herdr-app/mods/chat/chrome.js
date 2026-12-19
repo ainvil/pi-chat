@@ -8,6 +8,7 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover } from "gpui-base";
 import { MOD, alpha, count, icon, money, spans, spansText } from "./util.js";
 import { withKey } from "./shortcuts.js";
+import { boxPx, textPx } from "./sizes.js";
 
 const STATUS_MAX = 28;
 // How used the context window is: red past 90 %, amber past 75 %.
@@ -19,11 +20,11 @@ const FOOTER_RESERVE = 40;
 
 function ring(pct, t) {
   const p = Math.max(0, Math.min(100, Math.round((pct ?? 0) / 5) * 5));
-  return svg(`mods/${MOD}/icons/ring/${p}.svg`).size(14).flex_none().text_color(usageColor(pct, t));
+  return svg(`mods/${MOD}/icons/ring/${p}.svg`).size(textPx(14)).flex_none().text_color(usageColor(pct, t));
 }
 
 function chipEl(id, t, { tip = null, onClick = null, active = false } = {}) {
-  let el = h_flex().id(id).h(28).px(8).gap(6).items_center().rounded(8).text_size(12).text_color(active ? t.foreground : t.muted)
+  let el = h_flex().id(id).h(boxPx(28)).px(8).gap(6).items_center().rounded(8).text_size(textPx(12)).text_color(active ? t.foreground : t.muted)
     .flex_none();
   if (onClick) el = el.cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(onClick);
   if (active) el = el.bg(t.hover);
@@ -43,7 +44,9 @@ function surface(t) {
 //   md (< 520 px): shorter names, no cost; statuses as they fit;  full: everything.
 // As the footer narrows, the cost goes first (md), then the context meter (a bare ring from sm).
 // Extension statuses take what's left after both, the rest in "+N".
-export function footerTier(width) {
+// (with the code's 14 px text; larger text needs as much more room)
+export function footerTier(px) {
+  const width = px / textPx(1);
   return width < 200 ? "xs" : width < 300 ? "sm" : width < 520 ? "md" : "full";
 }
 
@@ -60,7 +63,7 @@ export function footerControls(v, t, { width }) {
   const modelTip = withKey(`Pi${s.model ? ` · ${name} (${s.model.provider}/${s.model.id})` : ""} · /model`, "model");
   left.push(chipEl("chip-model", t, { tip: modelTip, onClick: (_e, cx) => v.control("chip:model", cx) }).when(tiny, (e) => e.px(6))
     .child(icon("providers/pi", 13))
-    .when(!tiny, (e) => e.child(div().max_w(tier === "sm" ? 72 : tier === "md" ? 120 : 180).truncate().child(tier === "sm" ? shortModel(name) : name)))
+    .when(!tiny, (e) => e.child(div().max_w(textPx(tier === "sm" ? 72 : tier === "md" ? 120 : 180)).truncate().child(tier === "sm" ? shortModel(name) : name)))
     .child(chevron()));
   drawn.push("model");
   const thinkingChip = s.thinkingLevels.length > 0;
@@ -81,19 +84,19 @@ export function footerControls(v, t, { width }) {
       (showCost ? u?.cost ?? null : null) != null ? `${money(u.cost)} this session` : null,
     ].filter(Boolean).join(" · ");
     left.push(chipEl("chip-context", t, { tip }).when(tiny, (e) => e.px(6))
-      .when(u.percent != null, (e) => e.child(ring(u.percent, t)).when(!small, (x) => x.child(div().text_size(11.5).child(`${Math.round(u.percent)}%`))))
-      .when(cost != null, (e) => e.child(div().text_size(11.5).text_color(t.dim).child(money(cost)))));
+      .when(u.percent != null, (e) => e.child(ring(u.percent, t)).when(!small, (x) => x.child(div().text_size(textPx(11.5)).child(`${Math.round(u.percent)}%`))))
+      .when(cost != null, (e) => e.child(div().text_size(textPx(11.5)).text_color(t.dim).child(money(cost)))));
     drawn.push("context", ...(cost != null ? ["cost"] : []));
   }
   // The chips' width, estimated (a chip added here adds its own).
-  const leftW = 20 + Math.min(name.length * 6.8, tier === "md" ? 120 : 180) + 46 + (thinkingChip ? 80 : 0) + (u ? (cost != null ? 90 : 50) : 0);
+  const leftW = textPx(20 + Math.min(name.length * 6.8, tier === "md" ? 120 : 180) + 46 + (thinkingChip ? 80 : 0) + (u ? (cost != null ? 90 : 50) : 0));
   v.footerChips = drawn;
   // Statuses: as many chips as fit, then "+N".
   let room = tier === "xs" || tier === "sm" ? 0 : Math.max(0, width - leftW - FOOTER_RESERVE);
   const list = v.visibleStatuses();
   const shown = [];
   for (const x of list) {
-    const w = Math.min(STATUS_MAX, [...x.text].length) * 6.3 + 18; // estimated, as leftW
+    const w = Math.min(STATUS_MAX, [...x.text].length) * textPx(6.3) + 18; // estimated, as leftW
     if (w > room && shown.length < list.length) break;
     room -= w + 4;
     shown.push(x);
@@ -103,10 +106,10 @@ export function footerControls(v, t, { width }) {
   const right = [];
   const chips = shown.map((x) => {
     const short = [...x.text].length > STATUS_MAX ? [...x.text].slice(0, STATUS_MAX - 1).join("") + "…" : x.text;
-    return chipEl(`status-${x.key}`, t, { tip: `${x.key}: ${x.text}` }).px(6).text_size(11.5).cursor_pointer().hover((st) => st.bg(t.hover))
+    return chipEl(`status-${x.key}`, t, { tip: `${x.key}: ${x.text}` }).px(6).text_size(textPx(11.5)).cursor_pointer().hover((st) => st.bg(t.hover))
       .child(spans(short === x.text ? x.spans : [{ text: short }], t, t.dim));
   });
-  if (extra > 0) chips.push(chipEl("status-more", t, { tip: "All extension statuses", active: v.statusesOpen }).px(6).text_size(11.5)
+  if (extra > 0) chips.push(chipEl("status-more", t, { tip: "All extension statuses", active: v.statusesOpen }).px(6).text_size(textPx(11.5))
     .cursor_pointer().hover((st) => st.bg(t.hover).text_color(t.foreground)).child(`+${extra}`));
   // The chips are the popover's trigger: a click on any lists them all (and hides some).
   if (chips.length) {
@@ -131,18 +134,18 @@ function statusesPopover(v, t) {
   const hidden = new Set(v.hiddenStatuses().map((x) => x.key));
   const rows = all.filter((x) => v.showHidden || !hidden.has(x.key)).map((x) => {
     const off = hidden.has(x.key);
-    return h_flex().id(`st-row-${x.key}`).min_h(30).px(8).py(4).gap(10).items_start().rounded(7).hover((s) => s.bg(t.hover))
+    return h_flex().id(`st-row-${x.key}`).min_h(boxPx(30)).px(8).py(4).gap(10).items_start().rounded(7).hover((s) => s.bg(t.hover))
       .child(v_flex().flex_1().min_w(0).gap(1)
-        .child(div().text_size(11).text_color(t.dim).child(x.key))
-        .child(div().text_size(12).opacity(off ? 0.5 : 1).child(spans(x.spans, t, t.foreground))))
+        .child(div().text_size(textPx(11)).text_color(t.dim).child(x.key))
+        .child(div().text_size(textPx(12)).opacity(off ? 0.5 : 1).child(spans(x.spans, t, t.foreground))))
       .child(div().id(`st-hide-${x.key}`).mt(2).p(3).rounded(5).cursor_pointer().text_color(t.dim).hover((s) => s.text_color(t.foreground).bg(t.raised))
         .tooltip(off ? "Show in the footer" : "Hide from the footer")
         .on_click((_e, cx) => v.control(`status:${off ? "show" : "hide"}:${x.key}`, cx)).child(icon(off ? "eye" : "eye-off", 12)));
   });
-  return surface(t).w(340).max_h(360)
-    .child(div().px(8).pt(4).pb(2).text_size(11).text_color(t.dim).child("Extension status"))
+  return surface(t).w(boxPx(340)).max_h(360)
+    .child(div().px(8).pt(4).pb(2).text_size(textPx(11)).text_color(t.dim).child("Extension status"))
     .children(rows)
-    .when(hidden.size > 0, (e) => e.child(h_flex().id("st-show-hidden").h(28).px(8).items_center().rounded(7).cursor_pointer().text_size(11.5).text_color(t.muted)
+    .when(hidden.size > 0, (e) => e.child(h_flex().id("st-show-hidden").h(boxPx(28)).px(8).items_center().rounded(7).cursor_pointer().text_size(textPx(11.5)).text_color(t.muted)
       .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => v.control("status:toggle-hidden", cx))
       .child(v.showHidden ? "Hide the hidden ones" : `Show hidden (${hidden.size})`)));
 }
@@ -161,7 +164,7 @@ export function widgetSummary(w) {
 export function widgetTray(v, list, t) {
   if (!list.length) return null;
   if (!list.some((w) => v.widgetOpen(w.key))) {
-    return h_flex().w_full().h(22).px(6).gap(6).items_center().text_size(11.5).text_color(t.dim)
+    return h_flex().w_full().h(boxPx(22)).px(6).gap(6).items_center().text_size(textPx(11.5)).text_color(t.dim)
       .children(list.map((w, i) => h_flex().id(`widget-${w.key}`).min_w(0).gap(5).items_center().px(4).rounded(5).cursor_pointer()
         .hover((s) => s.bg(t.hover).text_color(t.muted)).tooltip(`${w.key} · click to open`)
         .on_click((_e, cx) => v.control(`widget:${w.key}`, cx))
@@ -171,12 +174,12 @@ export function widgetTray(v, list, t) {
     .children(list.map((w, i) => {
       const open = v.widgetOpen(w.key);
       return v_flex().when(i > 0, (e) => e.border_t_1().border_color(alpha(t.border, 0.6)))
-        .child(h_flex().id(`widget-${w.key}`).h(28).px(10).gap(8).items_center().cursor_pointer().text_size(12)
+        .child(h_flex().id(`widget-${w.key}`).h(boxPx(28)).px(10).gap(8).items_center().cursor_pointer().text_size(textPx(12))
           .hover((s) => s.bg(t.hover)).on_click((_e, cx) => v.control(`widget:${w.key}`, cx))
           .child(icon(open ? "chevron-down" : "chevron-right", 11).text_color(t.dim))
           .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(open ? "" : widgetSummary(w)))
-          .child(div().flex_none().text_size(10.5).text_color(t.dim).child(w.key)))
-        .when(open, (e) => e.child(v_flex().px(10).pb(8).pl(29).gap(1).text_size(12).children(w.lines.map((l) => spans(l, t, t.muted)))));
+          .child(div().flex_none().text_size(textPx(10.5)).text_color(t.dim).child(w.key)))
+        .when(open, (e) => e.child(v_flex().px(10).pb(8).pl(29).gap(1).text_size(textPx(12)).children(w.lines.map((l) => spans(l, t, t.muted)))));
     }));
 }
 
@@ -207,7 +210,7 @@ export function queueChips(v, s, t) {
         .hover((st) => st.text_color(t.foreground).bg(t.hover)).tooltip(tip)
         .on_click((_e, cx) => { cx.stop_propagation(); v.control(`queue:${what}:${id}`, cx); })
         .child(icon(name === "move" ? "arrow-left-right" : "x", 11.5));
-      return h_flex().id(`queued-${kind}-${i}`).min_h(26).pl(10).pr(4).gap(6).items_center().text_size(12)
+      return h_flex().id(`queued-${kind}-${i}`).min_h(boxPx(26)).pl(10).pr(4).gap(6).items_center().text_size(textPx(12))
         .when(i > 0, (e) => e.border_t_1().border_color(alpha(color, 0.18)))
         .when(can, (e) => e.cursor_pointer().hover((st) => st.bg(alpha(color, 0.1))).tooltip("Click to edit it in the composer")
           .on_click((_e, cx) => v.control(`queue:edit:${id}`, cx)))
@@ -218,7 +221,7 @@ export function queueChips(v, s, t) {
         .when(can, (e) => e.child(btn("remove", "Remove from the queue", "remove")));
     });
     return v_flex().w_full().rounded(10).border_1().border_color(alpha(color, 0.35)).bg(alpha(color, 0.07)).overflow_hidden()
-      .child(h_flex().h(22).px(10).gap(6).items_center().text_size(11).text_color(color)
+      .child(h_flex().h(boxPx(22)).px(10).gap(6).items_center().text_size(textPx(11)).text_color(color)
         .child(icon(iconName, 11)).child(div().child(title)).child(div().text_color(t.dim).child(texts.length > 1 ? `· ${texts.length}` : "")))
       .children(rows);
   };
@@ -235,8 +238,8 @@ export function branchChip(v, t, { width }) {
   const name = g?.name ?? null;
   v.branchShown = name;
   if (!name) return null;
-  return h_flex().id("branch").flex_none().max_w(Math.max(60, Math.round(width * 0.45))).min_w(0).h(16).px(4).gap(4).items_center()
-    .rounded(4).text_size(11).text_color(t.dim).cursor_pointer().hover((st) => st.bg(t.hover).text_color(t.muted))
+  return h_flex().id("branch").flex_none().max_w(Math.max(60, Math.round(width * 0.45))).min_w(0).h(boxPx(16)).px(4).gap(4).items_center()
+    .rounded(4).text_size(textPx(11)).text_color(t.dim).cursor_pointer().hover((st) => st.bg(t.hover).text_color(t.muted))
     .on_click((_e, cx) => v.control("branch", cx))
     .child(icon(g.detached ? "git-commit" : "git-branch", 11))
     .child(div().min_w(0).truncate().child(name));
@@ -249,6 +252,6 @@ export function emptyState(v, t) {
   return v_flex().items_center().gap(6).pb(20)
     .child(h_flex().gap(10).items_center().text_color(t.foreground)
       .child(icon("providers/pi", 26))
-      .child(div().text_size(28).font_semibold().child("Pi")))
-    .child(div().text_size(12.5).text_color(t.dim).child(cwd));
+      .child(div().text_size(textPx(28)).font_semibold().child("Pi")))
+    .child(div().text_size(textPx(12.5)).text_color(t.dim).child(cwd));
 }

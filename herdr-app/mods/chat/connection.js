@@ -2,6 +2,7 @@ import { appHome, home, readTextFile, terminals } from "herdr";
 import { openLink } from "./transport.js";
 import { withForward } from "./forward.js";
 import { qualify } from "./machine.js";
+import { parseSizes, setSizes } from "./sizes.js";
 import { MOD, hcOutput, message, stateDir } from "./util.js";
 
 export { stateDir };
@@ -50,6 +51,23 @@ export async function readConfig(machine = null) {
   };
   // With `"cost": false` the chat hides the cost, in the footer and for each run (README "Configuration").
   return { host: cfg.host ?? null, node: cfg.node ?? null, version: cfg.version ?? null, build: cfg.build ?? null, installedAt: cfg.installedAt ?? null, showCost: mine.cost !== false, pi };
+}
+
+/**
+ * Reads the chats' sizes (sizes.js) from this computer's settings.json, also for a chat on a server: they
+ * are about the person's screen. Returns what can't be used: keys, or the file, which leaves the sizes as they are
+ * (an editor may be halfway through saving it).
+ */
+export async function loadSizes() {
+  let settings;
+  try {
+    settings = JSON.parse((await readOn(settingsPath(), null)) ?? "{}");
+  } catch (err) {
+    return [`the file (${message(err)})`];
+  }
+  const { sizes, ignored } = parseSizes(settings);
+  setSizes(sizes);
+  return ignored;
 }
 
 /** The chat's registry entry on `machine` (null: this computer), or null if the file doesn't exist. Throws if the file can't be read, as when the server can't be reached. */

@@ -17,6 +17,7 @@ import { alpha, baseName, fileChip, icon, spinner, thumbnail } from "./util.js";
 import { follow } from "./menus.js";
 import { keyHint } from "./shortcuts.js";
 import { PLATFORM } from "./platform.js";
+import { boxPx, textPx } from "./sizes.js";
 
 const CONTEXTS = ["PiChatMenu", "PiChatEmpty", "PiChatComposer"];
 export const ACTIONS = ["pichat_enter", "pichat_up", "pichat_down", "pichat_tab", "pichat_escape"];
@@ -288,14 +289,14 @@ export class Composer {
     let wrap = div().id("composer-box").w_full().min_w(0).key_context(this.context());
     for (const a of ACTIONS) wrap = wrap.on_action(a, (_e, cx) => c.action(a, cx));
     if (PLATFORM.pasteChords.length) wrap = wrap.on_action("pichat_paste", (_e, cx) => this.pasteKey(cx));
-    wrap = wrap.child(Textarea.new(this.ta).w_full().px(14).pt(12).pb(4).text_size(14).text_color(t.foreground).bg(alpha(t.background, 0))
+    wrap = wrap.child(Textarea.new(this.ta).w_full().px(14).pt(12).pb(4).text_size(textPx(14)).text_color(t.foreground).bg(alpha(t.background, 0))
       .token((tok, _cx) => skillPillEl(tok, t)));
     const working = c.working;
     const typed = Boolean(this.value.trim() || this.chips.length);
     const stop = working && !typed;
     // The composer has the keyboard here: a stop key the field keeps (Ctrl+C off macOS) wouldn't stop.
     const stopKey = keyHint("stop", { inFields: true });
-    const btn = h_flex().id(stop ? "stop" : "send").flex_none().w(30).h(30).rounded(10).items_center().justify_center().cursor_pointer()
+    const btn = h_flex().id(stop ? "stop" : "send").flex_none().w(boxPx(30)).h(boxPx(30)).rounded(10).items_center().justify_center().cursor_pointer()
       .bg(stop ? t.foreground : typed ? t.solid : t.raised)
       .text_color(stop ? t.background : typed ? t.solid_foreground : t.dim)
       .hover((s) => s.opacity(0.85))
@@ -306,7 +307,7 @@ export class Composer {
       .when(this.focused, (e) => e.shadow_sm())
       .child(wrap)
       .when(chips.length > 0, (e) => e.child(h_flex().px(12).pb(6).gap(6).flex_wrap().children(chips)))
-      .child(h_flex().h(42).pl(8).pr(6).gap(4).items_center()
+      .child(h_flex().h(boxPx(42)).pl(8).pr(6).gap(4).items_center()
         .child(h_flex().flex_1().min_w(0).gap(2).items_center().overflow_hidden().child(c.footer ?? div())) // clips, never under the button
         .child(btn));
   }
@@ -315,8 +316,8 @@ export class Composer {
 // The pill a skill token draws in the text (cards.js draws the same in a sent message).
 function skillPillEl(tok, t) {
   if (!tok.token.id.startsWith("skill:")) return null;
-  const h = Math.max(18, Math.min(22, Math.round(tok.line_height) - 2));
-  return h_flex().h(h).px(6).gap(4).items_center().rounded(5).text_size(12.5).font_medium()
+  const h = Math.max(boxPx(18), Math.min(boxPx(22), Math.round(tok.line_height) - 2));
+  return h_flex().h(h).px(6).gap(4).items_center().rounded(5).text_size(textPx(12.5)).font_medium()
     .bg(alpha(t.accent, tok.selected ? 0.3 : 0.14)).text_color(t.accent)
     .child(icon("book", 11.5)).child(tok.token.label ?? tok.token.text);
 }

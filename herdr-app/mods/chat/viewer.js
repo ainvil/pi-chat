@@ -34,6 +34,7 @@ import { stateDir } from "./connection.js";
 import { Debug } from "./debug.js";
 import { baseName, homeRel, uiScale } from "./util.js";
 import { PLATFORM } from "./platform.js";
+import { boxPx, textPx } from "./sizes.js";
 
 const MIN = 0.1;
 const MAX = 8;
@@ -279,8 +280,8 @@ export class Viewer {
     const placed = (scale) => div().absolute().left(Math.round(this.x)).top(Math.round(this.y)).w(W).h(H)
       .child(image(this.buckets.get(scale) ?? this.path).size_full());
     const pct = Math.round(this.z * 100);
-    const btn = (id, label, tip, onClick) => h_flex().id(id).h(26).min_w(26).px(8).justify_center().items_center().rounded(6).cursor_pointer()
-      .text_size(12).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(tip)
+    const btn = (id, label, tip, onClick) => h_flex().id(id).h(boxPx(26)).min_w(boxPx(26)).px(8).justify_center().items_center().rounded(6).cursor_pointer()
+      .text_size(textPx(12)).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(tip)
       .on_click((_e, cx) => { onClick(); this.want(cx); cx.notify(); }).child(label);
     const frame = div().id("viewer-frame").flex_1().min_h(0).w_full().relative().overflow_hidden().rounded(8)
       .when(Boolean(this.drag), (e) => e.cursor_grabbing()).when(!this.drag, (e) => e.cursor_grab())
@@ -323,10 +324,10 @@ export class Viewer {
       .on_mouse_up("left", (_e, cx) => { if (this.drag) { this.dragEnd(); cx.notify(); } })
       .on_hover((h, cx) => { if (!h && this.drag) { this.dragEnd(); cx.notify(); } })
       .child(h_flex().gap(4).items_center()
-        .child(div().flex_none().max_w(260).truncate().text_size(12).text_color(t.dim).child(baseName(this.path)))
-        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).pl(8).child(`${PLATFORM.zoomScroll} to zoom · drag to pan · 0 fit`))
+        .child(div().flex_none().max_w(260).truncate().text_size(textPx(12)).text_color(t.dim).child(baseName(this.path)))
+        .child(div().flex_1().min_w(0).truncate().text_size(textPx(11.5)).text_color(t.dim).pl(8).child(`${PLATFORM.zoomScroll} to zoom · drag to pan · 0 fit`))
         .child(btn("viewer-out", "−", "Zoom out (-)", () => this.zoomTo(this.z / STEP)))
-        .child(btn("viewer-pct", `${pct} %`, "Fit (0)", () => this.refit()).min_w(52))
+        .child(btn("viewer-pct", `${pct} %`, "Fit (0)", () => this.refit()).min_w(boxPx(52)))
         .child(btn("viewer-in", "+", "Zoom in (+)", () => this.zoomTo(this.z * STEP)))
         .child(btn("viewer-fit", "Fit", "Fit (0)", () => this.refit()))
         .child(div().w(8))
