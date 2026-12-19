@@ -62,9 +62,9 @@ for s in doc.get("spaces", []):
   # The server's install, with the fake pi on the rich scenario (an answer with a Mermaid diagram). The prompt
   # "clean the build" gets the dialogs scenario's answer instead, which blocks on a dialog. The prompt "answer the
   # dialogs" gets the same dialogs without their time limits, and "keep working" a run that goes on for a few seconds.
-  python3 - "$SRV_STATE" "$REPO/bin/herdr-chat-host" "$NODE" "$FAKE/fake-pi.mjs" "$SCEN" "$BASE/fake-pi-server.log" "$BASE/remote-scenario.json" <<'PY'
+  python3 - "$SRV_STATE" "$REPO/bin/herdr-chat-host" "$NODE" "$FAKE/fake-pi.mjs" "$SCEN" "$BASE/fake-pi-server.log" "$BASE/remote-scenario.json" "$BASE/fake-tui.sh" <<'PY'
 import json, sys
-state, host, node, pi, scen, log, scenario = sys.argv[1:]
+state, host, node, pi, scen, log, scenario, tui = sys.argv[1:]
 rich = json.load(open(f"{scen}/rich.json"))
 block = dict(json.load(open(f"{scen}/dialogs.json"))["prompts"][0], match="^clean the build")
 untimed = json.loads(json.dumps(dict(block, match="^answer the dialogs")))
@@ -76,7 +76,7 @@ working = {"match": "^keep working", "steps": [
     {"assistant": {"text": "Finished the migration while you were away."}}]}
 json.dump(dict(rich, prompts=[block, untimed, working] + rich["prompts"]), open(scenario, "w"), indent=1)
 json.dump({"host": host, "node": node}, open(f"{state}/config.json", "w"), indent=1)
-json.dump({"pi": {"command": pi}, "env": {"FAKE_PI_SPEED": "2", "FAKE_PI_SCENARIO": scenario, "FAKE_PI_LOG": log}}, open(f"{state}/settings.json", "w"), indent=1)
+json.dump({"pi": {"command": pi, "tui": [tui]}, "env": {"FAKE_PI_SPEED": "2", "FAKE_PI_SCENARIO": scenario, "FAKE_PI_LOG": log}}, open(f"{state}/settings.json", "w"), indent=1)
 PY
   hc machine add box >>"$LOG" 2>&1 || fail "hc machine add box (through fake-ssh.mjs)"
   expect '"$APP" do space.new --name server --folder "$PROJ" --machine box >"$BASE/server-space.json" 2>>"$LOG"' "the app opens a space on the server" 20
@@ -246,6 +246,37 @@ PY
   [ "$(host_now)" = "$HOST_T" ] && [ "$(srv_reg "$CHAT" pid)" = "$PID" ] && srv_live "$HOST_T" &&
     ok "the same host ($HOST_T, pid $PID) ran on through the quit" || fail "host $(host_now), pid $(srv_reg "$CHAT" pid), before $HOST_T $PID"
   expect 'srv_hidden "$HOST_T" && [ "$(d "d[\"hostHidden\"]")" = true ]' "its pane is still hidden in the server's document" 15
+
+  step "remote: /tui runs pi's TUI on the server, and the chat offers it again after a restart of the app"
+  SESSION=$(d 'd["sessionFile"]')
+  : >"$FAKE_TUI_LOG"
+  cmd focus; sleep 0.3
+  send_text "/tui"
+  expect 'grep -q -- "--session $SESSION" "$FAKE_TUI_LOG"' "the TUI runs with --session <the chat's file>" 15
+  handoff_tui
+  [ "${TUI%%/*}" = box ] && srv_live "$TUI" && ok "its terminal runs on the server ($TUI)" || fail "the TUI's terminal is $TUI"
+  expect '[ "$(d "(d[\"hostHandoff\"] or {}).get(\"terminal\")")" = "${TUI#box/}" ]' "the host knows it by its address on the server" 10
+  expect 'overlay_open layout' "it shows in a dialog over the chat" 10
+  restart_app
+  expect connected "the reopened chat reconnects" 40
+  sleep 3 # past the reopened chat's own look at the hand-off (main.js tick)
+  [ "$(phase)" = handoff ] && srv_live "$TUI" && ok "the TUI still has the session" || fail "phase $(phase), the TUI $TUI"
+  cmd click:handoff:show
+  expect '[ "$(d "(d[\"handoff\"] or {}).get(\"terminal\")")" = "$TUI" ] && overlay_open layout' "Show it opens the TUI again" 10
+  shot remote-5-tui 0.6
+  srv hc send "${TUI#box/}" q >>"$LOG" 2>&1 || srv hc send --force "${TUI#box/}" q >>"$LOG" 2>&1
+  expect '[ "$(d "d[\"handoff\"]")" = null ] && [ "$(phase)" = idle ] && ! overlay_open layout' "quitting the TUI brings the chat back" 20
+
+  step "remote: /login runs pi --no-session on the server"
+  : >"$FAKE_TUI_LOG"
+  cmd focus; sleep 0.3
+  send_text "/login"
+  expect 'grep -q -- "--no-session" "$FAKE_TUI_LOG"' "pi --no-session in a terminal" 15
+  handoff_tui
+  [ "${TUI%%/*}" = box ] && srv_live "$TUI" && ok "its terminal runs on the server ($TUI)" || fail "the terminal of /login is $TUI"
+  do_ pi-chat.termbar:done
+  expect '! srv_live "$TUI"' "Done ends the terminal" 10
+  expect '[ "$(d "d[\"handoff\"]")" = null ] && [ "$(phase)" = idle ] && ! overlay_open layout' "back, Pi restarted, the dialog gone" 20
 
   step "remote: closing only the chat's pane ends its host on the server, and the tab stays with its other pane"
   CHAT1=$CHAT
