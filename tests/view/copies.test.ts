@@ -50,7 +50,7 @@ function saved(name: string, data: string | Buffer): string {
   return join(images, name);
 }
 
-const onServer = (items: ChatOptions["items"], more: ChatOptions = {}) => openChat({ machine: "box", items: items!, ...more });
+const onServer = (items: ChatOptions["items"], more: ChatOptions = {}) => openChat({ server: "box", items: items!, ...more });
 const pictures = (chat: Chat) => chat.screen.all((el) => el.type === "image").map(({ el }) => el.args[0]);
 /** Lets the chat draw itself, copy what it drew, and draw the copies. */
 async function look(chat: Chat): Promise<void> {

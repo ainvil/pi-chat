@@ -71,6 +71,8 @@ For a chat on a server, the mod does these things on the server:
   The host then uses its default state folder.
 - It connects to the host through the SSH forward (below).
 - It hides the host's pane in the server's document (`hostpane.js`).
+- It opens pi's own terminal UI there with `hc run --on <server>`, for `/tui`, `/login`, `/settings` and `/scoped-models`.
+  While Herdr can't reach the server, it doesn't list the server's terminals, so the chat doesn't take a missing terminal for one that has ended.
 - It sends the host the list of open chats from the server's document, so that the host keeps the pasted images of those chats.
 - It copies the diagrams and images that the chat shows to the Mac with `hc exec --on <server>` (`copies.js`), because the app draws only files in its own folder.
   The copies are in `data/pi-chat/copies/<server>/<chat>/<host>/`, where `<host>` is the host's pid and start time: a new host saves other images under the same names.

@@ -475,6 +475,7 @@ Chat props are `{chat, cwd}`, plus `session` for a chat that opens on a saved se
 
 ```ts
 phase: … | "conflict";               // new value: another live writer has the session; the agent is not started
+  // The terminals in `handoff` and `conflict` are addresses on the host's machine: for a host on a server, the mod adds the server's name.
 handoff: { argv: string[]; terminal: string | null; since: number } | null;
   // set by `handoff` (argv = the TUI command, terminal = null until `handoff_started`), cleared on resume
 conflict: { chat: string | null; terminal: string | null; pid: number } | null;
@@ -494,7 +495,7 @@ queue: { steering: string[]; followUp: string[];
 | op | args | data | notes |
 |---|---|---|---|
 | `handoff` | | `{sessionFile, argv}` | as before, plus: `state.handoff` is set and the host watches the hand-off. Pi's argv is now `["env", "HERDR_CHAT_HANDOFF=<stateDir>/handoff/<chat>.json", "pi", "--session", <file>]`. Asking again during a hand-off returns the same argv. Refused in `conflict` |
-| `handoff_started` | `terminal` (the TUI terminal's hc address) | `{}` | from then on the host polls `hc get <terminal> --json` every 2 s. Idempotent: a reloaded mod can send it again. Error if not in a hand-off |
+| `handoff_started` | `terminal` (the TUI terminal's hc address on the host's machine: `t9`, not `box/t9`) | `{}` | from then on the host polls `hc get <terminal> --json` every 2 s. Idempotent: a reloaded mod can send it again. Error if not in a hand-off |
 | `resume` | | `{}` | works at any time. From a hand-off: reads `<stateDir>/handoff/<chat>.json`; if its `sessionFile` differs and exists, resumes that one (registry updated, an info notice). Waits up to 3 s for the TUI to end. If it still runs then: an error if it holds the session's lock, and the hand-off goes on; else resumes anyway with a warning notice. In `conflict`: re-checks, stays in conflict (no error) if still held |
 | `take_over` | | `{}` | in `conflict` with another chat: connects to it through its registry, sends `shutdown` (unless that host is already ending), waits for its pid to exit (15 s), then opens the session. Errors: "…outside a chat (terminal t7, pid N). Quit it there, then use resume." when `conflict.chat` is null; "Can't reach the other chat…" / "…did not close…" |
 | `new_session` | | `{}` | in `conflict`: leaves it and starts a new session. Fails if the user's Pi arguments (`--continue`) make Pi open a session that another Pi has open |

@@ -176,6 +176,13 @@ test("the session is open in Pi in a terminal: this chat leads there, and withou
   assert.doesNotMatch(chat.text, /Go to that terminal/);
 });
 
+test("on a server, the session is open in Pi in a terminal there: the chat leads to it", async () => {
+  const chat = await openChat({ server: "box", state: { phase: "conflict", conflict: { pid: 77, chat: null, terminal: "t44" } as never } });
+  assert.match(chat.text, /This session is open in another Pi \(terminal box\/t44, pid 77\)/);
+  await chat.click("Go to that terminal");
+  assert.deepEqual(app.ran.at(-1), ["agent.focus", { terminal: "box/t44" }]);
+});
+
 test("after an install, the new version of the mod closes the links that the one before left open", async () => {
   const closed: string[] = [];
   app.servers.set("ws://127.0.0.1:4100/", (socket) => (socket.onClose = () => closed.push("a link")));

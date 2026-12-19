@@ -10,7 +10,6 @@ The code is a copy of [herdr-chat](https://github.com/ChmaraX/herdr-chat) at com
 
 - **Files of a chat on a server.**
   You can't paste or drop an image into a chat on a server yet, and the chat can't open a linked file from there.
-  The commands `/tui`, `/login` and `/settings` don't work yet in a chat on a server.
 
 ## How it works
 
