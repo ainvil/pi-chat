@@ -178,7 +178,7 @@ All of the Linux rows run on any OS (`HERDR_CHAT_PLATFORM=linux`, stand-ins on P
 | Two clients answer one dialog, and Pi gets both answers, or the dialog stays open on one of them | `two-macs.test.ts` "both Macs answer a dialog": one after the other, and at the same moment |
 | A late answer, to a dialog that another client has answered, goes to the dialog that is open now | `two-macs.test.ts` "one Mac loses its network": it is refused |
 | One client switches the model or the thinking level, and another one shows the old one | `two-macs.test.ts` "one Mac switches the model" |
-| A client whose connection hangs holds up the run or the other clients | `two-macs.test.ts` "one Mac loses its network": the other client answers the dialog and the run goes on; not covered: a run long enough to fill the socket's buffers |
+| A client whose connection hangs holds up the run or the other clients | `two-macs.test.ts` "one Mac loses its network": the other client answers the dialog and the run goes on; not covered: the host cuts off a client that has more than 64 MiB unread |
 
 ## The mod's WebSocket (`transport.test.ts`; E2E `sockets`, `stall`)
 

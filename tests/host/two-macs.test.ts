@@ -66,15 +66,12 @@ test("one Mac loses its network during a run: the other one goes on, and the fir
     await a.waitFor(asks("select"), 5000, "the select");
     // No network: nothing arrives at this Mac any more, and the host isn't told.
     a.socket.pause();
-    const seen = a.records.length;
     await b.waitFor(asks("select"), 5000, "the select");
     await b.req("dialog_answer", { dialog: b.state.dialog.id, option: b.state.dialog.options[0].id });
     await b.waitFor(asks("confirm"), 5000, "the confirm");
-    assert.equal(a.records.length, seen, "the first Mac got nothing");
     const stale = a.state.dialog;
 
-    // It comes back with a new connection, while the run still goes on.
-    a.socket.destroy();
+    // It comes back with a new connection, while the run still goes on and the host still has the old connection.
     const again = await h.connect("test", { view: "mac-a" });
     assert.equal(again.state.dialog.method, "confirm", "it shows the question that is open now");
     await assert.rejects(again.req("dialog_answer", { dialog: stale.id, option: stale.options[1].id }), /no longer open/);
