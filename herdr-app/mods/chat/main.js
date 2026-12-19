@@ -2056,7 +2056,7 @@ export default class HerdrChat extends View {
     };
     return {
       chat: this.chat, cwd: this.cwd, props: props(), renders: this.renders ?? 0,
-      connection: { status: this.conn.status, error: this.conn.error, connects: this.conn.connects, autoStart: this.conn.autoStart, link: this.conn.link?.kind ?? null },
+      connection: { status: this.conn.status, error: this.conn.error, gap: this.versionGap()?.text ?? null, connects: this.conn.connects, autoStart: this.conn.autoStart, link: this.conn.link?.kind ?? null },
       seq: this.store.seq, snapshots: this.store.snapshots,
       phase: s.phase, error: s.error, model: s.model ? `${s.model.provider}/${s.model.id}` : null, thinking: s.thinking,
       sessionFile: s.sessionFile, sessionName: s.sessionName, usage: s.usage, queue: s.queue,
@@ -2113,6 +2113,11 @@ export default class HerdrChat extends View {
 
   // ---- view -------------------------------------------------------------------------
 
+  /** What a connected chat says if its host speaks another version of the protocol, or null. */
+  versionGap() {
+    return this.conn.status === "connected" ? protocolGap(this.conn.welcome?.v, this.place?.machine ?? null) : null;
+  }
+
   banner(t) {
     const c = this.conn;
     const s = this.store.state;
@@ -2155,7 +2160,7 @@ export default class HerdrChat extends View {
     }
     const u = this.updater.bar(c.welcome);
     if (u) return row(t.muted, icon("rotate", 13), u.text, u.button ? [["update-restart", "Restart", "update:restart"]] : []);
-    const gap = c.status === "connected" ? protocolGap(c.welcome?.v, this.place?.machine ?? null) : null;
+    const gap = this.versionGap();
     if (gap) return row(t.muted, icon("info", 13), gap.text);
     return null;
   }

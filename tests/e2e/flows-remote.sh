@@ -1,70 +1,15 @@
 # A chat in a server's space, sourced by run.sh.
 #
 # --- flow `remote`: "New pi chat" in a server's space runs the chat's host on the server --------------------------
-# The server is a second private herdr-core session on this computer, with a home folder of its own. A script takes
-# the place of ssh (fake-ssh.mjs): herdr-core finds it through HC_SSH, and the chat's forward through PI_CHAT_SSH
-# (lib.sh sets both before the app and the core start). The server has its own install: config.json and settings.json
-# in the host's state folder there.
+# (server.sh starts the server.)
 if want remote; then
   step "remote: a second core as the server, and a space on it"
-  SRV="$BASE/server"
-  SRV_HOME="$SRV/home"
-  SRV_STATE="$SRV_HOME/.local/state/pi-chat"
-  mkdir -p "$SRV_HOME" "$SRV/state" "$SRV/config" "$SRV/data" "$SRV_STATE"
-  python3 - "$FAKE_SSH_SERVER" "pcs${HC_SESSION#pce}" "$SRV" "$SRV_HOME" <<'PY'
-import json, sys
-path, session, srv, home = sys.argv[1:]
-json.dump({"HC_SESSION": session, "XDG_STATE_HOME": f"{srv}/state", "XDG_CONFIG_HOME": f"{srv}/config",
-           "XDG_DATA_HOME": f"{srv}/data", "HOME": home}, open(path, "w"))
-PY
-  # The command that follows, run against the server's core, with the server's environment.
-  srv() { env $(python3 -c 'import json,sys; print(" ".join(f"{k}={v}" for k, v in json.load(open(sys.argv[1])).items()))' "$FAKE_SSH_SERVER") "$@"; }
-  srv_cleanup() {
-    rm -f "$FAKE_SSH_SERVER.down"
-    for t in $(srv hc ls --json 2>/dev/null | python3 -c 'import json,sys; print(" ".join(t["address"] for t in json.load(sys.stdin)["terminals"]))' 2>/dev/null); do
-      srv hc kill "$t" >/dev/null 2>&1
-    done
-    srv hc server stop >/dev/null 2>&1
-    # (Under run.sh's set -e, the function must not return the status of a process that belongs to another core.)
-    for p in $(pgrep -f '(hc|herdr-core) (serve|hold)'); do
-      if env_of "$p" | grep -qx "XDG_STATE_HOME=$SRV/state"; then kill "$p" 2>/dev/null || true; fi
-    done
-  }
-  trap 'srv_cleanup; cleanup' EXIT
-  # The server's own document of the app's layout, and its terminal $1's panes there: "<tab> <pane> hidden|shown".
-  srv_doc() {
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"hello","params":{"generation":1}}' \
-      '{"jsonrpc":"2.0","id":2,"method":"doc.get","params":{"name":"herdr-app"}}' | srv hc connect |
-      python3 -c 'import json,sys; print(json.dumps([json.loads(l) for l in sys.stdin if l.strip()][-1]["result"]["value"]))'
-  }
-  srv_node_of() {
-    srv_doc | python3 -c '
-import json, sys
-doc = json.load(sys.stdin)
-def walk(tab, n):
-    c = n.get("content") or {}
-    if c.get("terminal") == sys.argv[1]: print(tab, n["id"], "hidden" if n.get("hidden") else "shown")
-    for ch in n.get("children", []): walk(tab, ch)
-for s in doc.get("spaces", []):
-    for t in s["tabs"]: walk(t["id"], t["root"])' "$1"
-  }
-  # Whether the server's document has terminal $1 (an address, with or without the prefix) in a hidden pane.
-  srv_hidden() { [ "$(srv_node_of "${1#box/}" | awk '{print $3}')" = hidden ]; }
-  srv_live() { srv hc get "${1#box/}" --json 2>/dev/null | grep -q '"state":"live"'; }
-  srv_doc_version() {
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"hello","params":{"generation":1}}' \
-      '{"jsonrpc":"2.0","id":2,"method":"doc.get","params":{"name":"herdr-app"}}' | srv hc connect |
-      python3 -c 'import json,sys; print([json.loads(l) for l in sys.stdin if l.strip()][-1]["result"]["version"])'
-  }
-  host_now() { d 'd["host"]["address"]'; }
-  srv_reg() { python3 -c 'import json,sys; v=json.load(open(sys.argv[1])).get(sys.argv[2]); print("" if v is None else v)' "$SRV_STATE/chats/$1.json" "$2" 2>/dev/null; }
-  srv hc server start >>"$LOG" 2>&1 || fail "the server's core didn't start"
-  # The server's install, with the fake pi on the rich scenario (an answer with a Mermaid diagram). The prompt
+  # The fake pi has the rich scenario (an answer with a Mermaid diagram). The prompt
   # "clean the build" gets the dialogs scenario's answer instead, which blocks on a dialog. The prompt "answer the
   # dialogs" gets the same dialogs without their time limits, and "keep working" a run that goes on for a few seconds.
-  python3 - "$SRV_STATE" "$REPO/bin/herdr-chat-host" "$NODE" "$FAKE/fake-pi.mjs" "$SCEN" "$BASE/fake-pi-server.log" "$BASE/remote-scenario.json" "$BASE/fake-tui.sh" <<'PY'
+  python3 - "$SCEN" "$BASE/remote-scenario.json" <<'PY'
 import json, sys
-state, host, node, pi, scen, log, scenario, tui = sys.argv[1:]
+scen, scenario = sys.argv[1:]
 rich = json.load(open(f"{scen}/rich.json"))
 block = dict(json.load(open(f"{scen}/dialogs.json"))["prompts"][0], match="^clean the build")
 untimed = json.loads(json.dumps(dict(block, match="^answer the dialogs")))
@@ -75,9 +20,9 @@ working = {"match": "^keep working", "steps": [
     {"wait": 8000},
     {"assistant": {"text": "Finished the migration while you were away."}}]}
 json.dump(dict(rich, prompts=[block, untimed, working] + rich["prompts"]), open(scenario, "w"), indent=1)
-json.dump({"host": host, "node": node}, open(f"{state}/config.json", "w"), indent=1)
-json.dump({"pi": {"command": pi, "tui": [tui]}, "env": {"FAKE_PI_SPEED": "2", "FAKE_PI_SCENARIO": scenario, "FAKE_PI_LOG": log}}, open(f"{state}/settings.json", "w"), indent=1)
 PY
+  start_server "$BASE/remote-scenario.json"
+  host_now() { d 'd["host"]["address"]'; }
   hc machine add box >>"$LOG" 2>&1 || fail "hc machine add box (through fake-ssh.mjs)"
   expect '"$APP" do space.new --name server --folder "$PROJ" --machine box >"$BASE/server-space.json" 2>>"$LOG"' "the app opens a space on the server" 20
   SRV_SPACE=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["space"])' "$BASE/server-space.json")
@@ -352,6 +297,7 @@ PY
   do_ tab.close --id "$(d 'd["place"]["tab"]')"
   # The host's pane watch reads the server's layout document. The sweep would take a minute, and it runs only in an open chat.
   expect '! srv hc get "${HOST_T#box/}" --json | grep -q "\"state\":\"live\""' "the host on the server ended with its chat's tab" 15
+  hc machine rm box >>"$LOG" 2>&1 || fail "hc machine rm box" # the flow two-macs adds a server of that name too
   srv_cleanup
   trap cleanup EXIT
 fi
