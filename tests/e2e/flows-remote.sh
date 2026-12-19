@@ -89,7 +89,8 @@ PY
   expect '[ "$(d "(d[\"editorTerm\"] or {}).get(\"address\", \"\").split(\"/\")[0]")" = box ]' "the editor's terminal is on the server" 15
   ED=$(d 'd["editorTerm"]["address"]')
   expect 'grep -q "^$SRV_HOME $PROJ +[0-9]* $PROJ/src/parse.ts$" "$SRV/editor.log"' "the server's own editor runs in the chat's folder, with the line and the file" 10
-  expect '[ "$(srv_node_of "${ED#box/}" | awk "{print \$1, \$3}")" = "${TAB#box/} shown" ]' "in a pane of the chat's tab, in the server's layout document" 15
+  # (macOS's bash 3.2 splits the words of this command at a comma inside braces, so awk's program has none.)
+  expect '[ "$(srv_node_of "${ED#box/}" | awk "{print \$1 \" \" \$3}")" = "${TAB#box/} shown" ]' "in a pane of the chat's tab, in the server's layout document" 15
   EDPANE="box/$(srv_node_of "${ED#box/}" | awk '{print $2}')"
   expect '[ "$(d "d[\"zoomedPane\"]")" = "$EDPANE" ]' "zoomed: the editor fills the tab" 10
   shot remote-1b-editor 0.5
