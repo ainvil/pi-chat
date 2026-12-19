@@ -100,6 +100,7 @@ export class Host {
   /** Whether it refuses a client too far from its version; hosts from before version checks don't. */
   checksVersion = true;
   pid = 4242;
+  startedAt = 1_000;
   port = 4100;
   connections = 0;
   /** The id that the view sent on each connection. */
@@ -147,7 +148,7 @@ export class Host {
       this.seq = 0;
       this.connections++;
       this.views.push(rec.view);
-      this.send({ t: "welcome", v: this.v, chat: this.chat, host: { pid: this.pid, ...this.build } });
+      this.send({ t: "welcome", v: this.v, chat: this.chat, host: { pid: this.pid, startedAt: this.startedAt, ...this.build } });
       this.send({ t: "snapshot", seq: ++this.seq, state: this.state, items: this.items, hasOlder: this.hasOlder });
     }
     if (rec.t !== "req") return;
@@ -220,13 +221,14 @@ const registry = (chat: string, server: string | null): string =>
 
 /** Herdr reaches this server over SSH, and each forward that ssh opens leads to the port that the host has there. */
 function connectServer(name: string): void {
+  const { onExec } = app;
   app.onHc = (args) => (args.join(" ") === "machine ls --json"
     ? ok(JSON.stringify({ machines: [{ id: "m1", name, target: `me@${name}`, state: "connected" }] })) : undefined);
-  app.onExec = (_command, args) => {
+  app.onExec = (command, args) => {
     const [, port, hostPort] = /^127\.0\.0\.1:(\d+):127\.0\.0\.1:(\d+)$/.exec(args[args.indexOf("-L") + 1] ?? "") ?? [];
     const host = app.servers.get(`ws://127.0.0.1:${hostPort}/`);
     if (args.includes("forward") && host) app.servers.set(`ws://127.0.0.1:${port}/`, host);
-    return undefined;
+    return onExec(command, args);
   };
 }
 

@@ -326,7 +326,7 @@ type ToolDetail =
   - The host saves the images in tool results, and those attached to user messages, as files: `<stateDir>/images/<chat>/<item id>-<n>.<png|jpg|gif|webp>`.
   - It lists them in `images` / `imagePaths` (absolute paths). These are at most 8 per item.
   - `imageSizes` (v3.7) gives each one's pixel size, in the same order.
-  - The mod shows them with `image()`, using a path relative to the app home when it can.
+  - The mod shows them with `image()`, using a path relative to the app home when it can. In a chat on a server, it shows a copy of the file (architecture.md "A chat on a server").
   - Base64 never goes over the wire.
 - **Attachments** (the composer's images, `host/attachments.ts`):
   - A pasted image (`clipboard_image`) and a copy of a dropped one (`attach_image`) are files of the chat's own: `<stateDir>/attachments/<chat>/`. The app's `image()` and viewer take only files under its home, so this is what lets the composer show an image before it's sent. The chip holds that path, and `send` sends it.
