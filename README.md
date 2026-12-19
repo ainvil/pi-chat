@@ -6,11 +6,6 @@ The plan is in [discussion 1](https://github.com/ainvil/pi-chat/discussions/1).
 
 The code is a copy of [herdr-chat](https://github.com/ChmaraX/herdr-chat) at commit `89aebc8`, reduced to what a chat with pi needs.
 
-## What is missing today
-
-- **Files of a chat on a server.**
-  The chat can't open a linked file from the server yet.
-
 ## How it works
 
 Each chat has a host, a Node process that runs `pi --mode rpc`, keeps the timeline and reports the status to Herdr.

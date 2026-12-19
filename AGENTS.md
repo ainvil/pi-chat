@@ -1,7 +1,7 @@
 # pi-chat
 
 This repo puts chats with pi into the Herdr desktop app.
-The [README](README.md) says what the code can do today and what is missing.
+The [README](README.md) says what the code can do and how to install it.
 
 ## Where things are
 
