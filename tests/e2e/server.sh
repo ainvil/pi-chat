@@ -45,6 +45,33 @@ srv_doc_version() {
 }
 srv_reg() { python3 -c 'import json,sys; v=json.load(open(sys.argv[1])).get(sys.argv[2]); print("" if v is None else v)' "$SRV_STATE/chats/$1.json" "$2" 2>/dev/null; }
 
+# Opens the space "server" on the server from this app, and writes {space, terminal} to $BASE/server-space.json.
+# While the app still connects to the server, space.new fails, so this tries again for up to 60 s.
+# If the window is busy for more than 5 s, Herdr answers with an error but still opens the space afterwards.
+# So each try first looks for the space. Herdr's errors go to the log.
+open_server_space() {
+  local deadline=$((SECONDS + 60)) out="$BASE/server-space.json"
+  while :; do
+    if app_ls >"$BASE/server-ls.json" 2>>"$LOG"; then
+      if python3 - "$BASE/server-ls.json" >"$out" 2>>"$LOG" <<'PY'
+import json, sys
+for s in json.load(open(sys.argv[1]))["spaces"]:
+    if s["id"].startswith("box/") and s["name"] == "server":
+        print(json.dumps({"space": s["id"], "terminal": s["tabs"][0]["terminals"][0]["terminal"]}))
+        sys.exit(0)
+sys.exit(1)
+PY
+      then return 0; fi
+      if "$APP" do space.new --name server --folder "$PROJ" --machine box >"$out" 2>>"$LOG"; then return 0; fi
+      echo "space.new: $(cat "$out")" >>"$LOG"
+    else
+      echo "ls: $(cat "$BASE/server-ls.json")" >>"$LOG"
+    fi
+    [ $SECONDS -lt $deadline ] || return 1
+    sleep 0.5
+  done
+}
+
 # Starts the server, with the fake pi on scenario file $1. Every command of the fake pi there goes to $SRV_PI_LOG.
 start_server() {
   SRV="$BASE/server"

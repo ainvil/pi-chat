@@ -24,7 +24,7 @@ PY
   start_server "$BASE/remote-scenario.json"
   host_now() { d 'd["host"]["address"]'; }
   hc machine add box >>"$LOG" 2>&1 || fail "hc machine add box (through fake-ssh.mjs)"
-  expect '"$APP" do space.new --name server --folder "$PROJ" --machine box >"$BASE/server-space.json" 2>>"$LOG"' "the app opens a space on the server" 20
+  open_server_space && ok "the app opens a space on the server" || fail "the app opens a space on the server"
   SRV_SPACE=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["space"])' "$BASE/server-space.json")
   SRV_T=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["terminal"])' "$BASE/server-space.json")
   [ "${SRV_SPACE%%/*}" = box ] && ok "the space's id names the server ($SRV_SPACE)" || fail "the space $SRV_SPACE isn't the server's"
