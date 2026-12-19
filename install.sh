@@ -14,7 +14,7 @@ main() {
   releases=${PI_CHAT_RELEASES:-https://github.com/ainvil/pi-chat/releases}
   version=
   if [ "${1:-}" = --version ]; then
-    [ $# -ge 2 ] || die "--version needs a version, such as 0.2.0."
+    [ $# -ge 2 ] || die "--version needs a version, such as 0.1.1."
     version=${2#v}
     shift 2
   fi
@@ -41,7 +41,7 @@ main() {
   echo "Downloading pi-chat $version"
   for file in "$name" SHA256SUMS; do
     curl -fsSL -o "$work/$file" "$releases/download/v$version/$file" ||
-      die "Can't download $file of release $version. Releases before 0.2.0 have no such file: install them from a checkout, with bin/install."
+      die "Can't download $file of release $version. Releases before 0.1.1 have no such file: install them from a checkout, with bin/install."
   done
   want=$(awk -v file="$name" '$2 == file || $2 == "*" file { print $1 }' "$work/SHA256SUMS")
   if command -v shasum >/dev/null; then got=$(shasum -a 256 "$work/$name"); else got=$(sha256sum "$work/$name"); fi
