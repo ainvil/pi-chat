@@ -103,7 +103,7 @@ PY
   [ "$OS" != Darwin ] || do_ app.hide
   on_both 'hc machine add box >>"$LOG" 2>&1 || fail "hc machine add box"'
   mac a
-  expect '"$APP" do space.new --name server --folder "$PROJ" --machine box >"$BASE/server-space.json" 2>>"$LOG"' "Mac A opens a space on the server" 20
+  open_server_space && ok "Mac A opens a space on the server" || fail "Mac A opens a space on the server"
   SRV_SPACE=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["space"])' "$BASE/server-space.json")
   mac b
   expect 'app_ls | grep -q "\"$SRV_SPACE\""' "Mac B shows the space too" 20
