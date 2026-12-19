@@ -2,7 +2,7 @@
 // that the lists come from: pi-subagents and pi-processes.
 // The tests in subagents-processes-extension.test.ts use stand-ins for both, so they still pass if a new version of
 // one of them sends other events or answers the request for its list differently. These tests fail then.
-// CI installs the versions that .github/workflows/ci.yml names. To use a newer version, raise it there.
+// CI installs the versions that tests/real-pi/package.json names. To use a newer version, raise it there.
 // The tests look for the two packages where `npm install --global` puts them, or in the folders that the variables
 // PI_SUBAGENTS and PI_PROCESSES name. The tests start pi as real-pi.ts describes.
 import { test, type TestContext } from "node:test";
