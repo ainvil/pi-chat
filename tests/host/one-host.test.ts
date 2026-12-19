@@ -199,7 +199,9 @@ test("one host per chat: a restart (the old host shuts down, then a new one star
 
 test("one host per chat: a host whose claim somebody deleted still runs the chat: a new host of it doesn't open the session beside it", async () => {
   const { dir, chat, session } = await chatWithSession("no-claim");
-  const old = await new Host({ name: "no-claim-old", dir, chat, session }).start();
+  // Both hosts write the chat's registry entry. If the old one kept checking it, it could replace the
+  // new host's entry before this test reads it.
+  const old = await new Host({ name: "no-claim-old", dir, chat, session, env: { HERDR_CHAT_REGISTRY_CHECK_MS: "60000" } }).start();
   let b: Host | null = null;
   try {
     await old.client.waitFor(idle, 10_000);
