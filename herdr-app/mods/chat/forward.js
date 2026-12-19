@@ -127,24 +127,42 @@ async function checkOrOpen(server) {
   throw new Error(errorText(r, "ssh"));
 }
 
-// Server id → the promise of a connection that is being opened. Chats that connect at the same moment wait for
-// the same promise: a second ssh would find the socket taken, and hang until its time limit.
+// Server id → a connection that a chat is opening: {done, error}. Chats that connect at the same moment wait for that
+// one: a second ssh would find the socket taken, and hang until its time limit.
+// A chat never awaits a promise of another chat. Herdr would count what the waiting chat does from then on as work of
+// the other one, and would stop it once the person closes the other chat's tab.
 const openings = new Map();
+const OPENING_POLL = 50; // ms between two looks at an opening of another chat
+const OPENING_MAX = 95_000; // ms that an opening can take: three ssh calls (checkOrOpen) of at most 30 s each
 
-/** Opens the connection to the server, unless it's open already. */
-function openConnection(server) {
-  let opening = openings.get(server.id);
-  if (!opening) {
-    opening = checkOrOpen(server).finally(() => openings.delete(server.id));
-    openings.set(server.id, opening);
+/** Opens the connection to the server, unless it's open already. The argument `cx` is the context of the chat's own task. */
+async function openConnection(server, cx) {
+  const other = openings.get(server.id);
+  if (other) {
+    for (let waited = 0; !other.done && waited < OPENING_MAX; waited += OPENING_POLL) await cx.sleep(OPENING_POLL);
+    if (other.error) throw other.error;
+    if (other.done) return;
+    // The other chat was closed while it opened the connection, so its opening never ends.
+    if (openings.get(server.id) === other) openings.delete(server.id);
+    return openConnection(server, cx);
   }
-  return opening;
+  const opening = { done: false, error: null };
+  openings.set(server.id, opening);
+  try {
+    await checkOrOpen(server);
+  } catch (e) {
+    opening.error = e;
+    throw e;
+  } finally {
+    opening.done = true;
+    if (openings.get(server.id) === opening) openings.delete(server.id);
+  }
 }
 
 /** Opens a forward to the host's port from a free port of this computer, on 127.0.0.1 only: {port, spec}. */
-async function openForward(server, hostPort) {
+async function openForward(server, hostPort, cx) {
   for (let tries = 5; ; tries--) {
-    await openConnection(server); // before each try, because the ssh can end at any time
+    await openConnection(server, cx); // before each try, because the ssh can end at any time
     const port = 49152 + Math.floor(Math.random() * 16384); // to 65535: the ports that aren't assigned to a service
     const spec = `127.0.0.1:${port}:127.0.0.1:${hostPort}`;
     const r = await askSsh(server, "forward", "-L", spec);
@@ -159,8 +177,8 @@ async function openForward(server, hostPort) {
  * connection behind in the shared ssh. In the end, that ssh would run out of open files, and no chat on the server
  * could connect.
  */
-async function checkHost(server, hostPort) {
-  await openConnection(server);
+async function checkHost(server, hostPort, cx) {
+  await openConnection(server, cx);
   const fail = (reason) => {
     throw new Error(`The chat can't reach its host on ${server.name}: ${reason}`);
   };
@@ -184,16 +202,16 @@ async function checkHost(server, hostPort) {
 /**
  * Connects to a chat's host on a server. The `name` is the server's name in Herdr, and `hostPort` is the host's
  * port there. Calls `connect` with the port of this computer that leads to the host, and returns its result. Throws
- * if the host doesn't answer.
+ * if the host doesn't answer. The argument `cx` is the context of the chat's task, for its waits.
  *
  * The forward ends once `connect` has settled, but a connection that `connect` opened stays open. If the forwards
  * of closed chats stayed too, the shared ssh would run out of open files in the end.
  */
-export async function withForward(name, hostPort, connect) {
+export async function withForward(name, hostPort, connect, cx) {
   const server = await findServer(name);
   await fs.mkdir(stateDir(), { recursive: true });
-  await checkHost(server, hostPort);
-  const { port, spec } = await openForward(server, hostPort);
+  await checkHost(server, hostPort, cx);
+  const { port, spec } = await openForward(server, hostPort, cx);
   try {
     return await connect(port);
   } finally {

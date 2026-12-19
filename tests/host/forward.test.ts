@@ -33,7 +33,10 @@ type Ran = { code: number; stdout: string; stderr: string };
 
 let persist = 600; // seconds that an unused ssh stays open
 let answerTimeout: number | undefined; // ms that a host has to answer, if not the time that forward.js gives it
-const hooks = { beforeCheck() {} }; // for a test that does something just before a chat checks that its host answers
+const hooks = {
+  beforeCheck() {}, // for a test that does something just before a chat checks that its host answers
+  closeChat: () => false, // whether the person closes the chat that now logs in: Herdr then never goes on with its work
+};
 let listed: Ran = { code: 0, stdout: JSON.stringify({ machines }), stderr: "" };
 
 /**
@@ -44,6 +47,7 @@ let listed: Ran = { code: 0, stdout: JSON.stringify({ machines }), stderr: "" };
 function exec(command: string, args: string[], { cwd = dir, timeout = 30_000 } = {}): Promise<Ran> {
   // forward.js runs ssh through `sh -c 'exec "${PI_CHAT_SSH:-ssh}" "$@"' ssh <args>`.
   if (command === "/bin/sh" && args[2] === "ssh") [command, args] = ["ssh", args.slice(3)];
+  if (args.includes("-N") && hooks.closeChat()) return new Promise(() => {});
   if (args.includes("-W")) {
     hooks.beforeCheck();
     timeout = answerTimeout ?? timeout;
@@ -80,7 +84,11 @@ registerHooks({
       ? { url: "data:text/javascript,export const { exec, hc, readTextFile, stateDir } = globalThis.standIns;", shortCircuit: true }
       : next(specifier, context),
 });
-const { withForward } = await import("../../herdr-app/mods/chat/forward.js");
+const forward = await import("../../herdr-app/mods/chat/forward.js");
+
+/** What a chat does to reach its host. Its waits take as long as in the app, unless `wait` says otherwise. */
+const withForward = (name: string, port: number | null, connect: (port: number) => unknown, wait = sleep) =>
+  forward.withForward(name, port, connect, { sleep: wait });
 
 /** The socket of the background ssh that holds the connection to a server. */
 const socket = (name: string) => `ssh-${machines.find((m) => m.name === name)!.id}`;
@@ -184,6 +192,20 @@ test("two chats on a server reach their hosts over one SSH connection", options,
   const later = await withForward("box", ports[0]!, connect);
   assert.equal(await say(later, "hi"), "one: hi");
   assert.equal(logins() - before, 1);
+});
+
+test("a chat that is closed while it opens the connection doesn't keep the other chats from the server", options, async (t) => {
+  await askSsh("box", "exit");
+  const port = await startFakeHost(t, "host");
+  let closed = 0;
+  hooks.closeChat = () => closed++ === 0;
+  t.after(() => (hooks.closeChat = () => false));
+  void withForward("box", port, () => assert.fail("the closed chat connected"));
+  while (!closed) await sleep(10);
+  let waits = 0;
+  const chat = await withForward("box", port, connect, () => (waits++, sleep(0))); // this chat's 95 s pass quickly
+  assert.ok(waits > 100, `it waited for the other chat: ${waits}`);
+  assert.equal(await say(chat, "hi"), "host: hi");
 });
 
 test("the forward ends once the chat is connected, and the chat stays connected", options, async (t) => {

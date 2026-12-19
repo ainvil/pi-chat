@@ -317,7 +317,7 @@ export class Connection {
     let link;
     try {
       // A host on a server listens on 127.0.0.1 there: the chat reaches it through an SSH forward (forward.js).
-      link = machine ? await withForward(machine, entry.wsPort, (port) => openLink({ wsPort: port })) : await openLink(entry);
+      link = machine ? await withForward(machine, entry.wsPort, (port) => openLink({ wsPort: port }), cx) : await openLink(entry);
     } catch (e) {
       this.o.log?.(`connect: ${message(e)}`);
       await this.ensureHost(cx, entry, machine ? message(e) : null);
