@@ -18,10 +18,12 @@ The fake pi and the recordings stay the same when pi changes.
 So [real-pi.test.ts](../../tests/host/real-pi.test.ts) runs the host with the real pi, and fails if the host no longer understands it.
 A scripted model ([tests/real-pi/](../../tests/real-pi/scripted-model.ts)) answers there, so these tests run without a login.
 They use the pi that is installed, and are skipped if there is none.
-CI installs a fixed version of pi for them, and they fail there if pi is missing.
-Before we use a newer pi, we raise that version in [ci.yml](../../.github/workflows/ci.yml), and CI shows whether the host works with it.
+CI installs a fixed version of pi for them, from [tests/real-pi/package.json](../../tests/real-pi/package.json), and they fail there if pi is missing.
+Before we use a newer pi, we raise that version there, and CI shows whether the host works with it.
 In the same way, [real-extensions.test.ts](../../tests/host/real-extensions.test.ts) runs the real pi with the extensions pi-subagents and pi-processes, and checks the lists of running subagents, workflows and processes that a chat shows.
-CI installs a fixed version of each, and we raise it there too.
+CI installs a fixed version of each from the same file.
+The lockfile next to it also fixes the versions of their dependencies.
+To test a newer version of one of the three, run `npm install --prefix tests/real-pi --ignore-scripts --save-exact <package>@<version>`, which updates both files.
 
 With `LIVE=1`, a few more tests run the real pi with your login, on a cheap model.
 

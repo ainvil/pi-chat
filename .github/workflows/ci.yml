@@ -20,13 +20,19 @@ jobs:
         with:
           node-version: 24
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            tests/real-pi/package-lock.json
       - run: npm ci --ignore-scripts
       - run: npm run typecheck
-      - name: install pi, for tests/host/real-pi.test.ts
-        run: npm install --global --ignore-scripts @earendil-works/pi-coding-agent@1.10.0 # (raise it to test a newer pi)
-      - name: install pi-subagents and pi-processes, for tests/host/real-extensions.test.ts
-        run: npm install --global --ignore-scripts @tintinweb/pi-subagents@0.27.0 @aliou/pi-processes@0.14.0 # (raise them to test newer versions)
+      # The lockfile also fixes the versions of their dependencies, so a new release of one can't fail a run.
+      - name: install pi, pi-subagents and pi-processes, for real-pi.test.ts and real-extensions.test.ts in tests/host
+        run: npm ci --ignore-scripts --prefix tests/real-pi
       - run: npm test
+        env:
+          PI_BIN: ${{ github.workspace }}/tests/real-pi/node_modules/.bin/pi
+          PI_SUBAGENTS: ${{ github.workspace }}/tests/real-pi/node_modules/@tintinweb/pi-subagents
+          PI_PROCESSES: ${{ github.workspace }}/tests/real-pi/node_modules/@aliou/pi-processes
       - name: check that every suite has a job
         run: |
           for workflow in ci release; do
