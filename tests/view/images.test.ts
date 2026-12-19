@@ -12,7 +12,7 @@ test("paste: the picture shows as it is saved, and the message waits for its fil
   assert.equal(chat.screen.all((el) => el.props.tooltip === "Attaching…").length, 1);
   await chat.type("see this");
   await chat.press("enter");
-  assert.match(chat.text, /Attaching the pasted image…/);
+  assert.match(chat.text, /Attaching the image…/);
   assert.equal(chat.typed, "see this");
 
   saved.give({ path: SAVED, size: { w: 640, h: 480 } });
@@ -40,6 +40,13 @@ test("paste: Ctrl+Shift+V puts the clipboard's text in, or its picture if it has
   app.clipboard = null;
   await chat.press("ctrl-shift-v");
   assert.equal(chat.host.requests("clipboard_image").length, 1);
+});
+
+test("paste: a chat on a server says that only the Mac app can paste a picture there", async () => {
+  const chat = await openChat({ server: "box" });
+  await chat.paste();
+  assert.match(chat.text, /Only the Mac app can paste an image into a chat on box\. Drop the image's file instead\./);
+  assert.deepEqual(chat.host.requests("clipboard_image"), []);
 });
 
 test("drop: a picture is attached, and any other file is named from the chat's folder", async () => {

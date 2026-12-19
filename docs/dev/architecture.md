@@ -79,6 +79,11 @@ For a chat on a server, the mod does these things on the server:
   Herdr passes on at most 8 MB, so a larger file shows only its name.
   Every 30 seconds, each open chat looks for copies of chats that have no pane any more, and removes a chat's copies once two looks in a row agree.
   So the copies of the last chat that closes stay until another chat opens.
+- It copies a pasted image and dropped files to the server with `hc put <the host's terminal> <file>` (`uploads.js`).
+  On the Mac, it saves the clipboard's image to a temporary file first, because a mod can only read text from the clipboard.
+  Of an image, the host then makes its own copy (`attach_image`). Any other file is named in the message by its path on the server.
+  Herdr takes at most 8 MB, and the chat names this limit for a larger file.
+  Herdr deletes the copied files once it no longer lists the host's terminal, so a file that isn't an image can be missing after the host has restarted.
 
 The host on the server watches for its chat's pane too (`host/panewatch.ts`).
 It reads the server's layout document from the core it runs in, which the app writes for that server's spaces.

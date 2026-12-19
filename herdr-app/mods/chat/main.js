@@ -54,6 +54,7 @@ import { Viewer, readSvgSize } from "./viewer.js";
 import { TermBar } from "./termbar.js";
 import { hcError } from "./hcerror.js";
 import { Copies, sweepCopies } from "./copies.js";
+import { putClipboardImage, putFile } from "./uploads.js";
 import { MOD, alpha, baseName, hcOutput, homeRel, icon, message, monoFont, plural, relTime, spansText, skillsOf, uiScale, spinner, tildePath, typedText } from "./util.js";
 
 const COL_MAX = 800;
@@ -108,6 +109,7 @@ export default class HerdrChat extends View {
     this.uid = `v${++VIEWS}`;
     owners.set(this.uid, this);
     this.copies = new Copies({ chat: this.chat, log: (m) => this.log(m), onChange: (cx) => { this.debug.mark(); cx.notify(); } });
+    this.uploading = new Set(); // the dropped files on their way to the chat's server whose path the message gets: {name}
     this.svgSizes = new Map(); // image path → {w, h} | null (loading)
     this.svgWanted = new Set(); // the SVGs whose size the next tick reads
     this.thumbsSeen = null; // debug only: image path → [[ms, w, h]…], the boxes its thumbnail was drawn at
@@ -139,7 +141,7 @@ export default class HerdrChat extends View {
       onChange: (cx) => { this.updateMenu(cx); this.debug.mark(); cx.notify(); },
       onPasteOther: (cx) => this.pasteImage(cx),
       // The catch does nothing because req logs a failure.
-      // A paste still being saved has no file yet: pasteImage detaches the one that comes.
+      // A chip without a file yet (a paste being saved, a file on its way to the server): settleChip detaches the one that comes.
       onRemoveChip: (ch) => { if (ch.path) this.req("detach_image", { path: ch.path }).catch(() => {}); },
       skills: () => this.commandList().filter((c) => c.source === "skill").map((c) => ({ command: c.name, name: c.name.replace(/^skill:/, "") })),
     });
@@ -947,8 +949,10 @@ export default class HerdrChat extends View {
   // `mode`: "auto" (Enter: steers while the agent works) or "followUp" (Alt+Enter: after this run).
   // A follow-up taken out of its lane for editing goes back to it on Enter (its lane never changes implicitly).
   send(cx, mode = "auto") {
-    // A pasted image still being saved has no file to send yet: the message waits for it, as typed.
-    if (this.composer.chips.some((c) => !c.path)) return this.flash("Attaching the pasted image…", cx);
+    // An image that the host can't read yet (a paste being saved, a file on its way to the server) and a dropped
+    // file whose path isn't in the text yet: the message waits for them, as typed.
+    if (this.composer.chips.some((c) => !c.path)) return this.flash("Attaching the image…", cx);
+    if (this.uploading.size) return this.flashUploading(cx);
     const editing = this.editingQueued;
     if (mode === "auto" && editing?.lane === "followUp") mode = "followUp";
     this.editingQueued = null;
@@ -1036,39 +1040,83 @@ export default class HerdrChat extends View {
     return this.startHandoff("session", name, cx, null, cmd?.input);
   }
 
-  // The chip shows at once, pending, while the host saves the clipboard's image (a large one takes
-  // seconds), and gets its file when the host answers. Its label stays "Pasted image": the saved file's name is made up. A clipboard the host can't read at all (Linux:
-  // no wl-paste or xclip, no display) answers an error that says why, shown as it is; an empty one, "no image".
+  /** The server that the chat runs on, or null for this computer. */
+  server() {
+    return this.place?.machine ?? this.conn.machine;
+  }
+
+  // The chip shows at once, pending, while the clipboard's image is saved (a large one takes seconds), and
+  // gets its file when the host answers. Its label stays "Pasted image": the saved file's name is made up.
+  // The host reads the clipboard of its own machine, so for a chat on a server the mod reads this computer's
+  // and copies the image there. A clipboard that can't be read at all (Linux: no wl-paste or xclip, no
+  // display) is an error that says why, shown as it is; an empty one, "no image".
   pasteImage(cx) {
     const chip = this.composer.addChip(null, { pending: true, label: "Pasted image" });
     this.debug.mark();
     cx.notify();
-    this.settleChip(chip, this.req("clipboard_image", {}, cx).then((d) => {
-      if (!d?.path) throw new Error("The clipboard has no image");
-      return d;
-    }), cx);
+    const server = this.server();
+    this.settleChip(chip, server
+      ? putClipboardImage(this.conn.hostTerminal()?.address, server).then((path) => this.req("attach_image", { path }, cx))
+      : this.req("clipboard_image", {}, cx).then((d) => {
+        if (!d?.path) throw new Error("The clipboard has no image");
+        return d;
+      }), cx);
   }
 
   drop(paths, cx) {
-    let text = this.composer.value;
-    for (const p of paths) {
-      if (IMAGE.test(p)) {
-        this.attachImage(this.composer.addChip(p, { pending: true }), cx);
-        continue;
-      }
-      const rel = this.cwd && p.startsWith(this.cwd + "/") ? p.slice(this.cwd.length + 1) : p;
-      text += (text && !/\s$/.test(text) ? " " : "") + `@${rel} `;
-    }
-    if (text !== this.composer.value) this.composer.set(text);
+    const server = this.server();
+    for (const p of paths) if (IMAGE.test(p)) this.attachImage(p, server, cx);
+    const files = paths.filter((p) => !IMAGE.test(p));
+    if (server && files.length) this.uploadFiles(files, server, cx);
+    else this.mention(files);
     this.composer.focus();
     this.debug.mark();
     cx.notify();
   }
 
+  // Names files of the chat's machine in the text, from the chat's folder where they are in it.
+  mention(paths) {
+    let text = this.composer.value;
+    for (const p of paths) {
+      const rel = this.cwd && p.startsWith(this.cwd + "/") ? p.slice(this.cwd.length + 1) : p;
+      text += (text && !/\s$/.test(text) ? " " : "") + `@${rel} `;
+    }
+    if (text !== this.composer.value) this.composer.set(text);
+  }
+
+  // Copies dropped files to the chat's server, then names the copies in the text, in the order of the drop.
+  // A file that can't be copied isn't named, and the hint line says why.
+  uploadFiles(paths, server, cx) {
+    const terminal = this.conn.hostTerminal()?.address;
+    const files = paths.map((path) => ({ path, name: baseName(path) }));
+    for (const f of files) this.uploading.add(f);
+    this.flashUploading(cx);
+    cx.spawn(async (cx) => {
+      const failed = [];
+      const copies = await Promise.all(files.map((f) => putFile(f.path, terminal, server).catch((e) => void failed.push(message(e)))));
+      for (const f of files) this.uploading.delete(f);
+      this.mention(copies.filter(Boolean));
+      if (failed.length) this.flash(failed.join(" · "), cx);
+      else if (this.flashText?.uploading) this.flashUploading(cx);
+      this.debug.mark();
+      cx.notify();
+    });
+  }
+
+  // The hint line names the dropped files that are on their way, if any.
+  flashUploading(cx) {
+    const names = [...this.uploading].map((f) => f.name).join(", ");
+    this.flash(names && `Copying ${names} to ${this.server()}…`, cx);
+    if (this.flashText) this.flashText.uploading = true;
+  }
+
   // A dropped image's chip holds the dropped file until the host has made the chat's copy
   // (attach_image), which the chip can show: a send in between carries the file itself.
-  attachImage(chip, cx) {
-    this.settleChip(chip, this.req("attach_image", { path: chip.path }, cx), cx);
+  // A host on a server can't read the dropped file, so there the chip has no file until then.
+  attachImage(path, server, cx) {
+    const chip = this.composer.addChip(server ? null : path, { pending: true, label: baseName(path) });
+    const file = server ? putFile(path, this.conn.hostTerminal()?.address, server) : Promise.resolve(path);
+    this.settleChip(chip, file.then((path) => this.req("attach_image", { path }, cx)), cx);
   }
 
   // A pending chip gets the file the host made (`request`: {path, size}). A chip removed meanwhile (or

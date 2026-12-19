@@ -330,6 +330,7 @@ type ToolDetail =
   - Base64 never goes over the wire.
 - **Attachments** (the composer's images, `host/attachments.ts`):
   - A pasted image (`clipboard_image`) and a copy of a dropped one (`attach_image`) are files of the chat's own: `<stateDir>/attachments/<chat>/`. The app's `image()` and viewer take only files under its home, so this is what lets the composer show an image before it's sent. The chip holds that path, and `send` sends it.
+  - A host on a server can't read the Mac's clipboard or files. So for a chat there, the mod copies a pasted image to the server first, as it does a dropped one, and sends `attach_image` with the path of that copy (architecture.md "A chat on a server").
   - They live with the chat, not one host. The chip's ✕ removes one (`detach_image`). Sending keeps it: a queued message taken back (`queue_edit`) and a model without image input (`[Image available at: …]`) read it later.
   - `detach_image` keeps a file a held follow-up or a queued steer lists. The bundled composer never holds such a path (`send` clears it, `queue_edit` takes the message out of its lane first), so this guards other clients, and only as far as the host remembers queued messages (`unconfirmed` forgets its oldest past 100).
   - The folder goes only when the chat closes, which is when its pane is gone. The host's pane watch removes it before the host exits. Every other end of a host keeps it, because the chat's composer may still hold its files: `shutdown` (a restart, a take-over), a signal (a restart that falls back to a kill), a crash.
