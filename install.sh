@@ -16,6 +16,7 @@ main() {
   if [ "${1:-}" = --version ]; then
     [ $# -ge 2 ] || die "--version needs a version, such as 0.1.1."
     version=${2#v}
+    [ -n "$version" ] || die "--version needs a version, such as 0.1.1."
     shift 2
   fi
   for arg in "$@"; do
@@ -41,7 +42,7 @@ main() {
   echo "Downloading pi-chat $version"
   for file in "$name" SHA256SUMS; do
     curl -fsSL -o "$work/$file" "$releases/download/v$version/$file" ||
-      die "Can't download $file of release $version. Releases before 0.1.1 have no such file: install them from a checkout, with bin/install."
+      die "Can't download $file of release $version. If that release is older than 0.1.1, it has no such file: install it from a checkout, with bin/install."
   done
   want=$(awk -v file="$name" '$2 == file || $2 == "*" file { print $1 }' "$work/SHA256SUMS")
   if command -v shasum >/dev/null; then got=$(shasum -a 256 "$work/$name"); else got=$(sha256sum "$work/$name"); fi
