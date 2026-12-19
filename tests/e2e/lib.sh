@@ -324,6 +324,8 @@ restart_app() {
   # can't tell, and start_app would find the dying process by its app home.
   kill "$APP_PID" 2>/dev/null; wait "$APP_PID" 2>/dev/null || true
   until_ '! kill -0 "$APP_PID"' 10 || fail "the private app (pid $APP_PID) didn't quit for a restart"
+  # The old app's dumps still say connected: without this, a check right after the restart passes on them.
+  rm -f "$STATE"/debug/c-*.json
   start_app
   until_ '"$APP" status' 30 || fail "the private app came back"
   [ "$OS" != Darwin ] || "$APP" do app.hide >>"$LOG" 2>&1 || true
