@@ -23,6 +23,8 @@ json.dump(dict(rich, prompts=[block, untimed, working] + rich["prompts"]), open(
 PY
   start_server "$BASE/remote-scenario.json"
   host_now() { d 'd["host"]["address"]'; }
+  # The chat can connect before the app lists the server's terminals. Until then, host_now is empty.
+  host_listed() { need '[ -n "$(host_now)" ]' "the app never listed the chat's host on the server" 15; }
   hc machine add box >>"$LOG" 2>&1 || fail "hc machine add box (through fake-ssh.mjs)"
   open_server_space && ok "the app opens a space on the server" || fail "the app opens a space on the server"
   SRV_SPACE=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["space"])' "$BASE/server-space.json")
@@ -39,7 +41,7 @@ PY
   expect '[ "$(d "(d[\"place\"] or {}).get(\"machine\")")" = box ]' "the chat found its pane in the server's layout document" 15
   [ "$(d 'd["place"]["space"]')" = "$SRV_SPACE" ] && ok "in the server's space" || fail "place $(d 'd["place"]')"
   expect connected "the chat connected to its host through the forward" 40
-  HOST_T=$(d 'd["host"]["address"]')
+  host_listed; HOST_T=$(host_now)
   [ "${HOST_T%%/*}" = box ] && ok "the host runs on the server ($HOST_T)" || fail "the host's terminal is $HOST_T"
   [ "$(srv_reg "$CHAT" terminal)" = "${HOST_T#box/}" ] && ok "the host wrote its registry on the server, in its default state folder" ||
     fail "the server's registry: $(cat "$SRV_STATE/chats/$CHAT.json" 2>&1)"
@@ -186,6 +188,7 @@ PY
   [ "$(d "d[\"connection\"][\"status\"]")" = unreachable ] && ok "the chat still waits for the server: no Restart, no host started" || fail "the chat's connection: $(d 'd["connection"]')"
   rm -f "$FAKE_SSH_SERVER.down"
   expect connected "the chat connects again once the server is back" 90
+  host_listed
   [ "$(host_now)" = "$HOST_T" ] && [ "$(srv_reg "$CHAT" pid)" = "$PID" ] && srv_live "$HOST_T" &&
     ok "the same host ($HOST_T, pid $PID) ran on" || fail "host $(host_now), pid $(srv_reg "$CHAT" pid), before $HOST_T $PID"
   [ "$(d 'd["fallback"]')" = null ] && srv_hidden "$HOST_T" && ok "the host's pane is still hidden, without the fallback for a Herdr that can't hide panes" ||
@@ -236,6 +239,7 @@ PY
   HOST_T=$(host_now); PID=$(srv_reg "$CHAT" pid)
   restart_app
   expect connected "the reopened chat reconnects through the forward" 40
+  host_listed
   [ "$(host_now)" = "$HOST_T" ] && [ "$(srv_reg "$CHAT" pid)" = "$PID" ] && srv_live "$HOST_T" &&
     ok "the same host ($HOST_T, pid $PID) ran on through the quit" || fail "host $(host_now), pid $(srv_reg "$CHAT" pid), before $HOST_T $PID"
   expect 'srv_hidden "$HOST_T" && [ "$(d "d[\"hostHidden\"]")" = true ]' "its pane is still hidden in the server's document" 15
