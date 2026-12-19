@@ -12,8 +12,8 @@ import { hcError } from "./hcerror.js";
 import { baseName, message, stateDir } from "./util.js";
 
 // The command `hc exec` passes on this much. It cuts off the rest and still ends with exit code 0, so SEND checks the size first.
-const MAX_BYTES = 8 * 1024 * 1024;
-const TOO_LARGE = 75; // the exit code for a larger file: no other step of the copy ends with it
+export const MAX_BYTES = 8 * 1024 * 1024;
+export const TOO_LARGE = 75; // the exit code for a larger file: no other step of the copy ends with it
 const AT_ONCE = 4;
 
 // On the server: the file, if hc can pass all of it on.

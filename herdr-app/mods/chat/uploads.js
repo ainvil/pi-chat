@@ -3,17 +3,15 @@
 // Herdr deletes that copy once it no longer lists the terminal. The host makes its own copy of an image (attach_image).
 
 import { exec } from "herdr";
+import { MAX_BYTES, TOO_LARGE } from "./copies.js";
 import { hcError } from "./hcerror.js";
 import { PLATFORM } from "./platform.js";
 import { baseName } from "./util.js";
 
-// The most that `hc put` takes. Its error for a larger file has no kind of its own, so PUT checks the size first.
-const MAX_BYTES = 8 * 1024 * 1024;
-// Exit codes that hc doesn't use.
-const TOO_LARGE = 75;
-const NO_IMAGE = 76;
+const NO_IMAGE = 76; // an exit code that hc doesn't use, as TOO_LARGE
 
-// $1 the host's terminal, $2 the file. A file that can't be read is left to hc, which says why.
+// $1 the host's terminal, $2 the file. The command `hc put` takes as much as `hc exec` passes on, and its error for a
+// larger file has no kind of its own, so the size is checked first. A file that can't be read is left to hc, which says why.
 const PUT = `n=$( (wc -c < "$2") 2>/dev/null )
 [ "\${n:-0}" -le ${MAX_BYTES} ] || exit ${TOO_LARGE}
 hc put --json -- "$1" "$2"`;
