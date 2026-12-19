@@ -1,9 +1,9 @@
 import { createServer } from "node:net";
 import type { Server, Socket } from "node:net";
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
 import { LineFramer, MAX_RECORD_BYTES } from "./framing.ts";
-import type { Chat, Patch, Sink } from "./chat.ts";
+import type { Chat, ClientState, Patch, Sink } from "./chat.ts";
 import { hostBuild } from "./build.ts";
 import { deltaKind, makeDelta } from "./delta.ts";
 import type { WireItem } from "./timeline.ts";
@@ -108,6 +108,10 @@ class Client {
   seq = 0;
   ready = false;
   kind = "unknown";
+  /** The chat view's own id (hello `view`), the same when it reconnects. A client that sends none gets one for this connection. */
+  view: string = randomUUID();
+  /** The `editorText` that this client has. */
+  private editorText: string | null = null;
   /** The client asked for deltas (hello `deltas: true`). */
   deltas = false;
   /** Streaming items as this client last got them, to diff against. Cleared on every snapshot. */
@@ -115,12 +119,18 @@ class Client {
   constructor(peer: Peer) {
     this.peer = peer;
   }
-  snapshot(snap: object): void {
+  snapshot(snap: ReturnType<Chat["snapshotData"]>, editorText: string | null): void {
     this.sent.clear();
-    this.send({ t: "snapshot", seq: ++this.seq, ...snap });
+    this.editorText = editorText;
+    const state: ClientState = { ...snap.state, editorText };
+    this.send({ t: "snapshot", seq: ++this.seq, ...snap, state });
   }
-  patch(p: Patch): void {
-    this.send({ t: "patch", seq: ++this.seq, state: p.state, upsert: this.deltas ? this.asDeltas(p.upsert) : p.upsert, remove: p.remove });
+  patch(p: Patch, editorText: string | null): void {
+    const state: Partial<ClientState> = editorText === this.editorText ? p.state : { ...p.state, editorText };
+    this.editorText = editorText;
+    // Another client's `editorText` changed, and nothing else.
+    if (!Object.keys(state).length && !p.upsert.length && !p.remove.length) return;
+    this.send({ t: "patch", seq: ++this.seq, state, upsert: this.deltas ? this.asDeltas(p.upsert) : p.upsert, remove: p.remove });
     for (const id of p.remove) this.sent.delete(id);
   }
   /** `upsert` for a client that takes deltas: a streaming item it already has goes as what changed. */
@@ -258,9 +268,11 @@ export class ChatServer implements Sink {
         client.ready = true;
         client.kind = String(rec.client ?? "unknown");
         client.deltas = rec.deltas === true;
+        if (typeof rec.view === "string" && rec.view) client.view = rec.view;
         // Flush pending changes to the others first: this client starts from the snapshot.
         this.chat.flush();
         this.clients.add(client);
+        this.chat.viewConnected(client.view);
         client.send({ t: "welcome", v: PROTOCOL_VERSION, chat: this.chat.opts.chat, host: this.host });
         this.sendSnapshot(client);
         return;
@@ -269,7 +281,7 @@ export class ChatServer implements Sink {
     };
     const closed = (): void => {
       clearTimeout(timer);
-      this.clients.delete(client);
+      if (this.clients.delete(client)) this.chat.viewDisconnected(client.view);
     };
     return { receive, closed };
   }
@@ -278,7 +290,7 @@ export class ChatServer implements Sink {
     const id = rec.id;
     const op = String(rec.op ?? "");
     try {
-      const data = await this.chat.op(op, rec);
+      const data = await this.chat.op(op, rec, client.view);
       // An op's effects reach every client before its result.
       this.chat.flush();
       client.send({ t: "res", id, ok: true, data: data ?? {} });
@@ -289,16 +301,16 @@ export class ChatServer implements Sink {
   }
 
   private sendSnapshot(client: Client): void {
-    client.snapshot(this.chat.snapshotData());
+    client.snapshot(this.chat.snapshotData(), this.chat.editorTextFor(client.view));
   }
 
   // Sink
   patch(p: Patch): void {
-    for (const c of this.clients) c.patch(p);
+    for (const c of this.clients) c.patch(p, this.chat.editorTextFor(c.view));
   }
   snapshot(): void {
     const snap = this.chat.snapshotData();
-    for (const c of this.clients) c.snapshot(snap);
+    for (const c of this.clients) c.snapshot(snap, this.chat.editorTextFor(c.view));
   }
   toast(level: "info" | "warning" | "error", text: string): void {
     for (const c of this.clients) c.send({ t: "toast", level, text });

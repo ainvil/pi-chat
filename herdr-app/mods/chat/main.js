@@ -860,6 +860,9 @@ export default class HerdrChat extends View {
       this.loadedAt = Date.now();
       if (!this.cwd) this.cwd = this.store.state.cwd;
       this.full.clear();
+      // The composer has this text already, but the link dropped before the host got the confirmation.
+      const { editorText } = this.store.state;
+      if (editorText != null && editorText === this.editorAcked) this.req("ack_editor_text", {}, cx);
       this.afterState(cx);
       this.syncCode(cx);
       this.syncOutputs(cx);
