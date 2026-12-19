@@ -399,7 +399,7 @@ export default class HerdrChat extends View {
     }
     if (this.olderWanted && !this.loadingOlder && this.conn.status === "connected") this.fetchOlder(cx);
     // The editor, zoomed over the tab; closed, its pane goes (and the zoom with it): back to the chat.
-    if (this.editorTerm) {
+    if (this.editorTerm && this.listsTerminals()) {
       const t = terminals().find((x) => x.address === this.editorTerm.address);
       if (t?.state === "live") this.editorTerm.seen = true;
       const tp = !this.editorTerm.focused && panes().find((p) => p.terminal === this.editorTerm.address);

@@ -127,3 +127,21 @@ test("an editor that can't start on a server: the chat says why", async () => {
   await chat.click("Open src/a.ts");
   assert.match(chat.text, /open \/work\/src\/a\.ts: cannot start "nvim"/);
 });
+
+test("while Herdr doesn't list the server's terminals, the chat doesn't take the editor for closed", async () => {
+  const chat = await openChat({ items, server: "box6" });
+  await chat.click("Open src/a.ts");
+  const editor = app.terminals.at(-1)!;
+  app.spaces[0]!.tabs[0]!.root.children!.push(terminalPane("box6/p3", editor.address));
+  await pass(1_000);
+  const { terminals } = app;
+  app.terminals = [];
+  await pass(1_000);
+  assert.equal(app.focusedPane, "box6/p3");
+  app.terminals = terminals;
+  await pass(1_000);
+  assert.equal(app.focusedPane, "box6/p3");
+  endTerminal(editor.address);
+  await pass(1_000);
+  assert.equal(app.focusedPane, "box6/p1");
+});
