@@ -18,6 +18,8 @@ import { takeLock, releaseLock, lockHolder, pidAlive, readRegistry } from "./reg
 import type { LockInfo } from "./registry.ts";
 import { ChatClient, Refused } from "./client.ts";
 import { PROTOCOL_VERSION } from "./server.ts";
+import { EditorTexts } from "./editortext.ts";
+import type { Returned } from "./editortext.ts";
 import { FileIndex } from "./files.ts";
 import { GitWatch } from "./git.ts";
 import type { GitState } from "./git.ts";
@@ -76,7 +78,6 @@ export type ChatState = {
   statuses: { key: string; spans: Span[] }[];
   widgets: { key: string; placement: "aboveEditor" | "belowEditor"; lines: Span[][] }[];
   title: string | null;
-  editorText: string | null;
   commands: Command[];
   handoff: Handoff | null;
   conflict: Conflict | null;
@@ -88,8 +89,10 @@ export type ChatState = {
    */
   historyPending: boolean;
 };
+/** The state as one client gets it: `editorText` is the text for its own composer (editortext.ts). */
+export type ClientState = ChatState & { editorText: string | null };
 
-const URGENT = new Set<keyof ChatState>(["phase", "dialog", "dialogsPending", "queue", "error", "editorText", "handoff", "conflict"]);
+const URGENT = new Set<keyof ChatState>(["phase", "dialog", "dialogsPending", "queue", "error", "handoff", "conflict"]);
 
 /**
  * The two lanes above the composer. Steering is the agent's queue; the
@@ -141,13 +144,17 @@ export type ChatOptions = {
  * A message the host sent that its echo hasn't confirmed yet. `item`: its user
  * item, shown at send time (a queued one shows in the queue until delivered).
  * `text` and `images` (paths) are what was sent, for taking a queued one back.
+ * `view`: the chat view that sent it, which gets the text back.
  */
-type Sent = { source: UserSource; from?: string; item?: string; text: string; images: string[] };
+type Sent = { source: UserSource; from?: string; view?: string; item?: string; text: string; images: string[] };
 /** A follow-up the host holds until the run settles. */
-type Held = { id: string; text: string; images: string[]; from?: string };
+type Held = { id: string; text: string; images: string[]; from?: string; view?: string };
 const NO_QUEUE: EventOf<"queue_changed"> = { type: "queue_changed", steering: [], followUp: [], steeringIds: [], followUpIds: [] };
 /** Unconfirmed messages kept: one whose echo never comes (aborted before its turn started) is dropped after this many newer ones. */
 const MAX_UNCONFIRMED = 100;
+
+/** The requests that a chat view sends by itself: they don't show that the person is at that view. */
+const AUTOMATIC = new Set(["ack_editor_text", "set_theme", "sweep_attachments"]);
 
 type Rec = Record<string, any>;
 
@@ -164,6 +171,8 @@ export class Chat {
   private warm: Promise<unknown> = Promise.resolve();
   sinks: Sink[] = [];
 
+  private editorTexts = new EditorTexts();
+  private editorTextsChanged = false;
   private dirtyState = new Set<keyof ChatState>();
   private flushTimer: NodeJS.Timeout | null = null;
   private urgentQueued = false;
@@ -224,7 +233,7 @@ export class Chat {
     this.state = {
       phase: "starting", error: null, cwd: opts.cwd, sessionFile: opts.session, sessionName: null, agentVersion: null,
       model: null, thinking: null, thinkingLevels: [], usage: null, queue: { steering: [], followUp: [] }, dialog: null, dialogsPending: 0,
-      statuses: [], widgets: [], title: null, editorText: null, commands: [],
+      statuses: [], widgets: [], title: null, commands: [],
       // Until start() knows the session: a client may connect before it runs (main.ts listens first).
       handoff: null, conflict: null, git: null, historyPending: true,
     };
@@ -273,6 +282,25 @@ export class Chat {
     this.schedule();
   }
 
+  /** Changes the texts for the composers. Each client gets its own (`editorTextFor`) with the next patch. */
+  private changeEditorTexts(change: (t: EditorTexts) => void): void {
+    change(this.editorTexts);
+    this.editorTextsChanged = true;
+    this.urgent();
+  }
+
+  editorTextFor(view: string): string | null {
+    return this.editorTexts.for(view);
+  }
+
+  viewConnected(view: string): void {
+    this.changeEditorTexts((t) => t.connected(view));
+  }
+
+  viewDisconnected(view: string): void {
+    this.changeEditorTexts((t) => t.disconnected(view));
+  }
+
   /** Something in the timeline changed: flush within 50 ms. */
   schedule(): void {
     if (this.flushTimer || this.urgentQueued) return;
@@ -289,7 +317,8 @@ export class Chat {
     if (this.flushTimer) clearTimeout(this.flushTimer);
     this.flushTimer = null;
     this.urgentQueued = false;
-    if (!this.dirtyState.size && !this.timeline.dirty.size && !this.timeline.removed.size) return;
+    if (!this.dirtyState.size && !this.timeline.dirty.size && !this.timeline.removed.size && !this.editorTextsChanged) return;
+    this.editorTextsChanged = false;
     const state: Partial<ChatState> = {};
     for (const k of this.dirtyState) (state as Record<string, unknown>)[k] = this.state[k];
     this.dirtyState.clear();
@@ -739,7 +768,7 @@ export class Chat {
       case "editor_text":
         if (this.sessionChange) this.sessionChange.held.push(ev);
         else if (ev.type === "notice") this.onNotice(ev);
-        else this.set({ editorText: ev.text });
+        else this.changeEditorTexts((t) => t.replace(ev.text));
         return;
       case "ask":
         this.onAsk(ev.ask);
@@ -847,8 +876,7 @@ export class Chat {
    */
   private dropQueue(): void {
     const q = this.agentQueue;
-    const texts = this.forgetQueue(q, [...q.steering, ...q.followUp]);
-    if (texts.length) this.returnToComposer(texts);
+    this.returnToComposer(this.forgetQueue(q, [...q.steering, ...q.followUp]));
     this.returnHeld();
     this.publishQueue();
   }
@@ -858,24 +886,36 @@ export class Chat {
    * the host forgets them; a held follow-up it sent as a prompt stays, since its echo may still come.
    * The texts go back without an `hc send` envelope, as the queue's lane showed them.
    */
-  private forgetQueue(q: EventOf<"queue_changed">, texts: string[]): string[] {
-    for (const id of [...q.steeringIds, ...q.followUpIds]) if (id) this.unconfirmed.delete(id);
+  private forgetQueue(q: EventOf<"queue_changed">, texts: string[]): Returned[] {
+    const ids = [...q.steeringIds, ...q.followUpIds];
+    const queued = [...q.steering, ...q.followUp].map((text, i) => ({ text, view: this.unconfirmed.get(ids[i] ?? "")?.view ?? null }));
+    for (const id of ids) if (id) this.unconfirmed.delete(id);
     this.agentQueue = NO_QUEUE;
-    return texts.map((x) => parseHcEnvelope(x).text);
+    // The agent may have taken messages from the front of its queue since it reported `q`: so match from the end.
+    const back = [...texts].reverse().map((text) => {
+      const i = queued.findLastIndex((m) => m.text === text);
+      const view = i < 0 ? null : queued.splice(i, 1)[0]!.view;
+      return { text: parseHcEnvelope(text).text, view };
+    });
+    return back.reverse();
   }
 
   /** The held follow-ups go back to the composer, unsent: the run was stopped or failed, or the agent went away. */
   private returnHeld(): void {
     if (!this.held.length) return;
-    const texts = this.held.map((h) => h.text);
-    this.held = [];
-    this.returnToComposer(texts);
+    this.returnToComposer(this.takeHeld());
     this.publishQueue();
   }
 
-  /** Unsent text goes back to the person's composer (`editorText`), after any not yet acknowledged. */
-  private returnToComposer(texts: string[]): void {
-    this.set({ editorText: [this.state.editorText, ...texts].filter(Boolean).join("\n\n") });
+  private takeHeld(): Returned[] {
+    const texts = this.held.map((h) => ({ text: h.text, view: h.view ?? null }));
+    this.held = [];
+    return texts;
+  }
+
+  /** Unsent text goes back to the composer that it came from (`editorText`), after any not yet acknowledged. */
+  private returnToComposer(texts: Returned[]): void {
+    if (texts.length) this.changeEditorTexts((t) => t.add(texts));
   }
 
   /** Idle with follow-ups held: send the next one as a prompt. One per run; the next waits for this one's run to settle. */
@@ -889,9 +929,9 @@ export class Chat {
     const giveBack = () => {
       if (returned) return;
       returned = true;
-      this.returnToComposer([h.text]);
+      this.returnToComposer([{ text: h.text, view: h.view ?? null }]);
     };
-    this.send({ text: h.text, images: h.images, mode: "auto", source: "queued", from: h.from }, { onRejected: giveBack })
+    this.send({ text: h.text, images: h.images, mode: "auto", source: "queued", from: h.from, view: h.view }, { onRejected: giveBack })
       .catch((e) => {
         if (!returned) this.notice("error", `Could not send the follow-up: ${errText(e)}`);
         giveBack();
@@ -1174,7 +1214,7 @@ export class Chat {
    * timeline item is gone again). `unheard`: `send` has answered without an error (`pending`), so its
    * caller won't learn of it: the caller gives the text back if it is anyone's to keep.
    */
-  async send(args: { text?: string; images?: string[]; mode?: string; source?: UserSource; from?: string }, opts: { onRejected?: (unheard: boolean) => void } = {}): Promise<{ disposition: string }> {
+  async send(args: { text?: string; images?: string[]; mode?: string; source?: UserSource; from?: string; view?: string }, opts: { onRejected?: (unheard: boolean) => void } = {}): Promise<{ disposition: string }> {
     const text = String(args.text ?? "");
     const imagePaths = Array.isArray(args.images) ? args.images.map(String) : [];
     if (!text.trim() && !imagePaths.length) throw new Error("Nothing to send");
@@ -1182,7 +1222,7 @@ export class Chat {
     // The host doesn't hold a follow-up during a session change. The change ends the run and drops what the host holds.
     // Such a follow-up waits for the change instead (below).
     if (args.mode === "followUp" && this.busy && this.adapter.alive && !this.changes.size) {
-      this.held.push({ id: randomUUID(), text, images: imagePaths, ...(args.from ? { from: args.from } : {}) });
+      this.held.push({ id: randomUUID(), text, images: imagePaths, ...(args.from ? { from: args.from } : {}), view: args.view });
       this.publishQueue();
       return { disposition: "queued" };
     }
@@ -1208,7 +1248,7 @@ export class Chat {
     const source: UserSource = working ? "queued" : args.source ?? "composer";
     // The message is on the timeline at once (the agent may echo it seconds later, when its turn starts); the echo confirms it.
     const id = randomUUID();
-    const sent: Sent = { source, text, images: imagePaths, ...(args.from ? { from: args.from } : {}) };
+    const sent: Sent = { source, text, images: imagePaths, ...(args.from ? { from: args.from } : {}), view: args.view };
     // One split: the pills shown and the skills the agent gets.
     const lead = this.skillLead(message);
     if (!working) {
@@ -1320,33 +1360,38 @@ export class Chat {
     this.toast("info", `/${name} is available in the chat window.`);
   }
 
-  async abort(): Promise<{ restored: string[] }> {
+  /**
+   * `restored`: the queued texts for the composer of `view`, which asked. The texts for other views go to
+   * their `editorText`, and so do all texts if no view asked.
+   */
+  async abort(view?: string): Promise<{ restored: string[] }> {
     if (!this.adapter.alive) return { restored: [] };
     // The held follow-ups first: none of them may start a run when this one settles.
-    const held = this.held.map((h) => h.text);
-    this.held = [];
+    const held = this.takeHeld();
     // Its ids before `clear_queue`: the agent may report the emptied queue before it answers.
     const queue = this.agentQueue;
-    const restored = [...this.forgetQueue(queue, await this.adapter.clearQueue()), ...held];
+    const texts = [...this.forgetQueue(queue, await this.adapter.clearQueue()), ...held];
+    const isFor = (t: Returned) => view !== undefined && this.editorTexts.recipient(t.view) === view;
+    this.returnToComposer(texts.filter((t) => !isFor(t)));
     this.publishQueue();
     this.clearDialogs(true);
     if (this.busy || this.expectRun > 0) {
       this.runAborted = true;
       this.adapter.abort();
     }
-    return { restored };
+    return { restored: texts.filter(isFor).map((t) => t.text) };
   }
 
   // ---------------------------------------------------------------- the queue's rows
 
   /** Takes a queued message out of its lane: a held follow-up, or one the agent lets go of. Its text and images are returned. */
-  private async takeQueued(id: string): Promise<{ lane: "steer" | "followUp"; text: string; images: string[]; from?: string }> {
+  private async takeQueued(id: string): Promise<{ lane: "steer" | "followUp"; text: string; images: string[]; from?: string; view?: string }> {
     if (!id) throw new Error("Which message? Pass `message`: its id from state.queue");
     const i = this.held.findIndex((h) => h.id === id);
     if (i >= 0) {
       const [h] = this.held.splice(i, 1);
       this.publishQueue();
-      return { lane: "followUp", text: h!.text, images: h!.images, ...(h!.from ? { from: h!.from } : {}) };
+      return { lane: "followUp", text: h!.text, images: h!.images, ...(h!.from ? { from: h!.from } : {}), view: h!.view };
     }
     const q = this.agentQueue;
     const lane = q.steeringIds?.includes(id) ? "steer" : q.followUpIds?.includes(id) ? "followUp" : null;
@@ -1358,7 +1403,7 @@ export class Chat {
     if (!(await this.adapter.removeQueued(id))) throw new Error("Too late: Pi already took that message.");
     this.unconfirmed.delete(id);
     this.publishQueue();
-    return { lane, text: sent.text, images: sent.images, ...(sent.from ? { from: sent.from } : {}) };
+    return { lane, text: sent.text, images: sent.images, ...(sent.from ? { from: sent.from } : {}), view: sent.view };
   }
 
   /** queue_remove: the row's ×. */
@@ -1379,9 +1424,9 @@ export class Chat {
     const inLane = to === "steer" ? this.agentQueue.steeringIds.includes(id) : this.held.some((h) => h.id === id) || this.agentQueue.followUpIds.includes(id);
     if (inLane) return {};
     const m = await this.takeQueued(id);
-    const args = { text: m.text, images: m.images, ...(m.from ? { from: m.from } : {}) };
+    const args = { text: m.text, images: m.images, ...(m.from ? { from: m.from } : {}), view: m.view };
     // It has left its lane: rejected, it goes back to the composer, as a held follow-up does (drainHeld).
-    const onRejected = () => this.returnToComposer([m.text]);
+    const onRejected = () => this.returnToComposer([{ text: m.text, view: m.view ?? null }]);
     if (to === "steer") await this.send({ ...args, mode: "steer" }, { onRejected });
     else await this.send({ ...args, mode: "followUp" }, { onRejected }); // held while working; sent now if the run just ended
     return {};
@@ -1410,8 +1455,9 @@ export class Chat {
     return {};
   }
 
-  ackEditorText(): Record<string, never> {
-    this.set({ editorText: null });
+  ackEditorText(view: string): Record<string, never> {
+    this.flush(); // the confirmation clears all of the view's text, so the view must have all of it
+    this.changeEditorTexts((t) => t.ack(view));
     return {};
   }
 
@@ -1478,7 +1524,8 @@ export class Chat {
     t.load(this.historyWithSkills(events));
     this.replaceTimeline(t);
     if (!this.adapter.alive) return; // onExit(), or the request that stopped the agent, sets the phase
-    this.set({ usage: null, editorText: null, phase: "idle" });
+    this.changeEditorTexts((t) => t.clear());
+    this.set({ usage: null, phase: "idle" });
     this.refreshCommands();
     this.refreshStats();
   }
@@ -1753,8 +1800,7 @@ export class Chat {
     if (hf) rmSync(hf, { force: true });
     const argv = this.adapter.tuiCommand(file, hf);
     if (this.adapter.alive && this.busy) {
-      const { restored } = await this.abort();
-      if (restored.length) this.set({ editorText: restored.join("\n\n") });
+      await this.abort();
       const t0 = Date.now();
       while (this.runActive && Date.now() - t0 < 5000) await new Promise((r) => setTimeout(r, 50));
     }
@@ -1819,19 +1865,21 @@ export class Chat {
     this.schedule();
   }
 
-  /** The `op` dispatcher used by the server. */
-  async op(name: string, a: Rec): Promise<unknown> {
+  /** The `op` dispatcher used by the server. `view`: the chat view that asks. */
+  async op(name: string, a: Rec, view?: string): Promise<unknown> {
+    const otherSender = name === "send" && (a.source === "external" || typeof a.from === "string");
+    if (view && !AUTOMATIC.has(name) && !otherSender) this.editorTexts.asked(view);
     switch (name) {
       case "send": {
         const from = typeof a.from === "string" ? a.from : undefined;
         const own = a.source !== "external" && !from; // the person's draft, not another sender's message
         const text = String(a.text ?? "");
         // A draft the client won't hear was rejected (the failed `send` gives it back otherwise) goes back to the composer.
-        const onRejected = own ? (unheard: boolean) => { if (unheard) this.returnToComposer([text]); } : undefined;
-        return this.send({ text: a.text, images: a.images, mode: a.mode, source: own ? "composer" : "external", from }, { onRejected });
+        const onRejected = own ? (unheard: boolean) => { if (unheard) this.returnToComposer([{ text, view: view ?? null }]); } : undefined;
+        return this.send({ text: a.text, images: a.images, mode: a.mode, source: own ? "composer" : "external", from, view: own ? view : undefined }, { onRejected });
       }
       case "abort":
-        return this.abort();
+        return this.abort(view);
       // `message`, not `id`: `id` is the request's own.
       case "queue_remove":
         return this.queueRemove(String(a.message ?? ""));
@@ -1842,7 +1890,7 @@ export class Chat {
       case "dialog_answer":
         return this.dialogAnswer(a);
       case "ack_editor_text":
-        return this.ackEditorText();
+        return view ? this.ackEditorText(view) : {};
       case "models":
         return this.models();
       case "set_model": {
