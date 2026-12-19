@@ -1,0 +1,70 @@
+# The server of the flows `remote` and `two-macs`, sourced by run.sh.
+#
+# The server is a second private herdr-core session on this computer, with a home folder of its own. A script takes
+# the place of ssh (fake-ssh.mjs): herdr-core finds it through HC_SSH, and the chat's forward through PI_CHAT_SSH
+# (lib.sh sets both before the app and the core start). The server has its own install: config.json and settings.json
+# in the host's state folder there.
+
+# The command that follows, run against the server's core, with the server's environment.
+srv() { env $(python3 -c 'import json,sys; print(" ".join(f"{k}={v}" for k, v in json.load(open(sys.argv[1])).items()))' "$SRV_ENV") "$@"; }
+srv_cleanup() {
+  rm -f "$SRV_ENV.down"
+  for t in $(srv hc ls --json 2>/dev/null | python3 -c 'import json,sys; print(" ".join(t["address"] for t in json.load(sys.stdin)["terminals"]))' 2>/dev/null); do
+    srv hc kill "$t" >/dev/null 2>&1
+  done
+  srv hc server stop >/dev/null 2>&1
+  # (Under run.sh's set -e, the function must not return the status of a process that belongs to another core.)
+  for p in $(pgrep -f '(hc|herdr-core) (serve|hold)'); do
+    if env_of "$p" | grep -qx "XDG_STATE_HOME=$SRV/state"; then kill "$p" 2>/dev/null || true; fi
+  done
+}
+# The server's own document of the app's layout, and its terminal $1's panes there: "<tab> <pane> hidden|shown".
+srv_doc() {
+  printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"hello","params":{"generation":1}}' \
+    '{"jsonrpc":"2.0","id":2,"method":"doc.get","params":{"name":"herdr-app"}}' | srv hc connect |
+    python3 -c 'import json,sys; print(json.dumps([json.loads(l) for l in sys.stdin if l.strip()][-1]["result"]["value"]))'
+}
+srv_node_of() {
+  srv_doc | python3 -c '
+import json, sys
+doc = json.load(sys.stdin)
+def walk(tab, n):
+    c = n.get("content") or {}
+    if c.get("terminal") == sys.argv[1]: print(tab, n["id"], "hidden" if n.get("hidden") else "shown")
+    for ch in n.get("children", []): walk(tab, ch)
+for s in doc.get("spaces", []):
+    for t in s["tabs"]: walk(t["id"], t["root"])' "$1"
+}
+# Whether the server's document has terminal $1 (an address, with or without the prefix) in a hidden pane.
+srv_hidden() { [ "$(srv_node_of "${1#box/}" | awk '{print $3}')" = hidden ]; }
+srv_live() { srv hc get "${1#box/}" --json 2>/dev/null | grep -q '"state":"live"'; }
+srv_doc_version() {
+  printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"hello","params":{"generation":1}}' \
+    '{"jsonrpc":"2.0","id":2,"method":"doc.get","params":{"name":"herdr-app"}}' | srv hc connect |
+    python3 -c 'import json,sys; print([json.loads(l) for l in sys.stdin if l.strip()][-1]["result"]["version"])'
+}
+srv_reg() { python3 -c 'import json,sys; v=json.load(open(sys.argv[1])).get(sys.argv[2]); print("" if v is None else v)' "$SRV_STATE/chats/$1.json" "$2" 2>/dev/null; }
+
+# Starts the server, with the fake pi on scenario file $1. Every command of the fake pi there goes to $SRV_PI_LOG.
+start_server() {
+  SRV="$BASE/server"
+  SRV_ENV="$FAKE_SSH_SERVER"
+  SRV_HOME="$SRV/home"
+  SRV_STATE="$SRV_HOME/.local/state/pi-chat"
+  SRV_PI_LOG="$BASE/fake-pi-server.log"
+  mkdir -p "$SRV_HOME" "$SRV/state" "$SRV/config" "$SRV/data" "$SRV_STATE"
+  python3 - "$SRV_ENV" "pcs${HC_SESSION#pce}" "$SRV" "$SRV_HOME" <<'PY'
+import json, sys
+path, session, srv, home = sys.argv[1:]
+json.dump({"HC_SESSION": session, "XDG_STATE_HOME": f"{srv}/state", "XDG_CONFIG_HOME": f"{srv}/config",
+           "XDG_DATA_HOME": f"{srv}/data", "HOME": home}, open(path, "w"))
+PY
+  trap 'srv_cleanup; cleanup' EXIT
+  srv hc server start >>"$LOG" 2>&1 || fail "the server's core didn't start"
+  python3 - "$SRV_STATE" "$REPO/bin/herdr-chat-host" "$NODE" "$FAKE/fake-pi.mjs" "$SRV_PI_LOG" "$1" "$BASE/fake-tui.sh" <<'PY'
+import json, sys
+state, host, node, pi, log, scenario, tui = sys.argv[1:]
+json.dump({"host": host, "node": node}, open(f"{state}/config.json", "w"), indent=1)
+json.dump({"pi": {"command": pi, "tui": [tui]}, "env": {"FAKE_PI_SPEED": "2", "FAKE_PI_SCENARIO": scenario, "FAKE_PI_LOG": log}}, open(f"{state}/settings.json", "w"), indent=1)
+PY
+}

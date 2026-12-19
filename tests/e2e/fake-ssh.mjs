@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// A stand-in for ssh in the app tests (flows-remote.sh): the "server" is a second private herdr-core session on this
+// A stand-in for ssh in the app tests (flows-remote.sh, flows-two-macs.sh): the "server" is a second private herdr-core session on this
 // computer. It does what herdr-core and the chat's forward (herdr-app/mods/chat/forward.js) ask of ssh, and nothing else:
 //
 // - The call `ssh box <command>`: herdr-core (HC_SSH) runs `herdr-core connect` on the server. The command runs here, with the

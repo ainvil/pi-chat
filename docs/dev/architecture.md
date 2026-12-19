@@ -196,5 +196,6 @@ It runs on the Mac, from a checkout, and does this:
 The app tests install the mods with `bin/copy-mods` too, from the function `install_mods` in [`tests/e2e/lib.sh`](../../tests/e2e/lib.sh).
 They write `mods/pi-chat/config.json` themselves, with this checkout's `bin/herdr-chat-host`, because they test the code as it is.
 The mod reads that file for a chat on the Mac.
-The flow `remote` writes the server's `config.json` for a second private herdr-core session that takes the place of a server ([`tests/e2e/flows-remote.sh`](../../tests/e2e/flows-remote.sh)).
+The flows `remote` and `two-macs` write the server's `config.json` for a second private herdr-core session that takes the place of a server ([`tests/e2e/server.sh`](../../tests/e2e/server.sh)).
+The flow `two-macs` also starts a second private app, which takes the place of a second Mac ([`tests/e2e/flows-two-macs.sh`](../../tests/e2e/flows-two-macs.sh)).
 [`tests/e2e/run.sh`](../../tests/e2e/run.sh) binds a key to `mod.open:new-pi-chat`.

@@ -169,7 +169,7 @@ All of the Linux rows run on any OS (`HERDR_CHAT_PLATFORM=linux`, stand-ins on P
 | A restart can't start (the old host's claim not released) | `one-host.test.ts` "a restart": shutdown then a new host, SIGTERM then a new host |
 | A second host that doesn't see the first one's claim shares the chat's session | `one-host.test.ts` "a host whose claim somebody deleted": the new host is in `conflict`, starts no agent; not covered: the sweep that ends the other host |
 
-## Reconnect
+## Reconnect and several clients (E2E `two-macs`)
 
 | Failure | Test |
 |---|---|
@@ -179,6 +179,8 @@ All of the Linux rows run on any OS (`HERDR_CHAT_PLATFORM=linux`, stand-ins on P
 | A late answer, to a dialog that another client has answered, goes to the dialog that is open now | `two-macs.test.ts` "one Mac loses its network": it is refused |
 | One client switches the model or the thinking level, and another one shows the old one | `two-macs.test.ts` "one Mac switches the model" |
 | A client whose connection hangs holds up the run or the other clients | `two-macs.test.ts` "one Mac loses its network": the other client answers the dialog and the run goes on; not covered: the host cuts off a client that has more than 64 MiB unread |
+| A chat loses its host for good once the person closes another chat on the same server: Herdr ties work that waits on another chat's promise to that chat's tab | E2E `two-macs` "closing a chat's tab": not in each run, because the two chats must connect at the same moment |
+| A chat that is closed while it opens the SSH connection keeps the other chats from the server | `forward.test.ts` "a chat that is closed while it opens the connection" |
 
 ## The mod's WebSocket (`transport.test.ts`; E2E `sockets`, `stall`)
 

@@ -39,20 +39,24 @@ export HERDR_APP_HOME="$BASE/home" HC_SESSION="pce$(printf %s "${BASE: -4}" | tr
 export XDG_CONFIG_HOME="$BASE/config" XDG_DATA_HOME="$BASE/data" HERDR_APP_NO_SOUND=1 HERDR_TELEMETRY=0 DO_NOT_TRACK=1
 export HERDR_RELEASES_URL=http://127.0.0.1:9 # never update the installed app or core
 # A script in place of ssh, for herdr-core (HC_SSH) and the chat's forward (PI_CHAT_SSH): it reaches the private core
-# that the flow `remote` starts as a server, with the environment in FAKE_SSH_SERVER (flows-remote.sh).
+# that the flows `remote` and `two-macs` start as a server, with the environment in FAKE_SSH_SERVER (server.sh).
 export HC_SSH="$E2E/fake-ssh.mjs" PI_CHAT_SSH="$E2E/fake-ssh.mjs" FAKE_SSH_SERVER="$BASE/server.json"
 # Fake runs keep Pi's own state here; LIVE=1 uses the person's Pi auth and
 # settings (the host gives real Pi a temp --session-dir).
 [ -n "${LIVE:-}" ] || export PI_CODING_AGENT_DIR="$BASE/pi"
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"
 NODE="${NODE:-$(command -v node)}"
-mkdir -p "$HERDR_APP_HOME" "$XDG_STATE_HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME"
-echo '{"frame.welcomed": true, "layout": "main"}' >"$HERDR_APP_HOME/shared.json"
-echo '{"zoom": 1, "theme": "graphite", "appearance": "dark"}' >"$HERDR_APP_HOME/settings.json"
 # The window's size in pt (shift.py reads it to read frames). It is never
 # shown on macOS (hidden at launch), so where it would open doesn't matter.
 export E2E_WIN_W=1280 E2E_WIN_H=820
-printf '{"state": "windowed", "bounds": [40.0, 60.0, %s, %s]}\n' "$E2E_WIN_W" "$E2E_WIN_H" >"$HERDR_APP_HOME/window.json"
+# The folders of a private instance, and the app's settings there.
+private_home() {
+  mkdir -p "$HERDR_APP_HOME" "$XDG_STATE_HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME"
+  echo '{"frame.welcomed": true, "layout": "main"}' >"$HERDR_APP_HOME/shared.json"
+  echo '{"zoom": 1, "theme": "graphite", "appearance": "dark"}' >"$HERDR_APP_HOME/settings.json"
+  printf '{"state": "windowed", "bounds": [40.0, 60.0, %s, %s]}\n' "$E2E_WIN_W" "$E2E_WIN_H" >"$HERDR_APP_HOME/window.json"
+}
+private_home
 declare -p HERDR_APP_HOME HC_SESSION XDG_STATE_HOME XDG_CONFIG_HOME XDG_DATA_HOME | sed 's/^declare -x/export/' >"$BASE/env.sh"
 STATE="$HERDR_APP_HOME/data/pi-chat" # the mod's --state-dir: chats/, debug/
 
