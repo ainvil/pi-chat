@@ -72,7 +72,11 @@ It keeps such a private app running, and `tests/e2e/dev-ctl.sh` drives it.
 ## Releases
 
 A release is a tag on a commit of `main`, such as `v0.1.0`, with notes that GitHub makes from the merged pull requests.
-There is nothing to build, and `package.json` keeps the version `0.0.0`.
+The file `package.json` keeps the version `0.0.0`.
+Each release after 0.1.0 has two files, which [`bin/pack`](../../bin/pack) makes and [`install.sh`](../../install.sh) downloads:
+
+- The archive `pi-chat-<version>.tar.gz` holds the host, the pi extensions, the mods, `bin/install` and the npm packages. Its file `VERSION` names the release.
+- The file `SHA256SUMS` holds the archive's checksum.
 
 To release `main`, start the workflow `release` with a version:
 
@@ -81,9 +85,10 @@ gh workflow run release.yml --repo ainvil/pi-chat -f version=0.1.0
 ```
 
 The workflow runs the app tests on macOS, with one job per suite.
-If they all pass, it releases the commit that it tested.
+It also packs the archive, and checks that the host starts from it.
+If all of this passes, it releases the commit that it tested.
 
-To run only the tests, on any branch, start it without a version:
+To run only the tests and pack an archive, on any branch, start it without a version:
 
 ```sh
 gh workflow run release.yml --repo ainvil/pi-chat --ref my-branch
