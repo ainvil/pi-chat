@@ -9,7 +9,7 @@ The code is a copy of [herdr-chat](https://github.com/ChmaraX/herdr-chat) at com
 ## What is missing today
 
 - **Files of a chat on a server.**
-  You can't paste or drop an image into a chat on a server yet, and the chat can't open a linked file from there.
+  You can't paste or drop an image into a chat on a server yet.
 
 ## How it works
 

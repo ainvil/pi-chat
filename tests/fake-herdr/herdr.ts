@@ -128,8 +128,8 @@ function runTerminal(args: string[]): Terminal {
 }
 
 export const exec: typeof Herdr.exec = async (command, args = [], options = {}) => {
-  app.exec.push([command, args]);
-  const answer = await app.onExec(command, args);
+  app.exec.push(options.on ? [command, args, options.on] : [command, args]);
+  const answer = await app.onExec(command, args, options.on);
   if (answer) return answer;
   if (command === "/bin/pwd") return ok(options.cwd ?? "");
   if (args.at(-1)?.includes("hc connect")) return ok(JSON.stringify({ jsonrpc: "2.0", id: 2, ...layoutDocument(args.at(-1)!) }));
