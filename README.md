@@ -9,8 +9,7 @@ The code is a copy of [herdr-chat](https://github.com/ChmaraX/herdr-chat) at com
 ## What is missing today
 
 - **Files of a chat on a server.**
-  The chat can't show a pasted image or a Mermaid diagram from the server yet.
-  It shows a diagram's source instead.
+  You can't paste or drop an image into a chat on a server yet.
 
 ## How it works
 

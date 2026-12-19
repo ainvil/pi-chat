@@ -5,7 +5,7 @@
 //
 // `c` is the render context from main.js: theme `t`, `mono`, sets/maps of
 // UI state (`expanded`, `full`), the column width `colW`, and the actions
-// (toggle, more, copy, copied, enlarge, svgSize, openFile, openLink, editResend,
+// (toggle, more, copy, copied, enlarge, svgSize, copies, openFile, openLink, editResend,
 // hover, setHover, svgHover, setSvgHover, groupOpen, modelName, now), and
 // traceThumb, debug only: the box each thumbnail is drawn at (the dump's thumbsSeen);
 // traceActions, debug only: the buttons the hovered message shows (the dump's hoverActions).
@@ -57,7 +57,7 @@ export function item(it, c, footer, slot) {
 // enlarged; a click enlarges. `sizes`: each file's pixel size from the host
 // (protocol.md v3.7), so the row has its final height in its first frame.
 // Without one (the host couldn't read it), a 16:10 box. A file image() can't show
-// (outside the app home) is a named chip.
+// (outside the app home, or a server's that can't be copied) is a named chip; a click says why.
 function images(paths, sizes, owner, c) {
   if (!paths?.length) return null;
   const maxW = Math.min(320, c.colW * 0.6);

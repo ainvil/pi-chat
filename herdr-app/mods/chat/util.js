@@ -172,10 +172,15 @@ export function homeRel(p, appHomeDir) {
 }
 
 // An image file as a w×h thumbnail that enlarges on click (`c`: the render context), or null when
-// image() can't show it: it takes only app-home-relative paths. `size`: its pixel size from the
+// image() can't show it: it takes only app-home-relative paths. A server's file is a spinner in a box
+// of the same size until its copy is here (copies.js). `size`: its pixel size from the
 // host (protocol.md v3.7), for the viewer; null when unknown.
 export function thumbnail(id, { path, size }, w, h, c) {
-  const rel = homeRel(path, appHome());
+  if (c.copies.pending(path)) {
+    return h_flex().id(id).flex_none().w(w).h(h).items_center().justify_center().rounded(10).border_1().border_color(c.t.border)
+      .child(spinner(16, c.t.muted));
+  }
+  const rel = homeRel(c.copies.here(path), appHome());
   if (!rel) return null;
   c.traceThumb(path, w, h);
   return h_flex().id(id).flex_none().cursor_pointer().rounded(10).overflow_hidden().border_1().border_color(c.t.border)

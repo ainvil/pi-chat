@@ -138,13 +138,15 @@ export function codeCard(key, lang, code, lines, open, c) {
 }
 
 // A mermaid block: the host's SVG (click to enlarge, "Show source"), its
-// ASCII fallback, or the source while the fence streams. The app shows only an
-// SVG under its own home: a chat on a server shows the source instead, until
-// the mod copies these files from the server.
+// ASCII fallback, or the source while the fence streams. A server's SVG shows its
+// source until its copy is here, and if that failed, the source with the reason (copies.js).
 function mermaid(key, b, c) {
   const t = c.t;
-  const rel = b.svg ? homeRel(b.svg, appHome()) : null;
-  if (b.open || (!rel && !b.ascii?.length)) return codeCard(key, "mermaid", b.source ?? "", null, b.open, c);
+  const rel = b.svg ? homeRel(c.copies.here(b.svg), appHome()) : null;
+  if (b.open || (!rel && !b.ascii?.length)) {
+    const why = c.copies.why(b.svg);
+    return codeCard(key, why ? `mermaid · ${why}` : "mermaid", b.source ?? "", null, b.open, c);
+  }
   const src = c.expanded.has(`src:${key}`);
   const size = rel ? c.svgSize(b.svg) : null;
   const head = h_flex().h(30).pl(12).pr(6).gap(4).items_center().border_b_1().border_color(c.line)
