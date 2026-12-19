@@ -285,6 +285,20 @@ export async function startHost(opts: HostOptions): Promise<Host> {
   return new Host(opts).start();
 }
 
+/** Runs `run` on a host with two clients, each a chat view of its own, as when two Macs show one chat. */
+export async function twoMacs(opts: HostOptions, run: (h: Host, a: ChatClient, b: ChatClient) => Promise<void>): Promise<void> {
+  const h = await startHost(opts);
+  try {
+    const a = await h.connect("test", { view: "mac-a" });
+    const b = await h.connect("test", { view: "mac-b" });
+    await a.waitFor(idle, 10_000);
+    await run(h, a, b);
+    assert.deepEqual([...a.seqErrors, ...b.seqErrors], []);
+  } finally {
+    await h.stop();
+  }
+}
+
 const terminalPis: PiProcess[] = [];
 after(() => terminalPis.forEach((pi) => pi.killNow()));
 

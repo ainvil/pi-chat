@@ -6,10 +6,9 @@ import { Chat } from "../../host/chat.ts";
 import { EditorTexts } from "../../host/editortext.ts";
 import { PiAdapter } from "../../host/providers/pi/adapter.ts";
 import type { ChatClient } from "../../host/client.ts";
-import { startHost, idle, sleep, tempDir, FAKE_PI } from "./harness.ts";
-import type { Host } from "./harness.ts";
+import { sleep, tempDir, twoMacs, FAKE_PI } from "./harness.ts";
 
-const SCENARIO = {
+const scenario = {
   prompts: [
     { match: "^crash", once: false, steps: [{ assistant: { text: "About to crash." } }, { wait: 1500 }, { crash: 1 }] },
     { match: "^long", once: false, steps: [{ tool: { name: "bash", until: "abort", every: 100, tick: "unit {n}\n" } }] },
@@ -20,27 +19,13 @@ const SCENARIO = {
 const working = (x: ChatClient) => x.state.phase === "working";
 const exited = (x: ChatClient) => x.state.phase === "exited";
 
-/** A host with two clients, each a chat view of its own. */
-async function twoMacs(name: string, run: (h: Host, a: ChatClient, b: ChatClient) => Promise<void>): Promise<void> {
-  const h = await startHost({ name, scenario: SCENARIO, speed: 1 });
-  try {
-    const a = await h.connect("test", { view: "mac-a" });
-    const b = await h.connect("test", { view: "mac-b" });
-    await a.waitFor(idle, 10_000);
-    await run(h, a, b);
-    assert.deepEqual([...a.seqErrors, ...b.seqErrors], []);
-  } finally {
-    await h.stop();
-  }
-}
-
 /** No record that this client got had text for its composer. */
 function gotNoText(c: ChatClient): void {
   assert.deepEqual(c.records.map((r) => r.state?.editorText).filter(Boolean), []);
 }
 
 test("a failed run: each queued message goes back only to the client that sent it", async () => {
-  await twoMacs("returned-failed", async (h, a, b) => {
+  await twoMacs({ name: "returned-failed", scenario, speed: 1 }, async (h, a, b) => {
     await b.req("send", { text: "crash soon" });
     await a.waitFor(working);
     await a.req("send", { text: "steer from a" });
@@ -62,7 +47,7 @@ test("a failed run: each queued message goes back only to the client that sent i
 });
 
 test("a failed run: two clients' messages go back to one each", async () => {
-  await twoMacs("returned-both", async (_h, a, b) => {
+  await twoMacs({ name: "returned-both", scenario, speed: 1 }, async (_h, a, b) => {
     await a.req("send", { text: "crash soon" });
     await b.waitFor(working);
     await a.req("send", { text: "from a", mode: "followUp" });
@@ -74,7 +59,7 @@ test("a failed run: two clients' messages go back to one each", async () => {
 });
 
 test("the sender reconnects while its message waits: it still gets the text back", async () => {
-  await twoMacs("returned-reconnect", async (h, a, b) => {
+  await twoMacs({ name: "returned-reconnect", scenario, speed: 1 }, async (h, a, b) => {
     await a.req("send", { text: "crash soon" });
     await b.waitFor(working);
     await a.req("send", { text: "from a", mode: "followUp" });
@@ -88,7 +73,7 @@ test("the sender reconnects while its message waits: it still gets the text back
 });
 
 test("the sender is gone: the client that sent the last request gets the text", async () => {
-  await twoMacs("returned-gone", async (h, a, b) => {
+  await twoMacs({ name: "returned-gone", scenario, speed: 1 }, async (h, a, b) => {
     const c = await h.connect("test", { view: "mac-c" });
     await a.req("send", { text: "crash soon" });
     await b.waitFor(working);
@@ -107,7 +92,7 @@ test("the sender is gone: the client that sent the last request gets the text", 
 });
 
 test("abort: a client gets its own queued messages back, and the others go to their senders", async () => {
-  await twoMacs("returned-abort", async (_h, a, b) => {
+  await twoMacs({ name: "returned-abort", scenario, speed: 1 }, async (_h, a, b) => {
     await a.req("send", { text: "long build" });
     await b.waitFor(working);
     await a.req("send", { text: "steer from a" });
@@ -120,7 +105,7 @@ test("abort: a client gets its own queued messages back, and the others go to th
 });
 
 test("text from an extension goes to the client that sent the last request", async () => {
-  await twoMacs("returned-extension", async (_h, a, b) => {
+  await twoMacs({ name: "returned-extension", scenario, speed: 1 }, async (_h, a, b) => {
     await b.req("models");
     await a.req("send", { text: "/prefill draft" });
     await a.waitFor((x) => x.state.editorText === "prefilled draft");
