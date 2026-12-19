@@ -107,10 +107,6 @@ function hcCommand(args: string[]): Result {
     if (!terminal) return failed(`no terminal ${address}`);
     for (const label of args.slice(2)) setLabel(terminal, label);
   }
-  if (command === "machine") {
-    const names = new Set(app.spaces.flatMap((s) => s.machine ?? []));
-    return ok(JSON.stringify({ machines: [...names].map((name) => ({ id: name, name, target: name, state: "connected" })) }));
-  }
   return ok();
 }
 
@@ -135,18 +131,10 @@ export const exec: typeof Herdr.exec = async (command, args = [], options = {}) 
   app.exec.push(options.on ? [command, args, options.on] : [command, args]);
   const answer = await app.onExec(command, args, options.on);
   if (answer) return answer;
-  if (args.includes("forward")) forward(args[args.indexOf("-L") + 1]!);
   if (command === "/bin/pwd") return ok(options.cwd ?? "");
   if (args.at(-1)?.includes("hc connect")) return ok(JSON.stringify({ jsonrpc: "2.0", id: 2, ...layoutDocument(args.at(-1)!) }));
   return ok();
 };
-
-/** The forward of `ssh -O forward -L 127.0.0.1:<port>:127.0.0.1:<host port>`: what listens on the host's port answers on the other one too. */
-function forward(spec: string): void {
-  const [, port, , hostPort] = spec.split(":");
-  const server = app.servers.get(`ws://127.0.0.1:${hostPort}/`);
-  if (server) app.servers.set(`ws://127.0.0.1:${port}/`, server);
-}
 
 /**
  * The requests that hostpane.js sends through `hc connect`: the last of the shell's quoted lines is the request.

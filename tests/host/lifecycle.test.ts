@@ -16,7 +16,7 @@ test("Pi crashes mid-run: the run closes, the error shows, the next send restart
     assert.ok(file && existsSync(lockPath(file)), "lock held while Pi runs");
     await c.req("send", { text: "Run the tests" });
     await c.waitFor((x) => x.state.phase === "exited", 8000, "exited");
-    assert.match(c.state.error, /Pi exited \(code 1\): fake-pi: crashing with code 1/);
+    assert.match(c.state.error, /Pi exited \(code 1\):\nfake-pi: crashing with code 1/);
     const tool = c.items.find((i) => i.kind === "tool");
     assert.equal(tool.status, "error");
     assert.match(tool.output, /running 12 tests[\s\S]*Pi exited before this tool finished/);
@@ -24,6 +24,7 @@ test("Pi crashes mid-run: the run closes, the error shows, the next send restart
     const notice = c.items.at(-1);
     assert.equal(notice.kind, "notice");
     assert.equal(notice.level, "error");
+    assert.equal(notice.text, "Pi exited (code 1)\nSend a message or use /reload to restart Pi on this session.");
     await h.waitStatus(/^error\(Pi exited \(code 1\)\)$/);
     assert.ok(!existsSync(lockPath(file)), "lock released when Pi is gone");
 
@@ -172,10 +173,10 @@ test("Pi doesn't start, or is killed: the chat says why, and /reload starts it",
   try {
     const c = h.client;
     await c.waitFor((x) => x.state.phase === "error", 10_000, "the error");
-    assert.equal(c.state.error, "Pi failed to start (code 2): Error: Unknown option: --modle");
+    assert.equal(c.state.error, "Pi failed to start (code 2):\nError: Unknown option: --modle");
     assert.match(c.items.at(-1).text, /Send a message or use \/reload to restart Pi/);
     assert.ok(!existsSync(lockPath(session)), "the session is free for another chat");
-    await assert.rejects(c.req("send", { text: "hello" }), /^Error: Pi failed to start \(code 2\): Error: Unknown option: --modle$/);
+    await assert.rejects(c.req("send", { text: "hello" }), /^Error: Pi failed to start \(code 2\):\nError: Unknown option: --modle$/);
     // A Pi that runs on, but answers get_state with an error.
     writeFileSync(pi, `#!/bin/sh\nread -r line\necho '{"id":"h1","type":"response","command":"get_state","success":false,"error":"no model"}'\nexec cat >&2\n`);
     const refused = (text: string) => assert.rejects(c.req("send", { text }, 5000), /^Error: Pi failed to start: no model$/);
@@ -189,6 +190,24 @@ test("Pi doesn't start, or is killed: the chat says why, and /reload starts it",
     await c.waitFor((x) => x.state.phase === "exited", 5000, "killed");
     assert.equal(c.state.error, "Pi exited (signal SIGKILL)");
     h.artifact("start-fails");
+  } finally {
+    await h.stop();
+  }
+});
+
+test("Pi ends with a Node error while it starts: the chat and its log show Node's message", async () => {
+  const dir = realpathSync(tempDir("pich-node-error-"));
+  const pi = join(dir, "pi.mjs");
+  writeFileSync(pi, `#!/usr/bin/env node\nimport "no-such-package-47";\n`, { mode: 0o755 });
+  const h = await startHost({ name: "node-error", dir, pi, session: join(dir, "sessions", "chat.jsonl") });
+  try {
+    await h.client.waitFor((x) => x.state.phase === "error", 10_000, "the error");
+    const error = h.client.state.error;
+    assert.match(error, /Cannot find package 'no-such-package-47' imported from /);
+    assert.match(error, /^Pi failed to start \(code 1\):\n/);
+    assert.match(error, /\nNode\.js v\d+/, "the error reaches the end of what Pi printed");
+    assert.ok(readFileSync(join(h.stateDir, "logs", `${h.chat}.log`), "utf8").includes(error), "the log has the same lines");
+    assert.equal(h.client.items.at(-1).text, "Pi failed to start (code 1)\nSend a message or use /reload to restart Pi on this session.", "the notice gives only the reason");
   } finally {
     await h.stop();
   }

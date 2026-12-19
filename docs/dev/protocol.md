@@ -44,7 +44,7 @@ On either transport:
 - The first client record must be `hello` within 5 s, else the host closes the
   connection. A wrong token closes it without a reply. Compare tokens in
   constant time.
-- Several clients may be connected at once. They all get the same records.
+- Several clients may be connected at once. They all get the same records, except for `state.editorText` (v3.13).
 - A client whose unsent records pass 64 MiB (it stopped reading, or stopped
   ACKing) is cut off.
 
@@ -160,7 +160,7 @@ The `terminal` is the process's `$HC_TERMINAL_ID`, or null outside Herdr.
 ## Records: client → host
 
 ```jsonc
-{"t":"hello","v":2,"token":"…","client":"mod"|"cli"|"test","deltas":true}   // deltas: optional, see Deltas
+{"t":"hello","v":2,"token":"…","client":"mod"|"cli"|"test","deltas":true,"view":"…"}   // deltas: optional, see Deltas; view: optional, see v3.13
 {"t":"req","id":"r1","op":"<op>", ...args}          // see Ops
 {"t":"ack"}                                        // WebSocket only: one per message read (see Transport)
 ```
@@ -231,7 +231,7 @@ type ChatState = {
   statuses: { key: string; spans: Span[] }[];             // extension setStatus, key order
   widgets: { key: string; placement: "aboveEditor" | "belowEditor"; lines: Span[][] }[];
   title: string | null;          // extension setTitle (ANSI stripped)
-  editorText: string | null;     // text for the composer (extension set_editor_text; unsent text the host returns); client adds it after any typed text (only the part after what it already added: the host piles text up until acknowledged), then calls ack_editor_text
+  editorText: string | null;     // text for this client's composer (v3.13: which client gets it; extension set_editor_text; unsent text the host returns); client adds it after any typed text (only the part after what it already added: the host piles text up until acknowledged), then calls ack_editor_text
   commands: Command[];           // the slash menu, built-ins first
 };
 
@@ -364,9 +364,9 @@ type ToolDetail =
 | op | args | data | notes |
 |---|---|---|---|
 | `send` | `text`, `images?: string[]` (abs paths), `mode?: "auto"\|"steer"\|"followUp"` | `{disposition: "started"\|"queued"\|"handled"\|"pending"}` | `auto`: steer while working, else prompt. `followUp` while working: held by the host until the run settles (v3.2). A leading `/name` that is a host built-in runs that built-in. Pi's prompt reply can come late or never (an extension command waiting on a dialog or `custom()`), so the host answers with Pi's `disposition` if it arrives within 1.5 s, else `pending`. Later failures arrive as a toast + notice |
-| `abort` | | `{restored: string[]}` | `clear_queue` then `abort`. `restored` is the queued text, for the composer: the steers, then the follow-ups |
+| `abort` | | `{restored: string[]}` | `clear_queue` then `abort`. `restored` is the queued text, for the composer: the steers, then the follow-ups. Messages from another chat view go back to that view instead (v3.13) |
 | `dialog_answer` | `dialog`, one of `option` / `confirmed` / `value` / `cancelled: true` | `{}` | A select takes `option`, the `id` of the picked one; the extension gets that option as it gave it, with its ANSI. A confirm takes `confirmed`, an input or an editor `value` |
-| `ack_editor_text` | | `{}` | clears `state.editorText` |
+| `ack_editor_text` | | `{}` | clears this client's `state.editorText` |
 | `models` | | `{models: {provider,id,name,reasoning,enabled}[]}` | `enabled` = in the user's `enabledModels` |
 | `set_model` | `provider`, `modelId` (or `model: "provider/id"`) | `{}` | not `id`: that is the request's own id |
 | `set_thinking` | `level` | `{}` | an error if the model lacks the level, which names those it has |
@@ -475,6 +475,7 @@ Chat props are `{chat, cwd}`, plus `session` for a chat that opens on a saved se
 
 ```ts
 phase: … | "conflict";               // new value: another live writer has the session; the agent is not started
+  // The terminals in `handoff` and `conflict` are addresses on the host's machine: for a host on a server, the mod adds the server's name.
 handoff: { argv: string[]; terminal: string | null; since: number } | null;
   // set by `handoff` (argv = the TUI command, terminal = null until `handoff_started`), cleared on resume
 conflict: { chat: string | null; terminal: string | null; pid: number } | null;
@@ -494,7 +495,7 @@ queue: { steering: string[]; followUp: string[];
 | op | args | data | notes |
 |---|---|---|---|
 | `handoff` | | `{sessionFile, argv}` | as before, plus: `state.handoff` is set and the host watches the hand-off. Pi's argv is now `["env", "HERDR_CHAT_HANDOFF=<stateDir>/handoff/<chat>.json", "pi", "--session", <file>]`. Asking again during a hand-off returns the same argv. Refused in `conflict` |
-| `handoff_started` | `terminal` (the TUI terminal's hc address) | `{}` | from then on the host polls `hc get <terminal> --json` every 2 s. Idempotent: a reloaded mod can send it again. Error if not in a hand-off |
+| `handoff_started` | `terminal` (the TUI terminal's hc address on the host's machine: `t9`, not `box/t9`) | `{}` | from then on the host polls `hc get <terminal> --json` every 2 s. Idempotent: a reloaded mod can send it again. Error if not in a hand-off |
 | `resume` | | `{}` | works at any time. From a hand-off: reads `<stateDir>/handoff/<chat>.json`; if its `sessionFile` differs and exists, resumes that one (registry updated, an info notice). Waits up to 3 s for the TUI to end. If it still runs then: an error if it holds the session's lock, and the hand-off goes on; else resumes anyway with a warning notice. In `conflict`: re-checks, stays in conflict (no error) if still held |
 | `take_over` | | `{}` | in `conflict` with another chat: connects to it through its registry, sends `shutdown` (unless that host is already ending), waits for its pid to exit (15 s), then opens the session. Errors: "…outside a chat (terminal t7, pid N). Quit it there, then use resume." when `conflict.chat` is null; "Can't reach the other chat…" / "…did not close…" |
 | `new_session` | | `{}` | in `conflict`: leaves it and starts a new session. Fails if the user's Pi arguments (`--continue`) make Pi open a session that another Pi has open |
@@ -673,3 +674,22 @@ The chat reads the setting when it opens and on each host welcome (`update.js` `
 - **The envelope never reaches a client.** The host strips `<hc …>…</hc>` from a user item's `text`, and from queued texts (`queue.steering`, `queue.followUp`, the sender in `…From`).
 - **The mod follows one rule** (`cards.js` `user()`): a user item with `from` is a report card ("from t7 review", "from an extension"), folded to its first lines when long, its text one view per paragraph, with copy but not Edit and resend; else a bubble. The mod parses no message text.
 - **`hc read`.** The transcript prints a user line with a sender as `> [t7 review] text`.
+
+## v3.13: text goes back to the chat view that it came from (additive)
+
+Several Macs can show one chat, and each has a composer of its own.
+So `state.editorText` differs per client: the host (`host/editortext.ts`) gives each text to one chat view only, in its patches and snapshots.
+
+- **The chat view's id.** The mod sends `view` in its `hello`: an id that it makes when the chat opens, and keeps when it reconnects.
+  For a client that sends none, such as an older mod, each connection counts as a view of its own.
+- **Who gets a text.** Unsent text goes to the view that sent the message.
+  If that view isn't connected, the text goes to the connected view that sent the last request.
+  Text from an extension goes to that view too.
+  While no view is connected, the text waits for the next one that connects.
+- **The last request** is one that the person made.
+  The mod sends `ack_editor_text`, `set_theme` and `sweep_attachments` by itself, so they don't count, and neither does a `send` for another sender (`source: "external"`, `from`).
+- **Until the view confirms it.** The host keeps the text until that view calls `ack_editor_text`.
+  If the view disconnects first, the text goes to another one by the same rule.
+  After a reconnect, the mod confirms again a text that it already has.
+- **`abort`.** Its `restored` holds the queued texts that go to the view which asked, by the same rule.
+  The others go to the `editorText` of their own views.

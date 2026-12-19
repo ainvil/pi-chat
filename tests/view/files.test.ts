@@ -52,12 +52,12 @@ test("the editor is the one that the person's login shell sets, whatever else th
   const home = mkdtempSync(join(tmpdir(), "pi-chat-editor-"));
   try {
     writeFileSync(join(home, ".profile"), "echo Welcome\nexport EDITOR='hx -c my.toml'\n");
+    const chat = await openChat({ items, server: "box0" });
     app.onExec = (command, args) => {
       if (!asksEditor(args)) return undefined;
       const { stdout } = spawnSync(command, args, { encoding: "utf8", env: { PATH: process.env.PATH, HOME: home, SHELL: "/bin/sh" } });
       return ok(stdout);
     };
-    const chat = await openChat({ items, machine: "box0" });
     await chat.click("Open src/a.ts");
     assert.deepEqual(app.hc.at(-1)!.slice(-5), ["hx", "-c", "my.toml", "+12", "/work/src/a.ts"]);
   } finally {
@@ -70,8 +70,8 @@ test("the editor is the one that the person's login shell sets, whatever else th
 test("in a chat on a server, the server's editor opens the file there, also with herdr-nvim on this computer", async () => {
   const nvim = `${app.appHome}/mods/herdr-nvim/bin/herdr-nvim`;
   app.files.set(nvim, "");
+  const chat = await openChat({ items, server: "box1" });
   app.onExec = (_command, args, on) => (asksEditor(args) ? ok(on === "box1" ? "Welcome to box1\n\nhx" : "\ncode") : undefined);
-  const chat = await openChat({ items, machine: "box1" });
   await chat.click("Open src/a.ts");
   const run = app.hc.at(-1)!;
   assert.deepEqual(run.slice(0, 3), ["run", "--on", "box1"]);
@@ -86,8 +86,8 @@ test("in a chat on a server, the server's editor opens the file there, also with
 });
 
 test("a server without $VISUAL and $EDITOR: vi opens the file, not this computer's editor", async () => {
+  const chat = await openChat({ items, server: "box2" });
   app.onExec = (_command, args, on) => (asksEditor(args) ? ok(on ? "\n" : "\ncode") : undefined);
-  const chat = await openChat({ items, machine: "box2" });
   await chat.click("Open src/a.ts");
   assert.deepEqual(app.hc.at(-1)!.slice(-3), ["vi", "+12", "/work/src/a.ts"]);
 });
@@ -95,7 +95,7 @@ test("a server without $VISUAL and $EDITOR: vi opens the file, not this computer
 test("a file link in an answer of a chat on a server opens the server's file, and only if the server has it", async () => {
   app.files.set("box3:/work/src/a.ts", "x");
   app.files.set("/work/mac.ts", "x");
-  const chat = await openChat({ machine: "box3" });
+  const chat = await openChat({ server: "box3" });
   chat.view.openLink("src/a.ts#L7", cx);
   await settle();
   assert.deepEqual(app.hc.at(-1)!.slice(-3), ["vi", "+7", "/work/src/a.ts"]);
@@ -108,11 +108,11 @@ test("a file link in an answer of a chat on a server opens the server's file, an
 
 test("a server that can't be reached, or whose login shell fails: the chat says why, and asks for the editor again at the next click", async () => {
   const answers = [() => { throw new Error("box4 is unreachable"); }, () => failed("sh: /bin/zsh: not found"), () => ok("\nnvim")];
+  const chat = await openChat({ items, server: "box4" });
   app.onExec = (_command, args) => {
     if (!asksEditor(args)) return undefined;
     return answers.shift()!();
   };
-  const chat = await openChat({ items, machine: "box4" });
   await chat.click("Open src/a.ts");
   assert.match(chat.text, /open \/work\/src\/a\.ts: box4 is unreachable/);
   await chat.click("Open src/a.ts");
@@ -122,8 +122,8 @@ test("a server that can't be reached, or whose login shell fails: the chat says 
 });
 
 test("an editor that can't start on a server: the chat says why", async () => {
+  const chat = await openChat({ items, server: "box5" });
   app.onHc = ([command]) => (command === "run" ? failed('cannot start "nvim"') : undefined);
-  const chat = await openChat({ items, machine: "box5" });
   await chat.click("Open src/a.ts");
   assert.match(chat.text, /open \/work\/src\/a\.ts: cannot start "nvim"/);
 });

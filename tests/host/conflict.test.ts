@@ -212,7 +212,7 @@ test("conflict: Pi doesn't start on new_session, or on switch_session into a fre
     const h = await startHost({ name: "cf-start", dir, pi, session: held });
     try {
       await h.client.waitFor((x) => x.state.phase === "conflict", 10_000, "conflict");
-      await assert.rejects(h.client.req(op, args), /^Error: Pi failed to start \(code 2\): Error: no model$/);
+      await assert.rejects(h.client.req(op, args), /^Error: Pi failed to start \(code 2\):\nError: no model$/);
     } finally {
       await h.stop();
     }

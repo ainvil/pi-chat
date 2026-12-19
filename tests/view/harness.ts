@@ -1,13 +1,13 @@
 // Opens a chat in the stand-in app (tests/fake-herdr/), with a stand-in host, and uses it as a person does.
 import "../fake-herdr/register.ts";
 import { afterEach, beforeEach, mock } from "node:test";
-import { app, endTerminal, resetApp, startTerminal } from "../fake-herdr/app.ts";
+import { app, endTerminal, ok, resetApp, startTerminal } from "../fake-herdr/app.ts";
 import type { Node, Socket } from "../fake-herdr/app.ts";
 import { cx } from "../fake-herdr/context.ts";
 import { Element } from "../fake-herdr/element.ts";
 import { Field } from "../fake-herdr/gpui-base.ts";
 import { Screen } from "../fake-herdr/screen.ts";
-import type { ChatState } from "../../host/chat.ts";
+import type { ClientState } from "../../host/chat.ts";
 import { builtins } from "../../host/commands.ts";
 import { deltaKind, makeDelta } from "../../host/delta.ts";
 import type { AssistantItem, NoticeItem, ThinkingItem, WireItem } from "../../host/timeline.ts";
@@ -59,7 +59,7 @@ export const tool = (command: string, more: Partial<Wire<"tool">> = {}): Wire<"t
 export const notice = (text: string, more: Partial<NoticeItem> = {}): NoticeItem => ({ ...base("notice"), level: "warning", source: "notify", text, ...more });
 
 const COMMANDS = builtins({ utility: ["pi", "--no-session"], tuiCommands: [{ name: "tree", description: "Browse the session" }] });
-const IDLE: ChatState = {
+const IDLE: ClientState = {
   phase: "idle", error: null, cwd: "/work", sessionFile: "/sessions/s1.jsonl", sessionName: null, agentVersion: "1.10.0",
   model: { provider: "anthropic", id: "claude-haiku", name: "Claude Haiku", reasoning: true, contextWindow: 200_000, input: ["text"] },
   thinking: "medium", thinkingLevels: ["off", "medium", "high"], usage: null, queue: { steering: [], followUp: [] }, dialog: null, dialogsPending: 0,
@@ -86,7 +86,9 @@ export function later() {
 /** A chat's host, as the view meets it: a terminal, an entry in the registry and a WebSocket (docs/dev/protocol.md). */
 export class Host {
   chat: string;
-  state: ChatState;
+  /** The server that the host runs on, or null for this computer. */
+  server: string | null;
+  state: ClientState;
   items: WireItem[];
   hasOlder: boolean;
   answers: Record<string, Answer>;
@@ -100,21 +102,24 @@ export class Host {
   pid = 4242;
   port = 4100;
   connections = 0;
+  /** The id that the view sent on each connection. */
+  views: unknown[] = [];
   private socket: Socket | null = null;
   private seq = 0;
 
-  constructor({ chat = "c-1", items = [], state = {}, hasOlder = false, answers = {} }: ChatOptions) {
+  constructor({ chat = "c-1", server, items = [], state = {}, hasOlder = false, answers = {} }: ChatOptions) {
     this.chat = chat;
+    this.server = server ?? null;
     this.state = { ...IDLE, ...state };
     this.items = items;
     this.hasOlder = hasOlder;
     this.answers = answers;
   }
 
-  /** The host answers on its port, and the registry says so. */
-  start(terminal: string, machine: string | null = null): void {
+  /** The host answers on its port, and the registry says so: `terminal` is its address on its own machine. */
+  start(terminal: string): void {
     const { chat, pid, port } = this;
-    app.files.set(machine ? `${machine}:${SERVER_STATE}/chats/${chat}.json` : registry(chat), JSON.stringify({ v: 1, chat, pid, port, wsPort: port, token: "secret", cwd: "/work", sessionFile: this.state.sessionFile, terminal }));
+    app.files.set(registry(chat, this.server), JSON.stringify({ v: 1, chat, pid, port, wsPort: port, token: "secret", cwd: "/work", sessionFile: this.state.sessionFile, terminal }));
     app.servers.set(`ws://127.0.0.1:${port}/`, (socket) => {
       socket.onText = (text) => void this.receive(socket, JSON.parse(text));
     });
@@ -141,6 +146,7 @@ export class Host {
       this.socket = socket;
       this.seq = 0;
       this.connections++;
+      this.views.push(rec.view);
       this.send({ t: "welcome", v: this.v, chat: this.chat, host: { pid: this.pid, ...this.build } });
       this.send({ t: "snapshot", seq: ++this.seq, state: this.state, items: this.items, hasOlder: this.hasOlder });
     }
@@ -165,7 +171,7 @@ export class Host {
   }
 
   /** Something changed: the view gets what is new, a streaming item only as what it gained. */
-  async patch({ state = {}, upsert = [], remove = [] }: { state?: Partial<ChatState>; upsert?: WireItem[]; remove?: string[] }): Promise<void> {
+  async patch({ state = {}, upsert = [], remove = [] }: { state?: Partial<ClientState>; upsert?: WireItem[]; remove?: string[] }): Promise<void> {
     Object.assign(this.state, state);
     const sent = upsert.map((item) => {
       const i = this.items.findIndex((x) => x.id === item.id);
@@ -189,15 +195,15 @@ export class Host {
 
 export type ChatOptions = {
   chat?: string;
+  /** The chat is in a space of this server, and its host runs there. */
+  server?: string;
   items?: WireItem[];
-  state?: Partial<ChatState>;
+  state?: Partial<ClientState>;
   hasOlder?: boolean;
   /** The host's answers to the view's requests, by op. */
   answers?: Record<string, Answer>;
   /** More props for the chat's pane (session, hostEnv). */
   props?: Record<string, unknown>;
-  /** The server that the chat is on: its space, its host and its files are there. */
-  machine?: string;
   /** With false, no host runs when the chat opens. */
   running?: boolean;
   /** With false, the test starts as the chat opens, not once it has drawn itself and its first timers are done. */
@@ -207,9 +213,22 @@ export type ChatOptions = {
   height?: number;
 };
 
-const { PROTOCOL, SERVER_STATE } = await import("../../herdr-app/mods/chat/connection.js");
+const { PROTOCOL } = await import("../../herdr-app/mods/chat/connection.js");
 
-const registry = (chat: string): string => `${app.appHome}/data/pi-chat/chats/${chat}.json`;
+const registry = (chat: string, server: string | null): string =>
+  (server ? `${server}:.local/state/pi-chat/chats/${chat}.json` : `${app.appHome}/data/pi-chat/chats/${chat}.json`);
+
+/** Herdr reaches this server over SSH, and each forward that ssh opens leads to the port that the host has there. */
+function connectServer(name: string): void {
+  app.onHc = (args) => (args.join(" ") === "machine ls --json"
+    ? ok(JSON.stringify({ machines: [{ id: "m1", name, target: `me@${name}`, state: "connected" }] })) : undefined);
+  app.onExec = (_command, args) => {
+    const [, port, hostPort] = /^127\.0\.0\.1:(\d+):127\.0\.0\.1:(\d+)$/.exec(args[args.indexOf("-L") + 1] ?? "") ?? [];
+    const host = app.servers.get(`ws://127.0.0.1:${hostPort}/`);
+    if (args.includes("forward") && host) app.servers.set(`ws://127.0.0.1:${port}/`, host);
+    return undefined;
+  };
+}
 
 /** A tab whose root holds these panes. */
 export const tab = (id: string, name: string, ...children: Node[]) => ({ id, name, root: { id: `${id}-root`, type: "row" as const, children } });
@@ -218,22 +237,23 @@ export const terminalPane = (id: string, terminal: string, hidden = false): Node
 
 /** Opens a chat in a tab of its own. Unless told otherwise, its host runs in a hidden pane of that tab. */
 export async function openChat(options: ChatOptions = {}): Promise<Chat> {
-  const { chat = "c-1", running = true, props = {}, machine } = options;
-  const id = (bare: string) => (machine ? `${machine}/${bare}` : bare);
+  const { chat = "c-1", server, running = true, props = {} } = options;
   const host = new Host(options);
-  const pane = chatPane(id("p1"), chat, props);
+  const here = (id: string) => (server ? `${server}/${id}` : id); // an id of the chat's machine, as this computer names it
+  if (server) connectServer(server);
+  const pane = chatPane(here("p1"), chat, props);
   app.props = pane.content!.props!;
   app.focusedPane = pane.id;
-  app.files.set(machine ? `${machine}:${SERVER_STATE}/config.json` : `${app.appHome}/mods/pi-chat/config.json`, JSON.stringify({ host: "/opt/pi-chat/bin/herdr-chat-host", node: "/opt/node", pi: "pi", ...host.build }));
+  app.files.set(server ? `${server}:.local/state/pi-chat/config.json` : `${app.appHome}/mods/pi-chat/config.json`, JSON.stringify({ host: "/opt/pi-chat/bin/herdr-chat-host", node: "/opt/node", pi: "pi", ...host.build }));
   const panes = [pane];
   if (running) {
     const terminal = startTerminal({ argv: ["/opt/pi-chat/bin/herdr-chat-host", "serve"], status: "idle",
       labels: { "pi-chat.chat": chat, "herdr.space": "s1", "herdr.tab": "tab1" } });
-    host.start(terminal.address, machine);
-    terminal.address = id(terminal.address);
-    panes.push(terminalPane(id("p2"), terminal.address, true));
+    host.start(terminal.address);
+    terminal.address = here(terminal.address);
+    panes.push(terminalPane(here("p2"), terminal.address, true));
   }
-  app.spaces = [{ id: id("s1"), name: "work", ...(machine ? { machine } : {}), tabs: [tab(id("tab1"), "pi", ...panes)] }];
+  app.spaces = [{ id: here("s1"), name: "work", ...(server ? { machine: server } : {}), tabs: [tab(here("tab1"), "pi", ...panes)] }];
   const { default: HerdrChat } = await import("../../herdr-app/mods/chat/main.js");
   const view = new HerdrChat();
   view.init({}, cx);

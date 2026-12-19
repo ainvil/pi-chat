@@ -155,6 +155,7 @@ export class Connection {
   // session, hostEnv, onRecord(rec, cx), onChange(cx), log}
   constructor(opts) {
     this.o = opts;
+    this.view = Math.random().toString(36).slice(2); // this chat view, for the host: the same after a reconnect (protocol.md "v3.13")
     this.status = "connecting"; // connecting | starting | connected | reconnecting | unreachable | stopped | failed | incompatible
     this.error = null;
     this.link = null;
@@ -324,7 +325,7 @@ export class Connection {
     }
     this.link = link;
     try {
-      await link.send({ t: "hello", v: PROTOCOL, token: entry.token, client: "mod", deltas: true });
+      await link.send({ t: "hello", v: PROTOCOL, token: entry.token, client: "mod", deltas: true, view: this.view });
       let welcomed = false;
       let gap = null; // the host's protocol is too far from this chat's: it refused the chat, or the chat refuses it
       for (let texts; (texts = await link.next()) !== null; ) {

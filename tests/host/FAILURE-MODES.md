@@ -39,6 +39,7 @@ the test that has to catch it; "not covered" rows are known gaps.
 | A command that isn't a skill, or a message that only mentions one, becomes a pill | `skills.test.ts` "pi: a command that isn't a skill…": they stay text, and Pi gets them as typed |
 | A rejected prompt stays on the timeline | `prompt-echo.test.ts` "pi: … a prompt Pi rejects" |
 | A prompt rejected after `send` returned `pending` is lost (or an external send / drained follow-up corrupts `editorText`) | `prompt-echo.test.ts` "pi: a rejection after send returned pending…": composer draft returns via `editorText`, external sends don't, drained follow-ups return once; E2E `reject`: the composer gets it back (text and image chip at once, after typed text when late) |
+| Undelivered text goes to every client, to the wrong one, or is lost when its client disconnects | `editortext.test.ts`: two clients and a failed run, an abort, a reconnect, a sender that is gone, an extension's text, and random orders of all of them |
 | The fake echoes in an order the real Pi doesn't (hiding the above) | `fake-fidelity.test.ts`: the fake against a real recording |
 
 ## Coalescing
