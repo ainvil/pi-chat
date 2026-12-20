@@ -14,7 +14,7 @@
 // While a file named like FAKE_SSH_SERVER with `.down` added exists, the server can't be reached, as when the network is
 // off: each new ssh fails as a refused connection does, and the ssh that already run end, with the connections they carry.
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -69,7 +69,13 @@ async function ssh(argv) {
   // The shared connection: a JSON file beside its socket, with the pid of each forward.
   const file = opts["-S"] && opts["-S"] !== "none" ? resolve(`${opts["-S"]}.fake.json`) : null;
   const read = () => (file && existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null);
-  const write = (state) => writeFileSync(file, JSON.stringify(state));
+  // Several stand-ins can write the file at once. A write in place could then leave the end of a longer state
+  // after a shorter one, so each writes a file of its own and renames it over the shared one.
+  const write = (state) => {
+    const tmp = `${file}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify(state));
+    renameSync(tmp, file);
+  };
 
   if (opts["-O"]) {
     const state = read();
