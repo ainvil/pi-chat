@@ -399,9 +399,23 @@ test("real pi: ask_user returns the label, a typed answer or no answer, and the 
       else assert.equal(tool.output, expected);
       assert.equal(h.items("assistant").at(-1).text, "Done.");
     }
-    for (const label of ["main", "Other…", " "]) {
+    const next = step("ask_user", { question: "Which branch should I test?", options });
+    await c.req("send", { text: `${text}\n${next}` });
+    await c.waitFor((x) => x.state.dialog?.method === "select", 10_000, "the first question");
+    await c.req("dialog_answer", { dialog: c.state.dialog.id, option: "2" });
+    await c.waitFor((x) => x.state.dialog?.method === "input", 10_000, "the first question's input before the second question");
+    await c.req("dialog_answer", { dialog: c.state.dialog.id, value: "dev" });
+    await c.waitFor((x) => x.state.dialog?.title.includes("should I test?"), 10_000, "the second question");
+    await c.req("dialog_answer", { dialog: c.state.dialog.id, option: "1" });
+    await c.waitFor(idle, 10_000, "both answers");
+    assert.deepEqual(h.items("tool").slice(-2).map((t) => t.output), ["dev", "stable"]);
+
+    for (const [label, error] of [
+      ["main", /distinct/], ["Other…", /Other…/], [" ", /blank/], ["\x1b[1mOther…\x1b[0m", /control characters/],
+      ["main — Latest changes", /same text/],
+    ] as const) {
       await ask(h, step("ask_user", { question, options: [options[0], { label }] }));
-      assert.match(h.items("tool").at(-1).output, /distinct, nonblank label/);
+      assert.match(h.items("tool").at(-1).output, error);
     }
   } finally {
     await h.stop();

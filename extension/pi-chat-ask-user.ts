@@ -12,6 +12,7 @@ export default function askUser(pi: ExtensionAPI) {
     pi.registerTool({
       name: "ask_user",
       label: "Ask the user",
+      executionMode: "sequential",
       description: "Ask the user to choose between a few options. For yes or no, ask in chat instead. The user can also type another answer. Ask one question at a time.",
       parameters: Type.Object({
         question: Type.String({ pattern: "\\S" }),
@@ -21,14 +22,23 @@ export default function askUser(pi: ExtensionAPI) {
         }), { minItems: 2 }),
       }),
       async execute(_id, { question, options }, signal, _onUpdate, ctx) {
+        // The chat strips terminal controls, so different labels could look alike.
+        const fields = [question, ...options.flatMap((o) => [o.label, o.description ?? ""])];
+        if (fields.some((s) => /[\x00-\x08\x0b-\x1f\x7f-\x9f]/.test(s))) {
+          throw new Error("Use plain text without terminal control characters.");
+        }
         const labels = options.map((o) => o.label.trim());
+        if (labels.includes("")) throw new Error("An option label cannot be blank.");
+        if (labels.includes(other)) throw new Error("Omit Other… because the dialog adds it.");
+        if (new Set(labels).size !== labels.length) throw new Error("Give each option a distinct label.");
         const rows = labels.map((label, i) => {
           const description = options[i].description?.trim();
           return description ? `${label} — ${description}` : label;
         });
         // Pi returns the displayed string, not the row number.
-        if (labels.includes("") || new Set([...labels, other]).size !== labels.length + 1 || new Set(rows).size !== rows.length) {
-          throw new Error("Give each option a distinct, nonblank label and omit Other…");
+        const duplicate = rows.findIndex((row, i) => rows.indexOf(row) !== i);
+        if (duplicate !== -1) {
+          throw new Error(`Options ${rows.indexOf(rows[duplicate]) + 1} and ${duplicate + 1} show the same text. Change a label or description.`);
         }
         const choice = await ctx.ui.select(`Choose an option\n${question}`, [...rows, other], { signal });
         let answer;
