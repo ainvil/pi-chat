@@ -34,6 +34,24 @@ test("favorites edit the active Pi scope and keep other matches and their thinki
   } finally { await h.stop(); }
 });
 
+test("favorites respect Pi's profile, qualified ids and glob boundaries", async () => {
+  const agentDir = tempDir("pich-profile-");
+  const settings = join(agentDir, "settings.json");
+  writeFileSync(settings, JSON.stringify({ enabledModels: ["Model*:high"] }));
+  const models = ["Model1", "model2", "model/three"].map(id => ({ provider: "acme", id }));
+  models.push({ provider: "other", id: "acme/model2" });
+  const h = await startHost({ name: "profile", scenario: { models }, piArgs: ["--agent-dir", agentDir, "--no-approve"], env: { PI_CODING_AGENT_DIR: tempDir("pich-default-") } });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    mkdirSync(join(h.cwd, ".pi"), { recursive: true });
+    writeFileSync(join(h.cwd, ".pi/settings.json"), '{"enabledModels":[]}');
+    const result = await c.req("set_favorite", { provider: "acme", modelId: "Model1", favorite: false });
+    assert.deepEqual(JSON.parse(readFileSync(settings, "utf8")).enabledModels, ["acme/model2:high"]);
+    assert.deepEqual(result.models.map((m: any) => m.enabled), [false, true, false, false]);
+  } finally { await h.stop(); }
+});
+
 const lastAssistant = (x: any) => x.items.filter((i: any) => i.kind === "assistant").at(-1);
 
 test("models, model and thinking pickers, built-ins: /model, /thinking, /name, /compact, /new", async () => {

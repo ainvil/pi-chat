@@ -18,7 +18,7 @@ test("models: the chip lists them, a tab per provider, and Enter sets the chosen
   assert.match(chat.text, /Model .*Favorites All Anthropic Openai .*GPT-5 ★ openai\/gpt-5/);
   assert.doesNotMatch(chat.text, /Claude Opus/);
   await chat.click("All");
-  assert.match(chat.text, /Claude Opus anthropic\/claude-opus/);
+  assert.match(chat.text, /Claude Haiku ★ anthropic\/claude-haiku .*Claude Opus anthropic\/claude-opus/);
   assert.doesNotMatch(chat.text, /not enabled/);
   await chat.click("Anthropic");
   assert.doesNotMatch(chat.text, /GPT-5/);

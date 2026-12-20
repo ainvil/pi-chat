@@ -1344,6 +1344,7 @@ export default class HerdrChat extends View {
         let scope = models.some(m => m.enabled) ? "" : null; // "" favorites, null all, otherwise provider id
         const refresh = (models, cx) => {
           const cur = this.store.state.model;
+          models = [...models].sort((a, b) => Number(Boolean(b.enabled)) - Number(Boolean(a.enabled)));
           const providers = [...new Set(models.map(m => m.provider))].sort();
           const tabs = [null, ...(providers.length > 1 ? providers : [])];
           if (models.some(m => m.enabled)) tabs.unshift("");
@@ -1364,7 +1365,8 @@ export default class HerdrChat extends View {
         let saving = false;
         picker.onFavorite = (cx) => {
           const m = picker.items()[picker.sel]?.m;
-          if (!m || saving) return;
+          if (!m) return;
+          if (saving) return this.flash("Still saving the last favorite. Try again shortly.", cx);
           saving = true;
           cx.spawn(async cx => {
             try {
