@@ -229,6 +229,7 @@ type ChatState = {
   dialog: Dialog | null;         // the oldest open extension dialog; answer it to see the next
   dialogsPending: number;        // open dialogs, including `dialog`
   statuses: { key: string; spans: Span[] }[];             // extension setStatus, key order
+  suggestion: string | null;     // v3.14: the next prompt that an extension suggests; a run that starts drops it
   widgets: { key: string; placement: "aboveEditor" | "belowEditor"; lines: Span[][] }[];
   title: string | null;          // extension setTitle (ANSI stripped)
   editorText: string | null;     // text for this client's composer (v3.13: which client gets it; extension set_editor_text; unsent text the host returns); client adds it after any typed text (only the part after what it already added: the host piles text up until acknowledged), then calls ack_editor_text
@@ -695,3 +696,16 @@ So `state.editorText` differs per client: the host (`host/editortext.ts`) gives 
   After a reconnect, the mod confirms again a text that it already has.
 - **`abort`.** Its `restored` holds the queued texts that go to the view which asked, by the same rule.
   The others go to the `editorText` of their own views.
+
+## v3.14: a suggestion for the next prompt (additive)
+
+- **The state.** The field `suggestion` holds the prompt that the person is likely to send next, or null.
+  Once a run has ended with a reply, our extension `extension/pi-chat-suggestions.ts` asks a model for the next prompt (providers.md).
+  Pi's adapter sets the field from the extension's answer.
+  The host drops it when a run starts, when the agent exits and when the session changes, as it drops the statuses.
+  A suggestion can come before Pi says that its run has ended, so the host keeps one that comes while the chat works.
+  The extension adds each call to the session's usage, and the host reads the session's cost again when a suggestion comes.
+- **The mod.** While nothing is typed and no run works, the composer shows the suggestion in grey, in place of its placeholder.
+  Tab puts it into the composer.
+  Once the person has typed into the composer, the suggestion doesn't show again in that chat view.
+  An older host has no `suggestion`, and the composer shows its placeholder as before.

@@ -76,6 +76,8 @@ export type ChatState = {
   dialog: Dialog | null;
   dialogsPending: number;
   statuses: { key: string; spans: Span[] }[];
+  /** The prompt that the person is likely to send next, which an extension suggests once a run has ended. The host drops it when a run starts. */
+  suggestion: string | null;
   widgets: { key: string; placement: "aboveEditor" | "belowEditor"; lines: Span[][] }[];
   title: string | null;
   commands: Command[];
@@ -233,7 +235,7 @@ export class Chat {
     this.state = {
       phase: "starting", error: null, cwd: opts.cwd, sessionFile: opts.session, sessionName: null, agentVersion: null,
       model: null, thinking: null, thinkingLevels: [], usage: null, queue: { steering: [], followUp: [] }, dialog: null, dialogsPending: 0,
-      statuses: [], widgets: [], title: null, commands: [],
+      statuses: [], suggestion: null, widgets: [], title: null, commands: [],
       // Until start() knows the session: a client may connect before it runs (main.ts listens first).
       handoff: null, conflict: null, git: null, historyPending: true,
     };
@@ -621,11 +623,11 @@ export class Chat {
   }
 
   /**
-   * The extensions ended, with the agent or with their session, so their statuses, widgets and title go.
+   * The extensions ended, with the agent or with their session, so their statuses, suggestion, widgets and title go.
    * The extensions that start next don't know of them, so they would never clear them.
    */
   private clearExtensionUi(): void {
-    this.set({ statuses: [], widgets: [], title: null });
+    this.set({ statuses: [], suggestion: null, widgets: [], title: null });
   }
 
   private onExit(ev: EventOf<"exited">): void {
@@ -780,6 +782,12 @@ export class Chat {
         this.set({ statuses: [...statuses.values()] });
         return;
       }
+      case "suggestion":
+        // A suggestion can come before Pi says that the run has ended, as when another extension's agent_settled handler is slow.
+        // The chat view shows the suggestion only once no run works.
+        this.set({ suggestion: ev.text });
+        this.refreshStats(); // the extension has added the call to the session's cost
+        return;
       case "widget": {
         const widgets = new Map(this.state.widgets.map((w) => [w.key, w]));
         if (ev.lines) widgets.set(ev.key, { key: ev.key, placement: ev.placement, lines: toSpanLines(ev.lines.slice(0, 200)) });
@@ -1006,7 +1014,7 @@ export class Chat {
       this.autonomousCause = null;
       this.autonomousNotice = this.timeline.addNotice("info", "host", "Pi started a run on its own.").id;
     }
-    this.set({ phase: "working" });
+    this.set({ phase: "working", suggestion: null });
     this.terminalState("working");
   }
 

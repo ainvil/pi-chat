@@ -635,6 +635,8 @@ function runScenario() {
     S.run = null;
     out({ type: "agent_settled", aborted: ctx.aborted });
     for (const w of ctx.onSettled ?? []) w();
+    // Not awaited: an extension's work that its agent_settled handler doesn't wait for.
+    if (!ctx.aborted && scenario.settled) void runSteps(scenario.settled, makeCtx("extension"));
     // `abort` continues queued messages when they remain.
     if (ctx.aborted && (S.steering.length || S.followUp.length)) {
       const q = [...S.steering, ...S.followUp];

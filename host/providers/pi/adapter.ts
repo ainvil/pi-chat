@@ -31,6 +31,9 @@ const typed = (text: string) => {
 
 type Rec = Record<string, any>;
 
+/** The key of the status that carries the next prompt that extension/pi-chat-suggestions.ts suggests (its SUGGESTION_KEY). */
+const SUGGESTION_KEY = "pi-chat-suggestion";
+
 /**
  * What extensions have set, asked or shown during one session change, each with the id of the session that Pi was on
  * right after that (undefined until Pi has answered). `set`: statuses, widgets, titles and questions, which the chat shows
@@ -39,7 +42,7 @@ type Rec = Record<string, any>;
  * on only once. An extension's command, which may change the session too, has no `held`: it can run for a long time,
  * and its notices show at once.
  */
-type SetUi = { ev: EventOf<"status" | "widget" | "title" | "ask">; session?: string };
+type SetUi = { ev: EventOf<"status" | "suggestion" | "widget" | "title" | "ask">; session?: string };
 type HeldUi = { ev: EventOf<"notice" | "editor_text">; session?: string; sent?: boolean };
 type ExtensionUi = { set: SetUi[]; held: HeldUi[] | null };
 
@@ -52,6 +55,8 @@ function uiKey(ev: SetUi["ev"]): string {
       return `widget:${ev.key}`;
     case "title":
       return "title";
+    case "suggestion":
+      return "suggestion";
     case "ask":
       return `ask:${ev.ask.id}`;
   }
@@ -566,6 +571,11 @@ export class PiAdapter {
         return;
       }
       case "setStatus":
+        // Our extension pi-chat-suggestions.ts sends the next prompt that it suggests as a status with this key.
+        if (ev.statusKey === SUGGESTION_KEY) {
+          this.emitExtensionUi({ type: "suggestion", text: typeof ev.statusText === "string" && ev.statusText.trim() ? ev.statusText.trim() : null });
+          return;
+        }
         this.emitExtensionUi({ type: "status", key: String(ev.statusKey ?? ""), text: typeof ev.statusText === "string" && ev.statusText.length ? ev.statusText : null });
         return;
       case "setWidget":

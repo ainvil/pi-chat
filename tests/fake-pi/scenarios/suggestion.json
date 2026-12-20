@@ -1,0 +1,10 @@
+{
+  "description": "A suggestion for the next prompt: each answer ends on a question. Once the run has settled, a status with the key pi-chat-suggestion follows, as our extension pi-chat-suggestions.ts sends it.",
+  "default": [
+    { "assistant": { "text": "I fixed the bug. Shall I run the tests?" } }
+  ],
+  "settled": [
+    { "wait": 200 },
+    { "ui": { "method": "setStatus", "statusKey": "pi-chat-suggestion", "statusText": "Yes, run the tests" } }
+  ]
+}

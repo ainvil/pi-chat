@@ -47,7 +47,7 @@ The script `bin/install` does this:
 2. From a checkout, it builds pi-chat with its npm packages on the Mac. A downloaded release has them already.
 3. It copies the host to a new folder in `~/.local/share/pi-chat/installs/` on the server, so the server doesn't need access to this repo.
    It writes `config.json` in `~/.local/state/pi-chat` there, and removes the earlier installs that no running host uses.
-4. It copies the pi extension `pi-chat-subagents-processes.ts` to `~/.pi/agent/extensions/` on the server.
+4. It copies the pi extensions `pi-chat-subagents-processes.ts` and `pi-chat-suggestions.ts` to `~/.pi/agent/extensions/` on the server.
    It registers the extension `herdr-chat-lock.ts` with `pi install`, which adds it to pi's settings there.
 5. It copies the mods into the Herdr app's `mods/` folder on the Mac, as `pi-chat` and `new-pi-chat`.
 
@@ -90,7 +90,8 @@ Every key is optional:
   "cost": false,
   "textSize": 15,
   "lineHeight": 24,
-  "columnWidth": 720
+  "columnWidth": 720,
+  "suggestions": "openai/gpt-6.1-terra"
 }
 ```
 
@@ -104,6 +105,7 @@ Every key is optional:
 | `textSize` | The size of the text in px, from 10 to 24. The default is 15. Code, tool rows, labels and the composer grow and shrink with it. |
 | `lineHeight` | The height of a line of text in px, from `textSize` to three times that. The default is 1.6 times `textSize`, so 24 for the default text. The gaps between messages and paragraphs grow and shrink with it. |
 | `columnWidth` | The largest width of the conversation in px, with its padding, from 400 to 2000. The default is 720. |
+| `suggestions` | A model, as `provider/id`. After a run that ends with a reply, the chat sends your last message and the reply to that model. The model suggests the prompt that you are likely to send next, and the empty composer shows it in grey. Tab puts it into the composer. Each suggestion costs a call to that model, so without this key the chat doesn't suggest prompts. |
 
 A change applies to the chats that you open or restart after it.
 

@@ -9,6 +9,8 @@
 //   PiChatEmpty    nothing typed (or a recalled prompt): ↑ ↓ walk history
 //   PiChatComposer text typed: Enter sends (steers while working), Alt+Enter
 //                  queues a follow-up, Shift+Enter is a newline
+// Around them, PiChatSuggestion while the empty composer shows a suggestion
+// for the next prompt: Tab puts it in.
 // Esc is ours in all of them.
 
 import { div } from "gpui-kit";
@@ -40,6 +42,7 @@ export function bindComposerKeys(cx) {
     b.push({ keystroke: "down", action: "pichat_down", context: `${ctx} > Input` });
   }
   b.push({ keystroke: "tab", action: "pichat_tab", context: "PiChatMenu" });
+  b.push({ keystroke: "tab", action: "pichat_tab", context: "PiChatSuggestion > Input" });
   b.push({ keystroke: "ctrl-s", action: "pichat_favorite", context: "PiChatMenu > Input" });
   // The dialog card: Enter submits an input; Esc cancels (an editor keeps Enter).
   b.push({ keystroke: "enter", action: "pichat_dialog_enter", context: "PiChatDialog > Input" });
@@ -73,7 +76,12 @@ export class Composer {
   // `skills()`: the chat's skill commands, [{command, name}] (main.js).
   // `onRemoveChip(chip)`: an image chip's ✕.
   constructor(cx, { onChange, onPasteOther, onRemoveChip, placeholder, skills }) {
-    this.ta = TextareaState.new({ placeholder: placeholder ?? "Message…" });
+    // The field can't change its placeholder once the field exists, so the composer draws the placeholder itself (view).
+    // A suggestion for the next prompt then stands in the placeholder's place.
+    this.ta = TextareaState.new({ placeholder: "" });
+    this.placeholder = placeholder ?? "Message…";
+    this.suggestion = null; // the next prompt that the chat suggests (main.js), or null
+    this.dropped = null; // the suggestion that the person typed over or took: it doesn't come back until the host drops it (main.js)
     this.ta.set_auto_grow(1, 10);
     this.skills = skills ?? (() => []);
     this.onRemoveChip = onRemoveChip;
@@ -90,6 +98,7 @@ export class Composer {
       this.value = this.ta.value();
       this.cursor = editEnd(before, this.value);
       if (this.history && this.value !== this.history.text) this.history = null;
+      if (this.value) this.dropped = this.suggestion;
       this.pillTyped(before);
       onChange?.(cx);
     });
@@ -214,6 +223,20 @@ export class Composer {
     return "PiChatComposer";
   }
 
+  // The suggestion for the next prompt, while the empty composer shows it.
+  shownSuggestion() {
+    return this.suggestion && this.suggestion !== this.dropped && !this.value && !this.chips.length ? this.suggestion : null;
+  }
+
+  // Tab: the suggestion goes into the composer. False if none shows.
+  takeSuggestion() {
+    const text = this.shownSuggestion();
+    if (!text) return false;
+    this.dropped = text;
+    this.set(text);
+    return true;
+  }
+
   // Up/Down through the prompts sent before (newest first).
   recall(list, dir) {
     if (!list.length) return false;
@@ -292,6 +315,14 @@ export class Composer {
     if (PLATFORM.pasteChords.length) wrap = wrap.on_action("pichat_paste", (_e, cx) => this.pasteKey(cx));
     wrap = wrap.child(Textarea.new(this.ta).w_full().px(14).pt(12).pb(4).text_size(textPx(14)).text_color(t.foreground).bg(alpha(t.background, 0))
       .token((tok, _cx) => skillPillEl(tok, t)));
+    // The placeholder, or the suggestion in its place: on the field's first line, where the text starts.
+    const suggestion = this.shownSuggestion();
+    if (!this.value) {
+      wrap = wrap.relative().child(div().absolute().top(12).left(14).right(14)
+        .text_size(textPx(14)).text_color(t.muted).truncate().child(suggestion ?? this.placeholder));
+    }
+    // Tab takes the suggestion (bindComposerKeys).
+    if (suggestion) wrap = div().w_full().min_w(0).key_context("PiChatSuggestion").child(wrap);
     const working = c.working;
     const typed = Boolean(this.value.trim() || this.chips.length);
     const stop = working && !typed;
