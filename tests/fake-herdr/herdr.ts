@@ -101,13 +101,31 @@ export const hc: typeof Herdr.hc = async (args) => {
 
 function hcCommand(args: string[]): Result {
   const [command, address] = args;
-  if (command === "run") return ok(JSON.stringify({ address: runTerminal(args).address }));
+  if (command === "run") {
+    const name = nameOf(args);
+    if (name && app.terminals.some((t) => t.name === name && t.state === "live"))
+      return failed(JSON.stringify({ error: { kind: "name_taken", message: `a live terminal is already named "${name}"` } }));
+    return ok(JSON.stringify({ address: runTerminal(args).address }));
+  }
+  // A terminal by its address or its name, with the server's name in front for one on a server.
+  if (command === "get" || command === "kill") {
+    const terminal = app.terminals.find((t) => t.address === address || (t.name && t.address.replace(/[^/]+$/, "") + t.name === address));
+    if (!terminal) return { code: 3, stdout: "", stderr: JSON.stringify({ error: { kind: "not_found", message: `no terminal "${address}"` } }) };
+    const record = JSON.stringify({ ...terminal, address: terminal.address.replace(/^.*\//, "") });
+    if (command === "kill") endTerminal(terminal.address);
+    return ok(record);
+  }
   if (command === "label") {
     const terminal = terminalAt(address);
     if (!terminal) return failed(`no terminal ${address}`);
     for (const label of args.slice(2)) setLabel(terminal, label);
   }
   return ok();
+}
+
+function nameOf(args: string[]): string | undefined {
+  const options = args.slice(0, args.indexOf("--"));
+  return options.includes("--name") ? options[options.indexOf("--name") + 1] : undefined;
 }
 
 function setLabel(terminal: Terminal, label: string): void {
@@ -121,7 +139,8 @@ function runTerminal(args: string[]): Terminal {
   const options = args.slice(0, split);
   const on = options.includes("--on") ? options[options.indexOf("--on") + 1]! : null;
   const cwd = options.includes("--cwd") ? options[options.indexOf("--cwd") + 1]! : undefined;
-  const terminal = startTerminal({ argv: args.slice(split + 1), ...(cwd ? { cwd } : {}) });
+  const name = nameOf(args);
+  const terminal = startTerminal({ argv: args.slice(split + 1), ...(cwd ? { cwd } : {}), ...(name ? { name } : {}) });
   if (on) terminal.address = `${on}/${terminal.address}`;
   options.forEach((arg, i) => { if (options[i - 1] === "--label") setLabel(terminal, arg); });
   return terminal;

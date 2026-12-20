@@ -23,7 +23,7 @@
 //   enlarge:chip:<i>, chip-x:<i> (a composer image chip's thumbnail and ✕),
 //   widget:<key>, status:hide|show:<key>, queue:edit|move|remove:<message id> (a queued row),
 //   status:toggle-hidden, statuses (the +N popover),
-//   handoff:return|show|close|cancel (the hand-off banner), conflict:go|take
+//   handoff:return|show|close|cancel (the hand-off banner), busy:open|restart|cancel (a terminal still open), conflict:go|take
 
 import { View, div } from "gpui-kit";
 import { fps_monitor } from "gpui-fps";
@@ -92,6 +92,7 @@ export default class HerdrChat extends View {
     this.dialog = new DialogCard((cx) => { this.debug?.mark(); cx?.notify(); }, () => this.composer.focus());
     this.picker = null;
     this.handoff = null;
+    this.busyTui = null;
     this.transcript = false;
     this.flashText = null;
     this.ops = [];
@@ -1721,6 +1722,9 @@ export default class HerdrChat extends View {
       case "handoff:show": return this.showHandoff(cx);
       case "handoff:close": return this.closeTui(cx);
       case "handoff:cancel": this.confirmClose = null; break;
+      case "busy:open": return this.openBusyTui(cx);
+      case "busy:restart": return this.restartBusyTui(cx);
+      case "busy:cancel": this.busyTui = null; break;
       case "conflict:go": return this.goToConflict(cx);
       case "conflict:take": return this.fire("take_over", {}, cx);
       case "statuses": return this.setStatusesOpen(!this.statusesOpen, cx);
@@ -1889,6 +1893,16 @@ export default class HerdrChat extends View {
     this.debug.mark();
     cx.spawn(async (cx) => {
       try {
+        // The terminal's name is taken while it runs, as when another computer opened it: the person opens or ends it.
+        const busy = await this.busyTerminal(machine);
+        if (busy) {
+          this.handoff = null;
+          this.busyTui = { terminal: busy.address, name: busy.labels?.["pi-chat.tui.command"] ?? null, retry: [mode, name, utilityArgv, input] };
+          this.log(`/${name}: ${busy.address} still runs`);
+          this.debug.mark();
+          cx.notify();
+          return;
+        }
         const cfg = await readConfig(machine);
         // The TUI's command: the adapter's (`pi --session <file>`). The
         // person's settings `pi.tui` replaces the program, keeping its arguments.
@@ -1901,7 +1915,7 @@ export default class HerdrChat extends View {
         } else argv = prog ? withProgram(utilityArgv, prog) : [...utilityArgv];
         // No herdr.space/tab labels: no pane, so the layout and the chat's tab stay as they are.
         const out = await hcOutput("run", ...(machine ? ["--on", machine] : []), "--bg", "--json", "--no-parent", "--name", `chat-tui-${this.chat}`, "--cwd", this.cwd ?? this.store.state.cwd ?? "/",
-          "--label", `pi-chat.tui=${this.chat}`, "--", ...argv);
+          "--label", `pi-chat.tui=${this.chat}`, "--label", `pi-chat.tui.command=${name}`, "--", ...argv);
         this.handoff.terminal = JSON.parse(out).address;
         this.handoff.argv = argv;
         this.log(`handoff ${name}: ${argv.join(" ")} in ${this.handoff.terminal}`);
@@ -1921,6 +1935,51 @@ export default class HerdrChat extends View {
     });
   }
 
+  // The live terminal named chat-tui-<chat> on the chat's machine, as hc says, or null. If hc can't tell, `hc run` says what is wrong.
+  async busyTerminal(machine) {
+    try {
+      const t = JSON.parse(await hcOutput("get", qualify(machine, `chat-tui-${this.chat}`), "--json"));
+      return t.state === "live" ? { ...t, address: qualify(machine, t.address) } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // A terminal still open: Open it shows it here, as if this computer had started it.
+  openBusyTui(cx) {
+    const h = this.busyTui;
+    this.busyTui = null;
+    if (!h || this.handoff) return;
+    // The host's hand-off goes on without this computer; it resumes by itself when the terminal ends.
+    const reported = h.terminal === this.reportedTerminal();
+    const name = h.name ?? (reported ? "tui" : null);
+    this.handoff = { mode: reported ? "session" : "utility", name, terminal: h.terminal, at: Date.now(), overlay: null, reported };
+    this.log(`handoff ${name ?? "?"}: opened ${h.terminal}`);
+    this.openTermDialog();
+    this.debug.mark();
+    cx.notify();
+  }
+
+  // A terminal still open: End it and start again ends it, then starts what the person asked for.
+  restartBusyTui(cx) {
+    const h = this.busyTui;
+    this.busyTui = null;
+    if (!h) return;
+    this.debug.mark();
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        // The command `hc kill` returns once the terminal has ended, so its name is free again.
+        await hcOutput("kill", h.terminal, "--json");
+      } catch (e) {
+        if (e.kind !== "not_found") return this.flash(`/${h.retry[1]}: ${message(e)}`, cx);
+      }
+      this.log(`ended ${h.terminal}`);
+      const [mode, name, argv, input] = h.retry;
+      this.startHandoff(mode, name, cx, argv, input);
+    });
+  }
+
   // The terminal that the host says the hand-off is in, as this computer names it: the host leaves its server's name out.
   reportedTerminal() {
     return qualify(this.conn.machine, this.store.state.handoff?.terminal) ?? null;
@@ -1937,7 +1996,7 @@ export default class HerdrChat extends View {
     const reported = this.reportedTerminal();
     const h = this.handoff ?? (reported ? { mode: "session", name: "tui", terminal: reported } : null);
     if (!h?.terminal) return;
-    const termbar = { terminal: h.terminal, mode: h.mode, title: h.name === "tui" ? "Pi · terminal UI" : `Pi · /${h.name}` };
+    const termbar = { terminal: h.terminal, mode: h.mode, title: h.name === "tui" ? "Pi · terminal UI" : h.name ? `Pi · /${h.name}` : "Pi · terminal" };
     h.overlay = openOverlay({ kind: "dialog", modal: true, width: 0.86, height: 0.86, layout: { type: "column", children: [
       { type: "block", size: { px: 40 }, content: { mod: MOD, props: { termbar } } },
       { type: "block", content: { terminal: h.terminal } },
@@ -2076,7 +2135,7 @@ export default class HerdrChat extends View {
         items: m.items.slice(0, 12).map((x) => (typeof x === "string" ? x : x.name)) } : null,
       picker: this.picker ? pickerDump(this.picker) : null,
       closedBy: this.closedBy ?? null, footerTier: this.footerTier, footerStatuses: this.footerStatuses, bottomH: this.bottomH ?? null, queueLabels: queueLabels(s).map((x) => x[0]), byeAt: this.byeAt ?? null,
-      handoff: this.handoff, transcript: this.transcript, hostHandoff: s.handoff ?? null, conflict: s.conflict ?? null,
+      handoff: this.handoff, busyTui: this.busyTui, transcript: this.transcript, hostHandoff: s.handoff ?? null, conflict: s.conflict ?? null,
       confirmClose: Boolean(this.confirmClose),
       placeFrom: this.placeFrom, placeError: this.placeError ?? null, healed: this.healed ?? 0,
       hostHidden: this.hide?.hidden ?? null, hostNodePane: this.hide?.pane ?? null, hostNodeTab: this.hide?.tab ?? null, hideWrites: this.hide?.writes.length ?? 0, hideWaits: this.hide?.waits ?? 0, hidePhased: this.phased ?? 0, hideUnphased: this.unphased ?? 0,
@@ -2144,6 +2203,11 @@ export default class HerdrChat extends View {
     if (c.status === "connecting" && !this.store.loaded) return row(t.muted, spinner(12), c.error ? `Connecting… (${c.error})` : "Connecting…");
     if (c.status === "reconnecting" || c.status === "connecting") return row(t.blocked, spinner(12), "Reconnecting…");
     if (s.phase === "exited" || s.phase === "error") return row(t.ansi1, icon("alert", 13), s.error ?? "Pi exited", restart("Restart Pi"));
+    if (this.busyTui) {
+      const what = this.busyTui.name === "tui" ? "Pi's terminal UI" : this.busyTui.name ? `Pi's /${this.busyTui.name}` : "Pi's terminal";
+      return row(t.blocked, icon("terminal", 13), `${what} is still open, maybe from another computer. /${this.busyTui.retry[1]} can start once it ends.`,
+        [["busy-open", "Open it", "busy:open"], ["busy-restart", "End it and start again", "busy:restart"], ["busy-cancel", "Cancel", "busy:cancel"]]);
+    }
     if (s.phase === "handoff") {
       if (this.confirmClose) return row(t.blocked, icon("terminal", 13), "Close Pi's terminal UI? What it's doing there stops.",
         [["handoff-close", "Close it", "handoff:close"], ["handoff-cancel", "Cancel", "handoff:cancel"]]);
