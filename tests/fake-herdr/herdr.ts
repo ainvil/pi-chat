@@ -39,6 +39,12 @@ export const readTextFile: typeof Herdr.readTextFile = async (path, options = {}
   return file && existsSync(file) ? readFileSync(file, "utf8") : null;
 };
 
+export const writeTextFile: typeof Herdr.writeTextFile = async (path, text, expected) => {
+  if ((app.files.get(path) ?? null) !== expected) throw new Error(`${path} has changed`);
+  app.files.set(path, text);
+  return null;
+};
+
 export const watchFolder: typeof Herdr.watchFolder = (path) => {
   const watch = { path, changed: (_paths: string[]) => {} };
   app.watches.push(watch);

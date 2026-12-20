@@ -20,6 +20,7 @@ import { follow } from "./menus.js";
 import { keyHint } from "./shortcuts.js";
 import { PLATFORM } from "./platform.js";
 import { boxPx, textPx } from "./sizes.js";
+import { correction, getLexicon, wordBefore } from "./spell.js";
 
 const CONTEXTS = ["PiChatMenu", "PiChatEmpty", "PiChatComposer"];
 export const ACTIONS = ["pichat_enter", "pichat_up", "pichat_down", "pichat_tab", "pichat_escape"];
@@ -75,7 +76,8 @@ const THUMB = { w: 64, h: 48 };
 export class Composer {
   // `skills()`: the chat's skill commands, [{command, name}] (main.js).
   // `onRemoveChip(chip)`: an image chip's ✕.
-  constructor(cx, { onChange, onPasteOther, onRemoveChip, placeholder, skills }) {
+  // `autocorrect()`: whether to correct typos (README "Configuration"); `log(line)`: the view's log.
+  constructor(cx, { onChange, onPasteOther, onRemoveChip, placeholder, skills, autocorrect, log }) {
     // The field can't change its placeholder once the field exists, so the composer draws the placeholder itself (view).
     // A suggestion for the next prompt then stands in the placeholder's place.
     this.ta = TextareaState.new({ placeholder: "" });
@@ -93,13 +95,19 @@ export class Composer {
     this.dialogKeys = false; // a select or confirm dialog is open (main.js): ↑ ↓ Enter are its own while nothing is typed
     this.history = null; // {list, i, text}
     this.focused = false;
+    this.autocorrectOn = autocorrect ?? (() => true);
+    getLexicon(log); // starts reading the word list, so that the first word typed can be corrected
+    this.corrected = null; // the last correction, while nothing else is typed: {start, typed, fixed, at, value}
+    this.rejected = new Set(); // words a Backspace put back: left alone until the message goes
     this.ta.on("change", (_e, cx) => {
       const before = this.value;
       this.value = this.ta.value();
-      this.cursor = editEnd(before, this.value);
+      // An edit of ours (a pill, a correction) has set value and cursor already: its change comes after.
+      if (this.value !== before) this.cursor = editEnd(before, this.value);
       if (this.history && this.value !== this.history.text) this.history = null;
       if (this.value) this.dropped = this.suggestion;
       this.pillTyped(before);
+      this.autocorrect(before);
       onChange?.(cx);
     });
     this.ta.on("focus", (_e, cx) => { this.focused = true; cx.notify(); });
@@ -183,6 +191,38 @@ export class Composer {
     this.value = this.ta.value();
   }
 
+  // A word that the list lacks, then a space, a newline or one of , ; ! ?: the word it is a misspelling
+  // of (spell.js), the cursor kept after what was typed. Backspace right after puts the typed word back.
+  autocorrect(before) {
+    const c = this.corrected;
+    if (this.value === before) return;
+    this.corrected = null;
+    if (c && before === c.value && this.value === before.slice(0, c.at - 1) + before.slice(c.at)) {
+      this.rejected.add(c.typed.toLowerCase());
+      this.swap(c.start, c.fixed, c.typed, c.at - 1);
+      return;
+    }
+    const at = this.cursor;
+    const typed = this.value[at - 1] ?? "";
+    if (this.value.length !== before.length + 1 || !/[\s,;!?]/.test(typed) || !this.autocorrectOn()) return;
+    const w = wordBefore(this.value, at - 1);
+    const lex = getLexicon();
+    if (!w || !lex || this.rejected.has(w.word.toLowerCase())) return;
+    const fixed = correction(w.word, lex.ranks, lex.known);
+    if (!fixed) return;
+    this.swap(w.start, w.word, fixed, at);
+    this.corrected = { start: w.start, typed: w.word, fixed, at: this.cursor, value: this.value };
+  }
+
+  // The word `from` at `start` becomes `to`, and the cursor goes to `at`, moved by the change in length if it was past the word.
+  swap(start, from, to, at) {
+    this.ta.set_selected_range({ start, end: start + from.length });
+    this.ta.replace(to);
+    this.cursor = at > start ? at + to.length - from.length : at;
+    this.ta.set_selected_range({ start: this.cursor, end: this.cursor });
+    this.value = this.ta.value();
+  }
+
   // A skill picked from the menu: a pill in place of the "/query" being typed, then a space.
   insertSkill(s) {
     const m = this.menu;
@@ -214,6 +254,8 @@ export class Composer {
     this.chips = [];
     this.menu = null;
     this.history = null;
+    this.corrected = null;
+    this.rejected.clear();
   }
 
   context() {

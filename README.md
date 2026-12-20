@@ -91,7 +91,8 @@ Every key is optional:
   "textSize": 15,
   "lineHeight": 24,
   "columnWidth": 720,
-  "suggestions": "openai/gpt-6.1-terra"
+  "suggestions": "openai/gpt-6.1-terra",
+  "autocorrect": false
 }
 ```
 
@@ -106,6 +107,7 @@ Every key is optional:
 | `lineHeight` | The height of a line of text in px, from `textSize` to three times that. The default is 1.6 times `textSize`, so 24 for the default text. The gaps between messages and paragraphs grow and shrink with it. |
 | `columnWidth` | The largest width of the conversation in px, with its padding, from 400 to 2000. The default is 720. |
 | `suggestions` | A model, as `provider/id`. After a run that ends with a reply, the chat sends your last message and the reply to that model. The model suggests the prompt that you are likely to send next, and the empty composer shows it in grey. Tab puts it into the composer. Each suggestion costs a call to that model, so without this key the chat doesn't suggest prompts. |
+| `autocorrect` | The composer corrects a misspelled word when you end it, and Backspace right after the correction puts back what you typed. With `false`, the composer doesn't correct words. |
 
 A change applies to the chats that you open or restart after it.
 
