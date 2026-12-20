@@ -14,6 +14,7 @@ import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { closeOverlay, nextCommand, props, run, theme } from "herdr";
 import { icon } from "./util.js";
+import { boxPx, textPx } from "./sizes.js";
 
 export class TermBar {
   constructor(p, cx) {
@@ -55,8 +56,8 @@ export class TermBar {
     const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
     const p = this.p;
     const session = p.mode === "session";
-    const btn = (id, label, onClick, strong = false) => h_flex().id(id).flex_none().h(26).px(10).items_center().rounded(6).cursor_pointer()
-      .text_size(12).text_color(strong ? t.foreground : t.muted).when(strong, (e) => e.bg(t.raised))
+    const btn = (id, label, onClick, strong = false) => h_flex().id(id).flex_none().h(boxPx(26)).px(10).items_center().rounded(6).cursor_pointer()
+      .text_size(textPx(12)).text_color(strong ? t.foreground : t.muted).when(strong, (e) => e.bg(t.raised))
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_click((_e, cx) => { onClick(); cx.notify(); }).child(label);
     const hint = this.confirm
@@ -69,8 +70,8 @@ export class TermBar {
         : [btn("tb-done", "Done", () => this.act("done"), true)];
     return h_flex().size_full().px(12).gap(10).items_center().bg(t.surface ?? t.background).border_b_1().border_color(t.border)
       .child(icon("providers/pi", 14))
-      .child(div().flex_none().text_size(13).font_medium().text_color(t.foreground).child(p.title))
-      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(this.confirm ? t.blocked ?? t.muted : t.dim).child(hint))
+      .child(div().flex_none().text_size(textPx(13)).font_medium().text_color(t.foreground).child(p.title))
+      .child(div().flex_1().min_w(0).truncate().text_size(textPx(12)).text_color(this.confirm ? t.blocked ?? t.muted : t.dim).child(hint))
       .children(buttons);
   }
 }

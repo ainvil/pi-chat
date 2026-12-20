@@ -11,8 +11,9 @@ import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme } from "herdr";
 import { alpha, codeLine, monoFont, spansText } from "./util.js";
-import { LINE_H, OUT_LINE_H, codeCard, markdown, outputFrame, outputLines } from "./rich.js";
+import { codeCard, markdown, outputFrame, outputLines } from "./rich.js";
 import { LineSelect } from "./selection.js";
+import { codeLineH, outLineH } from "./sizes.js";
 
 export const owners = new Map(); // owner id → the chat view (main.js)
 
@@ -38,7 +39,7 @@ export class CodeView extends View {
 
   body(rendered, texts, t) {
     const owner = () => owners.get(this.p.owner);
-    return this.select.element({ id: `code-${this.p.owner}-${this.p.key}`, rendered, texts, t, padX: PAD_X, padY: PAD_Y, lineH: LINE_H,
+    return this.select.element({ id: `code-${this.p.owner}-${this.p.key}`, rendered, texts, t, padX: PAD_X, padY: PAD_Y, lineH: codeLineH(),
       onCopy: (text, cx) => owner()?.copySelection(text, cx), onClear: () => owner()?.focusInput() });
   }
 
@@ -94,7 +95,7 @@ export class OutputView extends View {
     const { shown, from, gutterW } = outputLines(p.lines ?? [], p.first, OUT_CAP);
     const color = t[p.color] ?? t.muted;
     const out = this.select.element({ id: `out-${p.owner}-${p.key}`, rendered: shown.map((l) => codeLine(l, t, color)),
-      texts: shown.map(spansText), t, padX: OUT_PAD_X, padY: 0, lineH: OUT_LINE_H,
+      texts: shown.map(spansText), t, padX: OUT_PAD_X, padY: 0, lineH: outLineH(),
       onCopy: (text, cx) => owner()?.copySelection(text, cx), onClear: () => owner()?.focusInput() });
     const gutter = p.first != null
       ? v_flex().flex_none().w(gutterW).pl(OUT_PAD_X).text_color(t.dim).opacity(0.7).items_end()

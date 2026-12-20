@@ -65,7 +65,7 @@ Inside the mod, every address and id has the prefix: `machine.js` adds it to wha
 
 For a chat on a server, the mod does these things on the server:
 
-- It reads the host's registry, `config.json` and `settings.json` in `~/.local/state/pi-chat` there (`connection.js`).
+- It reads the host's registry, `config.json` and `settings.json` in `~/.local/state/pi-chat` there (`connection.js`). Only the text size, line height and column width come from the Mac's `settings.json` (`loadSizes()`).
   The path is relative, because `readTextFile()` doesn't expand `~`, and a relative path starts in the server's home folder.
 - It starts the host with `hc run --on <server>`, without the Mac's folders (`--state-dir`, `--app-home`).
   The host then uses its default state folder.

@@ -7,6 +7,7 @@
 
 import { div } from "gpui-kit";
 import { v_flex, Scrollbar } from "gpui-base";
+import { textPx } from "./sizes.js";
 import { alpha, uiScale } from "./util.js";
 
 const COPY = "pichat_code_copy", CLEAR = "pichat_code_clear";
@@ -30,6 +31,7 @@ export class LineSelect {
     this.dragging = false;
     this.grab = null; // {s, e, unit}: what the last press took (a point, a word or a line), which a drag from it extends by
     this.linesW = 0; // the lines' own width (the widest), layout px
+    this.lineH = null; // a line's height as drawn, layout px: the app rounds it to the window's pixels, so at some zooms it isn't the height asked for
     this.viewW = 0; // the box's width, layout px
   }
 
@@ -63,13 +65,14 @@ export class LineSelect {
 
   // The lines (`rendered`, their plain `texts`) as a box that scrolls sideways by its
   // scrollbar only and selects. `padX`/`padY`: the box's padding, in which a press
-  // still selects; `lineH`: a line's height (layout px). `onCopy(text, cx)`, `onClear(cx)`:
+  // still selects; `lineH`: a line's height (layout px) until it is measured. `onCopy(text, cx)`, `onClear(cx)`:
   // what ⌘C and Esc do besides.
-  element({ id, rendered, texts, t, padX, padY, lineH, onCopy, onClear }) {
+  element({ id, rendered, texts, t, padX, padY, lineH: asked, onCopy, onClear }) {
+    const lineH = this.lineH || asked; // (0: nothing was drawn)
     const longest = Math.max(1, ...texts.map((s) => s.length));
     // In layout px, like padX and lineH: the measured widths and the pointer
     // come in window pt and are converted where they're read (util.js uiScale).
-    const colW = this.linesW > 0 ? this.linesW / longest : 7.5;
+    const colW = this.linesW > 0 ? this.linesW / longest : textPx(7.5);
     const at = (e) => {
       if (!e.local_position) return null;
       const k = uiScale();
@@ -128,7 +131,13 @@ export class LineSelect {
       .on_scroll_wheel((e, cx) => { if (Math.abs(e.delta.x) > Math.abs(e.delta.y)) cx.stop_propagation(); })
       .children(marks)
       .child(v_flex().flex_none().items_start().children(rendered)
-        .on_size_change((sz, cx) => { const w = sz.width / uiScale(); if (Math.abs(w - this.linesW) > 0.5) { this.linesW = w; this.changed(cx); } }));
+        .on_size_change((sz, cx) => {
+          const w = sz.width / uiScale(), h = sz.height / uiScale() / Math.max(1, texts.length);
+          if (Math.abs(w - this.linesW) <= 0.5 && h === this.lineH) return;
+          this.linesW = w;
+          this.lineH = h;
+          this.changed(cx);
+        }));
     const wide = this.linesW + 2 * padX > this.viewW + 0.5 && this.viewW > 0;
     return div().relative().w_full().key_context("PiChatCode").track_focus(this.focus)
       .on_action(COPY, (_e, cx) => {

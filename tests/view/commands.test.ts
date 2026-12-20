@@ -6,6 +6,7 @@ import { Field } from "../fake-herdr/gpui-base.ts";
 import type { Command } from "../../host/commands.ts";
 
 const { slashItems } = await import("../../herdr-app/mods/chat/menus.js");
+const { boxPx } = await import("../../herdr-app/mods/chat/sizes.js");
 
 const command = (name: string, more: Partial<Command> = {}): Command => ({ name, description: `does ${name}`, source: "builtin", handler: "host", ...more });
 const COMMANDS = [
@@ -93,7 +94,7 @@ test("/ menu: the mouse wheel moves a long list, and a click elsewhere closes it
   const chat = await openChat({ state: { commands: Array.from({ length: 20 }, (_, i) => command(`c${String(i).padStart(2, "0")}`)) } });
   await chat.type("/");
   assert.match(chat.text, /\/c00 .*\/c07 .*1–8 of 20/);
-  chat.screen.wheel("#menu-card", -28 * 5);
+  chat.screen.wheel("#menu-card", -boxPx(28) * 5);
   assert.match(chat.text, /6–13 of 20/);
   assert.doesNotMatch(chat.text, /\/c00 /);
   chat.screen.clickOutside("#menu-card");

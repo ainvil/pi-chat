@@ -25,6 +25,7 @@ test("footer: a narrower chat drops the cost, then the words, and never the mode
 
 test("statuses: the list under them hides one from the footer, for later chats too", async () => {
   const state = { statuses: [status("ci", "CI green"), status("plan", "Plan mode"), status("empty", "  ")] };
+  app.files.set(`${app.appHome}/data/pi-chat/settings.json`, '{"columnWidth": 800}'); // room for all three
   const chat = await openChat({ state: { statuses: [...state.statuses, status("long", "A status that says a lot more than fits")] } });
   assert.match(chat.text, /CI green Plan mode A status that says a lot mo… /);
   await chat.host.patch({ state });
