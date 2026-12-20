@@ -39,6 +39,7 @@ export function bindComposerKeys(cx) {
     b.push({ keystroke: "down", action: "pichat_down", context: `${ctx} > Input` });
   }
   b.push({ keystroke: "tab", action: "pichat_tab", context: "PiChatMenu" });
+  b.push({ keystroke: "ctrl-s", action: "pichat_favorite", context: "PiChatMenu > Input" });
   // The dialog card: Enter submits an input; Esc cancels (an editor keeps Enter).
   b.push({ keystroke: "enter", action: "pichat_dialog_enter", context: "PiChatDialog > Input" });
   b.push({ keystroke: "escape", action: "pichat_dialog_escape", context: "PiChatDialog" });

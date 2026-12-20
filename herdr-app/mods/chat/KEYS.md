@@ -46,6 +46,15 @@ Both `steer` and `followUp` work in the composer only. In a menu Enter picks.
 Shift+Enter is always a new line. If you unbind `steer` (or move it to another
 chord), Enter in the composer types a new line.
 
+## Favorite models
+
+In the model picker, **Ctrl+S** adds or removes a star without switching models.
+The picker opens on **Favorites** if any available model has a star. Use Tab to see **All**.
+Stars also set which models Pi cycles through with Ctrl+P. They change `enabledModels`
+in the project's `.pi/settings.json` if it defines that list, otherwise in the agent's settings.
+Removing a star from a group like `anthropic/*` replaces the pattern with the other
+currently available models, so future models won't join that group automatically.
+
 ## The queue
 
 The lanes above the composer hold what you sent while the agent works, oldest
