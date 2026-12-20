@@ -7,6 +7,7 @@ import type { Block } from "../../host/timeline.ts";
 
 const { LineSelect } = await import("../../herdr-app/mods/chat/selection.js");
 const { mdChunks } = await import("../../herdr-app/mods/chat/rich.js");
+const { codeLineH, textPx } = await import("../../herdr-app/mods/chat/sizes.js");
 
 const numbered = (n: number, word = "line") => Array.from({ length: n }, (_, i) => `${word} ${i + 1}`).join("\n");
 const said = (...blocks: Block[]) => ({ items: [user("go"), answer("x", { blocks })] });
@@ -88,7 +89,7 @@ test("markdown: links that are defined at the end of a text keep it in one piece
 
 // ---- selecting -----------------------------------------------------------------------------
 
-const PAD = { x: 12, y: 8 }, LINE = 19, COLUMN = 7.5;
+const PAD = { x: 12, y: 8 }, LINE = codeLineH(), COLUMN = textPx(7.5);
 type Point = { line: number; column: number };
 
 /** Lines that a person selects in with the mouse. */
@@ -154,6 +155,20 @@ test("selecting: a double click takes the word, a drag from it whole words, and 
   assert.equal(lines.selected, "const total = a + b;\n\n  return total_2");
   lines.press({ line: 2, column: 3 }, { click_count: 3 });
   assert.equal(lines.selected, "  return total_2;");
+});
+
+test("selecting: far down a long text, the line under the pointer, at the height the app drew the lines", () => {
+  const texts = Array.from({ length: 600 }, (_, i) => `line ${i}`);
+  for (const drawn of [LINE - 0.4, LINE, LINE + 1 / 6]) {
+    const select = new LineSelect(cx, () => {});
+    const box = () => new Screen(select.element({ id: "x", rendered: [], texts, t: app.theme, padX: PAD.x, padY: PAD.y, lineH: LINE, onCopy() {}, onClear() {} }));
+    const content = () => box().all((el) => el.props.cursor_text === true)[0]!.el;
+    (content().kids.at(-1) as any).handlers.on_size_change({ width: 8 * COLUMN, height: texts.length * drawn }, cx);
+    for (const line of [0, 29, 300, 599]) {
+      content().handlers["on_mouse_down:left"]!({ local_position: { x: PAD.x, y: PAD.y + (line + 0.5) * drawn }, click_count: 3, modifiers: {} }, cx);
+      assert.equal(select.selected(texts), `line ${line}`, `lines ${drawn} px high`);
+    }
+  }
 });
 
 /** Double-clicks a word in the only code card or output on the screen. */

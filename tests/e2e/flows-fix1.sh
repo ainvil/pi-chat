@@ -93,8 +93,8 @@ if want overlays; then
   fi
   shot fix1-1-slash-overlay 0.3
   step "the mouse wheel scrolls the menu; the keys bring the selection back"
-  cmd wheel:-84
-  expect '[ "$(d "d[\"menu\"][\"top\"]")" = 3 ] && [ "$(d "d[\"menu\"][\"sel\"]")" = 0 ]' "3 rows down (84 px), the selection stays" 5
+  cmd wheel:-90
+  expect '[ "$(d "d[\"menu\"][\"top\"]")" = 3 ] && [ "$(d "d[\"menu\"][\"sel\"]")" = 0 ]' "3 rows down (90 px), the selection stays" 5
   [ "$(d 'd["sticky"]')" = true ] && [ "$(d 'd["top"]')" = 0 ] && ok "the timeline under it didn't scroll" || fail "timeline moved: top $(d 'd["top"]')"
   shot fix1-2-slash-wheeled 0.3
   cmd wheel:999

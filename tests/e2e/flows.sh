@@ -84,7 +84,7 @@ if want long-dialog; then
   send_text "pick a branch"
   expect '[ "$(d "d[\"dialog\"][\"method\"]")" = select ]' "the select is open" 10
   shot long-dialog-3-sentences 0.8
-  # The card's right edge is the column's (≤ 800 px, centered in the chat); right of it, to the pane's
+  # The card's right edge is the column's (≤ 720 px, centered in the chat); right of it, to the pane's
   # edge, is background. An option that doesn't wrap draws its text there.
   if ! needs_frames "the options' wrap"; then :
   else
@@ -94,7 +94,7 @@ W, H = int(os.environ["E2E_WIN_W"]), int(os.environ["E2E_WIN_H"])
 grey = png.grey(sys.argv[1], W, H)  # one byte a point, also from a Retina display's shot
 # The chat pane is the window right of the 268 px sidebar; the column is centered in it.
 pane_l, pane_r = 278, W - 10
-col_r = (pane_l + pane_r) // 2 + 400
+col_r = (pane_l + pane_r) // 2 + 360
 print(sum(grey[y * W + x] > 120 for y in range(90, H - 60) for x in range(col_r + 10, pane_r - 12)))
 EOF
 )

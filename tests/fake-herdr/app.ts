@@ -15,6 +15,8 @@ export type Terminal = {
   state: "live" | "exited";
   argv?: string[];
   cwd?: string;
+  /** Unique among live terminals: `hc run --name`. */
+  name?: string;
   labels: Record<string, string>;
   /** The terminal whose program started this one. */
   parent?: string;

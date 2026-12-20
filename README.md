@@ -88,6 +88,9 @@ Every key is optional:
     "tui": ["my-wrapper", "pi"]
   },
   "cost": false,
+  "textSize": 15,
+  "lineHeight": 24,
+  "columnWidth": 720,
   "suggestions": "openai/gpt-6.1-terra"
 }
 ```
@@ -99,9 +102,16 @@ Every key is optional:
 | `pi.args` | More arguments for pi. |
 | `pi.tui` | The program that opens pi's own terminal UI, for `/tui`, `/login` and `/settings`. |
 | `cost` | With `false`, the chat doesn't show what a session costs. |
+| `textSize` | The size of the text in px, from 10 to 24. The default is 15. Code, tool rows, labels and the composer grow and shrink with it. |
+| `lineHeight` | The height of a line of text in px, from `textSize` to three times that. The default is 1.6 times `textSize`, so 24 for the default text. The gaps between messages and paragraphs grow and shrink with it. |
+| `columnWidth` | The largest width of the conversation in px, with its padding, from 400 to 2000. The default is 720. |
 | `suggestions` | A model, as `provider/id`. After a run that ends with a reply, the chat sends your last message and the reply to that model. The model suggests the prompt that you are likely to send next, and the empty composer shows it in grey. Tab puts it into the composer. Each suggestion costs a call to that model, so without this key the chat doesn't suggest prompts. |
 
 A change applies to the chats that you open or restart after it.
+
+The last three keys are about your screen, not about a server.
+So the chat always reads them from the settings on the Mac, also for a chat on a server, and all open chats take them once one chat has read them.
+If a value is not a number or is out of range, the chat uses the default.
 
 The chat's keys, and how to change them, are in [herdr-app/mods/chat/KEYS.md](herdr-app/mods/chat/KEYS.md).
 

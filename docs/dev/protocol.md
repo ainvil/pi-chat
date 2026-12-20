@@ -369,7 +369,8 @@ type ToolDetail =
 | `abort` | | `{restored: string[]}` | `clear_queue` then `abort`. `restored` is the queued text, for the composer: the steers, then the follow-ups. Messages from another chat view go back to that view instead (v3.13) |
 | `dialog_answer` | `dialog`, one of `option` / `confirmed` / `value` / `cancelled: true` | `{}` | A select takes `option`, the `id` of the picked one; the extension gets that option as it gave it, with its ANSI. A confirm takes `confirmed`, an input or an editor `value` |
 | `ack_editor_text` | | `{}` | clears this client's `state.editorText` |
-| `models` | | `{models: {provider,id,name,reasoning,enabled}[]}` | `enabled` = in the user's `enabledModels` |
+| `models` | | `{models: {provider,id,name,reasoning,enabled}[]}` | `enabled` marks a favorite, not whether the model is available. With no `enabledModels` list, no model has a star. |
+| `set_favorite` | `provider`, `modelId`, `favorite` (boolean) | Same as `models`, after the edit | Edits the project's `enabledModels` if present, otherwise the agent's. Removing a match replaces its pattern with the other available matches, keeping the thinking level. |
 | `set_model` | `provider`, `modelId` (or `model: "provider/id"`) | `{}` | not `id`: that is the request's own id |
 | `set_thinking` | `level` | `{}` | an error if the model lacks the level, which names those it has |
 | `compact` | `instructions?` | `{}` | |
@@ -395,7 +396,7 @@ type ToolDetail =
 
 | name | handler | does |
 |---|---|---|
-| `model` | client | opens the model picker (`models` / `set_model`) |
+| `model` | client | opens the model picker (`models` / `set_favorite` / `set_model`) |
 | `thinking` | client | opens the thinking picker (`set_thinking`) |
 | `compact` | host | `compact` with the rest of the line as instructions |
 | `new` (alias `clear`) | host | `new_session` |
@@ -515,7 +516,7 @@ The host answers the requests like this:
   After 30 s, the host answers them anyway.
   The same holds for `new_session` and `switch_session` if the chat was in `conflict`.
 - If a later `handoff` wins, the host answers all of these without an error, and the phase is `handoff`.
-- A `send` waits for the last Pi too, and so do built-in commands such as `/name` and `/model`, the requests `set_model`, `set_thinking`, `set_name`, `compact`, `models` and `fork_points`, and the session changes `new_session`, `switch_session` and `fork`.
+- A `send` waits for the last Pi too, and so do built-in commands such as `/name` and `/model`, the requests `set_model`, `set_thinking`, `set_name`, `compact`, `models`, `set_favorite` and `fork_points`, and the session changes `new_session`, `switch_session` and `fork`.
 - All the requests above fail if the last Pi fails to start.
 - A `take_over` also fails if a `switch_session` moves the chat to another session while the other chat closes.
 - A `handoff` stops Pi, and so does a `switch_session` if another chat holds the session.
