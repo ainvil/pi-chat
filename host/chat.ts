@@ -1893,6 +1893,12 @@ export class Chat {
         return view ? this.ackEditorText(view) : {};
       case "models":
         return this.models();
+      case "set_favorite": {
+        const { provider, modelId, favorite } = a;
+        if (!provider || !modelId || typeof favorite !== "boolean") throw new Error("set_favorite needs provider, modelId and favorite");
+        await this.afterChanges();
+        return { models: await this.requireAgent().listModels({ provider, modelId, favorite }) };
+      }
       case "set_model": {
         // `id` is the request's own id, so the model id is `modelId` (or `model: "provider/id"`).
         let provider = String(a.provider ?? "");

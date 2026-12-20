@@ -1335,26 +1335,46 @@ export default class HerdrChat extends View {
   openModelPicker(cx) {
     cx.spawn(async (cx) => {
       try {
-        const d = await this.req("models", {}, cx);
-        const cur = this.store.state.model;
-        const models = [...(d?.models ?? [])].sort((a, b) => Number(Boolean(b.enabled)) - Number(Boolean(a.enabled)));
-        const rows = (provider) => models.filter((m) => !provider || m.provider === provider)
-          .map((m) => ({ value: `${m.provider}/${m.id}`, label: m.name || m.id, detail: `${m.provider}/${m.id}${m.enabled ? "" : " · not enabled"}`, current: cur && cur.provider === m.provider && cur.id === m.id, m }));
-        // One tab per provider, after All, so a model is picked from one account at a
-        // time. In id order: the agent lists its models in no order the tabs can keep.
-        const providers = [...new Set(models.map((m) => m.provider))].sort();
-        const tabs = [{ label: "All", provider: null }, ...providers.map((p) => ({ label: modelTab(p), provider: p }))];
-        const picker = new Picker("model", "Model", rows(null), (it, cx) => {
+        const { models } = await this.req("models", {}, cx);
+        const picker = new Picker("model", "Model", [], (it, cx) => {
           this.closePicker(cx);
           this.fire("set_model", { provider: it.m.provider, modelId: it.m.id }, cx);
-        }, {
-          hint: keyHint("model"),
-          scopes: providers.length < 2 ? null
-            : {
-              labels: tabs.map((x) => x.label), index: 0,
-              onChange: (i, cx) => { picker.setItems(rows(tabs[i].provider), {}, cx); this.debug.mark(); },
-            },
-        });
+        }, { hint: keyHint("model") });
+        // Keep the current tab when the first or last star changes the tab order.
+        let scope = models.some(m => m.enabled) ? "" : null; // "" favorites, null all, otherwise provider id
+        const refresh = (models, cx) => {
+          const cur = this.store.state.model;
+          const providers = [...new Set(models.map(m => m.provider))].sort();
+          const tabs = [null, ...(providers.length > 1 ? providers : [])];
+          if (models.some(m => m.enabled)) tabs.unshift("");
+          if (!tabs.includes(scope)) scope = null;
+          const show = (i, cx) => {
+            scope = tabs[i];
+            const rows = models.filter(m => scope === "" ? m.enabled : !scope || m.provider === scope)
+              .map(m => ({ value: `${m.provider}/${m.id}`, label: m.name || m.id, detail: `${m.enabled ? "★ " : ""}${m.provider}/${m.id}`, current: cur?.provider === m.provider && cur.id === m.id, m }));
+            picker.setItems(rows, {}, cx);
+            this.debug.mark();
+          };
+          picker.scopes = tabs.length === 1 ? null : {
+            labels: tabs.map(p => p === "" ? "Favorites" : p ? modelTab(p) : "All"), index: tabs.indexOf(scope), onChange: show,
+          };
+          show(tabs.indexOf(scope), cx);
+        };
+        refresh(models, cx);
+        let saving = false;
+        picker.onFavorite = (cx) => {
+          const m = picker.items()[picker.sel]?.m;
+          if (!m || saving) return;
+          saving = true;
+          cx.spawn(async cx => {
+            try {
+              const d = await this.req("set_favorite", { provider: m.provider, modelId: m.id, favorite: !m.enabled }, cx);
+              if (this.picker === picker) { refresh(d.models, cx); cx.notify(); }
+            } catch (e) {
+              this.flash(`favorite: ${message(e)}`, cx);
+            } finally { saving = false; }
+          });
+        };
         this.openPicker(picker, cx);
       } catch (e) {
         this.flash(`models: ${message(e)}`, cx);

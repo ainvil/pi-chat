@@ -6,6 +6,34 @@ import { join } from "node:path";
 import { startHost, idle, sleep, tempDir } from "./harness.ts";
 import { lockPath, pidAlive } from "../../host/registry.ts";
 
+test("favorites edit the active Pi scope and keep other matches and their thinking levels", async () => {
+  const agentDir = tempDir("pich-agent-");
+  const global = join(agentDir, "settings.json");
+  const h = await startHost({ name: "favorites", env: { PI_CODING_AGENT_DIR: agentDir } });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    const model = { provider: "anthropic", modelId: "claude-sonnet-5" };
+    const star = (favorite: boolean) => c.req("set_favorite", { ...model, favorite });
+    const added = await star(true);
+    assert.deepEqual(added.models.filter((m: any) => m.enabled).map((m: any) => m.id), [model.modelId]);
+    assert.deepEqual(JSON.parse(readFileSync(global, "utf8")).enabledModels, ["anthropic/claude-sonnet-5"]);
+    mkdirSync(join(h.cwd, ".pi"), { recursive: true });
+    const project = join(h.cwd, ".pi/settings.json");
+    writeFileSync(project, JSON.stringify({ theme: "dark", enabledModels: ["anthropic/*:high", "claude-sonnet-5", "offline/*"] }));
+    await star(false);
+    assert.deepEqual(JSON.parse(readFileSync(project, "utf8")), { theme: "dark", enabledModels: ["anthropic/claude-haiku-4-5:high", "offline/*"] });
+    writeFileSync(project, '{"enabledModels":[]}');
+    await star(true);
+    await star(false);
+    assert.deepEqual(JSON.parse(readFileSync(project, "utf8")).enabledModels, []);
+    assert.deepEqual(JSON.parse(readFileSync(global, "utf8")).enabledModels, ["anthropic/claude-sonnet-5"]);
+    writeFileSync(project, "{");
+    await assert.rejects(star(true));
+    assert.equal(readFileSync(project, "utf8"), "{");
+  } finally { await h.stop(); }
+});
+
 const lastAssistant = (x: any) => x.items.filter((i: any) => i.kind === "assistant").at(-1);
 
 test("models, model and thinking pickers, built-ins: /model, /thinking, /name, /compact, /new", async () => {

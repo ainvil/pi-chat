@@ -113,6 +113,7 @@ export class Picker {
     this.onQuery = onQuery;
     this.progress = null; // {done, total} while the list is still being read (total 0: not known yet)
     this.onChoose = onChoose;
+    this.onFavorite = null;
     this.input = InputState.new({ placeholder: "Filter…" });
     this.query = "";
     this.all = [];
@@ -137,10 +138,10 @@ export class Picker {
   // grows while it's read), else the current item's, else the first. An Enter
   // that waited for it picks now (cx).
   setItems(items, { progress = null } = {}, cx = null) {
-    const was = this.all[this.sel]?.value;
-    const keep = was !== undefined && !this.stale ? items.findIndex((x) => x.value === was) : -1;
-    this.stale = false;
+    const was = this.items()[this.sel]?.value;
     this.all = items;
+    const keep = was !== undefined && !this.stale ? this.items().findIndex((x) => x.value === was) : -1;
+    this.stale = false;
     this.progress = progress;
     this.loading = false;
     if (keep >= 0) this.sel = keep;
@@ -220,6 +221,7 @@ export class Picker {
     const items = this.items();
     const { start, list } = windowOf(items, this, 10);
     let wrap = div().id("picker-input").key_context("PiChatMenu");
+    if (this.onFavorite) wrap = wrap.on_action("pichat_favorite", (_e, cx) => this.onFavorite(cx));
     for (const a of ACTIONS) wrap = wrap.on_action(a, (_e, cx) => actions(a, cx));
     // The composer's extra paste keys (composer.js) bind in this context too: the filter takes the clipboard's text.
     if (PLATFORM.pasteChords.length) wrap = wrap.on_action("pichat_paste", (_e, cx) => { const text = cx.read_from_clipboard(); if (text) this.input.replace(text); });
@@ -227,7 +229,7 @@ export class Picker {
     const more = items.length > 10 ? ` · ${start + 1}–${start + list.length} of ${items.length}` : "";
     const p = this.progress;
     const reading = p ? (p.total ? ` · reading ${p.done}/${p.total}…` : " · reading…") : "";
-    const keys = `↑↓ choose · Enter pick${this.scopes ? " · Tab " + this.scopes.labels[(this.scopes.index + 1) % this.scopes.labels.length].toLowerCase() : ""} · Esc close`;
+    const keys = `↑↓ choose · Enter pick${this.onFavorite ? " · Ctrl+S favorite" : ""}${this.scopes ? " · Tab " + this.scopes.labels[(this.scopes.index + 1) % this.scopes.labels.length].toLowerCase() : ""} · Esc close`;
     return card(t, { id: "picker-card", onWheel: (dy, cx) => { if (this.wheel(dy)) cx.notify(); }, onOutside: o.onOutside }).w_full().gap(4)
       .child(h_flex().px(6).pt(2).gap(8).items_center().child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(t.foreground).child(this.title))
         .when(Boolean(this.hint), (e) => e.child(div().text_size(11).text_color(t.dim).child(this.hint)))

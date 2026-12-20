@@ -3,12 +3,13 @@
 // core's commands. The settle fallback (a `get_state` probe after a quiet
 // spell) lives here because it is Pi's.
 import { execFile } from "node:child_process";
-import { basename, dirname } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { lstatSync, mkdirSync, readFileSync, renameSync, rmdirSync, writeFileSync } from "node:fs";
 import { PiProcess } from "./rpc.ts";
 import { withEnv } from "../../process.ts";
 import type { PiRecord, Oversized } from "./rpc.ts";
 import { contentText, echoText, countImages, imageBlocks, resultText, resultImages } from "./content.ts";
-import { describeSession, sessionDirs, readSettings } from "./sessions.ts";
+import { agentDir, describeSession, sessionDirs, readSettings } from "./sessions.ts";
 import { jsonlFiles } from "../../jsonl.ts";
 import { newId } from "../../timeline.ts";
 import { EXTENSION_SENDER } from "../../sender.ts";
@@ -73,13 +74,66 @@ export function mapModel(m: Rec | undefined | null): ModelInfo | null {
   };
 }
 
+const levelSuffix = /:(off|minimal|low|medium|high|xhigh|max)$/;
+
+type Favorite = { provider: string; modelId: string; favorite: boolean };
+
+// Unlike a settings lookup, a failed read must never become an empty file on save.
+function settingsForEdit(path: string) {
+  let settings;
+  try {
+    settings = JSON.parse(readFileSync(path, "utf8"));
+  } catch (e: any) {
+    if (e.code === "ENOENT") return {};
+    throw e;
+  }
+  if (!settings || typeof settings !== "object" || Array.isArray(settings)) throw new Error(`Invalid settings in ${path}`);
+  return settings;
+}
+
+function setFavorite(cwd: string, models: Rec[], { provider, modelId, favorite }: Favorite): string[] {
+  if (!models.some(m => m.provider === provider && m.id === modelId)) throw new Error("Model not found");
+  const project = join(cwd, ".pi", "settings.json");
+  const local = settingsForEdit(project);
+  const path = Object.hasOwn(local, "enabledModels") ? project : join(agentDir(), "settings.json");
+  // Pi also locks settings.json by creating this directory. Read again under the lock.
+  mkdirSync(dirname(path), { recursive: true });
+  const lock = `${path}.lock`;
+  mkdirSync(lock);
+  try {
+    if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error(`Cannot edit linked settings: ${path}`);
+    const settings = settingsForEdit(path);
+    const patterns = editPatterns(settings.enabledModels, models, provider, modelId, favorite);
+    if (patterns !== settings.enabledModels) {
+      settings.enabledModels = patterns;
+      const tmp = `${path}.${process.pid}.tmp`;
+      writeFileSync(tmp, JSON.stringify(settings, null, 2) + "\n", { flag: "wx", mode: 0o600 });
+      renameSync(tmp, path);
+    }
+    return patterns;
+  } finally { rmdirSync(lock); }
+}
+
+function editPatterns(patterns: string[] = [], models: Rec[], provider: string, modelId: string, favorite: boolean): string[] {
+  if (!Array.isArray(patterns) || patterns.some(p => typeof p !== "string")) throw new Error("Expected enabledModels to be a list of model patterns");
+  if (modelEnabled(patterns, provider, modelId) === favorite) return patterns;
+
+  // Expand only patterns that select this row. A bare id can match several providers too.
+  return favorite ? [...patterns, `${provider}/${modelId}`] : patterns.flatMap(p => {
+    if (!modelEnabled([p], provider, modelId)) return [p];
+    const level = p.match(levelSuffix)?.[0] ?? "";
+    return models.filter(m => (m.provider !== provider || m.id !== modelId) && modelEnabled([p], m.provider, m.id))
+      .map(m => `${m.provider}/${m.id}${level}`);
+  });
+}
+
 /** Whether `provider/id` matches Pi's `enabledModels` patterns (globs, `:level` suffixes). */
 export function modelEnabled(patterns: unknown, provider: string, id: string): boolean {
   if (!Array.isArray(patterns)) return false;
   const full = `${provider}/${id}`;
   for (const raw of patterns) {
     if (typeof raw !== "string") continue;
-    const candidates = [raw, raw.replace(/:(off|minimal|low|medium|high|xhigh|max)$/, "")];
+    const candidates = [raw, raw.replace(levelSuffix, "")];
     for (const p of candidates) {
       if (p === full || p === id) return true;
       if (p.includes("*")) {
@@ -761,10 +815,10 @@ export class PiAdapter {
     describe: describeSession,
   };
 
-  async listModels(): Promise<AgentModel[]> {
+  async listModels(change?: Favorite): Promise<AgentModel[]> {
     const d = (await this.require().request("get_available_models", {}, 30_000)) as Rec;
-    const enabled = readSettings(this.opts.cwd).enabledModels;
     const list = Array.isArray(d?.models) ? d.models : [];
+    const enabled = change ? setFavorite(this.opts.cwd, list, change) : readSettings(this.opts.cwd).enabledModels;
     return list.map((m: Rec) => ({
       provider: String(m.provider), id: String(m.id), name: String(m.name ?? m.id), reasoning: m.reasoning === true,
       enabled: modelEnabled(enabled, String(m.provider), String(m.id)),
