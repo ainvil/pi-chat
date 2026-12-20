@@ -49,7 +49,9 @@ export async function readConfig(machine = null) {
     tui: list(a.tui),
   };
   // With `"cost": false` the chat hides the cost, in the footer and for each run (README "Configuration").
-  return { host: cfg.host ?? null, node: cfg.node ?? null, version: cfg.version ?? null, build: cfg.build ?? null, installedAt: cfg.installedAt ?? null, showCost: mine.cost !== false, pi };
+  // With `"suggestions": "<provider>/<model>"` the chat suggests the next prompt, which that model writes (extension/pi-chat-suggestions.ts).
+  const suggestions = typeof mine.suggestions === "string" && mine.suggestions.trim() ? mine.suggestions.trim() : null;
+  return { host: cfg.host ?? null, node: cfg.node ?? null, version: cfg.version ?? null, build: cfg.build ?? null, installedAt: cfg.installedAt ?? null, showCost: mine.cost !== false, suggestions, pi };
 }
 
 /** The chat's registry entry on `machine` (null: this computer), or null if the file doesn't exist. Throws if the file can't be read, as when the server can't be reached. */
@@ -427,7 +429,7 @@ export class Connection {
     }
     // The command `hc run` starts a terminal on a server in that server's home folder, and the host takes its terminal's folder.
     const cwd = this.o.cwd || (machine ? null : home());
-    const env = { ...pi.env, ...(this.o.hostEnv ?? {}) };
+    const env = { ...(cfg.suggestions ? { PI_CHAT_SUGGESTIONS: cfg.suggestions } : {}), ...pi.env, ...(this.o.hostEnv ?? {}) };
     if (cfg.node) env.HERDR_CHAT_NODE = cfg.node;
     const session = this.o.session ?? entry?.sessionFile ?? null;
     const args = [

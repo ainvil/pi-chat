@@ -180,6 +180,8 @@ It runs on the Mac, from a checkout or from the archive of a release, and does t
    For the subagents and workflows, the extension needs pi-subagents 0.26.2 or later.
    It asks pi-subagents for the two lists, and older versions don't answer.
    If neither pi-subagents nor pi-processes is installed, the extension shows nothing, so the script always copies it.
+   It also copies `extension/pi-chat-suggestions.ts` there.
+   That extension suggests the next prompt in a chat, but only once the chat's settings name a model for it (README "Configuration").
 5. It runs `pi install ~/.local/share/pi-chat/current/extension/herdr-chat-lock.ts`.
    Pi then loads the extension from there, because the extension uses the host's code.
    A copy in `~/.pi/agent/extensions/` doesn't find that code, and Pi then refuses to start.

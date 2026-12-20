@@ -47,7 +47,7 @@ The script `bin/install` does this:
 2. From a checkout, it builds pi-chat with its npm packages on the Mac. A downloaded release has them already.
 3. It copies the host to a new folder in `~/.local/share/pi-chat/installs/` on the server, so the server doesn't need access to this repo.
    It writes `config.json` in `~/.local/state/pi-chat` there, and removes the earlier installs that no running host uses.
-4. It copies the pi extension `pi-chat-subagents-processes.ts` to `~/.pi/agent/extensions/` on the server.
+4. It copies the pi extensions `pi-chat-subagents-processes.ts` and `pi-chat-suggestions.ts` to `~/.pi/agent/extensions/` on the server.
    It registers the extension `herdr-chat-lock.ts` with `pi install`, which adds it to pi's settings there.
 5. It copies the mods into the Herdr app's `mods/` folder on the Mac, as `pi-chat` and `new-pi-chat`.
 
@@ -87,7 +87,8 @@ Every key is optional:
     "env": { "KEY": "value" },
     "tui": ["my-wrapper", "pi"]
   },
-  "cost": false
+  "cost": false,
+  "suggestions": "openai/gpt-6.1-terra"
 }
 ```
 
@@ -98,6 +99,7 @@ Every key is optional:
 | `pi.args` | More arguments for pi. |
 | `pi.tui` | The program that opens pi's own terminal UI, for `/tui`, `/login` and `/settings`. |
 | `cost` | With `false`, the chat doesn't show what a session costs. |
+| `suggestions` | A model, as `provider/id`. After a run that ends with a reply, the chat sends your last message and the reply to that model. The model suggests the prompt that you are likely to send next, and the empty composer shows it in grey. Tab puts it into the composer. Each suggestion costs a call to that model, so without this key the chat doesn't suggest prompts. |
 
 A change applies to the chats that you open or restart after it.
 
