@@ -160,7 +160,7 @@ The `terminal` is the process's `$HC_TERMINAL_ID`, or null outside Herdr.
 ## Records: client → host
 
 ```jsonc
-{"t":"hello","v":2,"token":"…","client":"mod"|"cli"|"test","deltas":true,"view":"…"}   // deltas: optional, see Deltas; view: optional, see v3.13
+{"t":"hello","v":2,"token":"…","client":"mod"|"cli"|"test","deltas":true,"view":"…","openChat":true}   // optional: deltas (see Deltas), view (see v3.13), openChat (see below)
 {"t":"req","id":"r1","op":"<op>", ...args}          // see Ops
 {"t":"ack"}                                        // WebSocket only: one per message read (see Transport)
 ```
@@ -174,9 +174,14 @@ The `terminal` is the process's `$HC_TERMINAL_ID`, or null outside Herdr.
 {"t":"patch","seq":13,"state":{…partial ChatState},"upsert":[Item…],"remove":["id"]}
 {"t":"res","id":"r1","ok":true,"data":…}            // or {"ok":false,"error":"text"}
 {"t":"toast","level":"info"|"warning"|"error","text":"…"}
+{"t":"open_chat","chat":"c-…","cwd":"/work"}
 {"t":"bye","reason":"…"}
 ```
 
+- `open_chat` asks one connected mod that sent `openChat: true` to open a new tab in this chat's space.
+  Several Macs can show the same chat, but they share the tab, so only one should open it.
+  The host chooses the new chat's ID. The calling extension waits for that host in the same registry and sends it the first message with `send`.
+  The tab's props never hold the message, so restoring the tab cannot send it again.
 - `snapshot` is sent right after `welcome`, and again whenever the host
   replaces its whole timeline (new session, switch session). `items` holds the
   newest `MAX_SNAPSHOT_ITEMS` (200) items, oldest first. `hasOlder` says
@@ -364,6 +369,7 @@ type ToolDetail =
 
 | op | args | data | notes |
 |---|---|---|---|
+| `open_chat` | `cwd` (absolute folder path) | `{chat}` | Asks a mod to open the tab. Fails if no connected mod supports it. The reply gives the new ID, not a guarantee that the host has started. |
 | `send` | `text`, `images?: string[]` (abs paths), `mode?: "auto"\|"steer"\|"followUp"` | `{disposition: "started"\|"queued"\|"handled"\|"pending"}` | `auto`: steer while working, else prompt. `followUp` while working: held by the host until the run settles (v3.2). A leading `/name` that is a host built-in runs that built-in. Pi's prompt reply can come late or never (an extension command waiting on a dialog or `custom()`), so the host answers with Pi's `disposition` if it arrives within 1.5 s, else `pending`. Later failures arrive as a toast + notice |
 | `abort` | | `{restored: string[]}` | `clear_queue` then `abort`. `restored` is the queued text, for the composer: the steers, then the follow-ups. Messages from another chat view go back to that view instead (v3.13) |
 | `dialog_answer` | `dialog`, one of `option` / `confirmed` / `value` / `cancelled: true` | `{}` | A select takes `option`, the `id` of the picked one; the extension gets that option as it gave it, with its ANSI. A confirm takes `confirmed`, an input or an editor `value` |

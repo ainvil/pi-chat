@@ -480,7 +480,7 @@ test("switch_session: an extension may ask the person first: the chat keeps both
   // The chat runs in the test's own process, where the test can let an hour pass at once.
   const chat = new Chat({
     chat: "c-a", cwd: dir, session: own, log: () => {},
-    adapter: new PiAdapter({ cwd: dir, command: FAKE_PI, args: [] }), attachments: new Attachments(join(dir, "attachments")),
+    adapter: new PiAdapter({ cwd: dir, command: FAKE_PI, args: [], registry: { chat: "c-a", stateDir: dir } }), attachments: new Attachments(join(dir, "attachments")),
   });
   const until = async (done: () => unknown) => { while (!done()) await new Promise((r) => setImmediate(r)); };
   const holders = () => [own, other].map((file) => readLock(file)?.pid);

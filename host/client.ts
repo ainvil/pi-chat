@@ -1,7 +1,7 @@
 // A protocol client (protocol.md): used by `inspect`/`send` and by the tests.
 import { connect } from "node:net";
 import type { Socket } from "node:net";
-import { LineFramer } from "./framing.ts";
+import { LineFramer, MAX_RECORD_BYTES } from "./framing.ts";
 import { readRegistry } from "./registry.ts";
 import type { RegistryEntry } from "./registry.ts";
 import { applyDelta } from "./delta.ts";
@@ -35,9 +35,9 @@ export class ChatClient {
   seqErrors: string[] = [];
 
   /** `deltas`: ask the host for streaming items as deltas (protocol.md "Deltas"), as the mod does. `view`: the chat view's id, to reconnect as the same one. A host that refuses the client rejects with Refused. */
-  static async connect(port: number, token: string, kind = "test", timeoutMs = 5000, o: { deltas?: boolean; view?: string } = {}): Promise<ChatClient> {
+  static async connect(port: number, token: string, kind = "test", timeoutMs = 5000, o: { deltas?: boolean; view?: string; openChat?: boolean } = {}): Promise<ChatClient> {
     const c = new ChatClient();
-    await c.open(port, token, kind, timeoutMs, o.deltas === true, o.view);
+    await c.open(port, token, kind, timeoutMs, o.deltas === true, o.view, o.openChat);
     return c;
   }
 
@@ -47,7 +47,19 @@ export class ChatClient {
     return ChatClient.connect(reg.port, reg.token, kind);
   }
 
-  private open(port: number, token: string, kind: string, timeoutMs: number, deltas: boolean, view?: string): Promise<void> {
+  static async waitForHost(stateDir: string, chat: string, timeoutMs: number): Promise<ChatClient> {
+    const start = Date.now();
+    for (;;) {
+      try {
+        return await ChatClient.fromRegistry(stateDir, chat);
+      } catch (e) {
+        if (Date.now() - start > timeoutMs) throw e;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    }
+  }
+
+  private open(port: number, token: string, kind: string, timeoutMs: number, deltas: boolean, view?: string, openChat?: boolean): Promise<void> {
     return new Promise((resolve, reject) => {
       const s = connect(port, "127.0.0.1");
       this.socket = s;
@@ -80,7 +92,7 @@ export class ChatClient {
         reject(new Error("Connection closed"));
         this.notify();
       });
-      s.on("connect", () => s.write(JSON.stringify({ t: "hello", v: PROTOCOL_VERSION, token, client: kind, ...(deltas ? { deltas: true } : {}), view }) + "\n"));
+      s.on("connect", () => s.write(JSON.stringify({ t: "hello", v: PROTOCOL_VERSION, token, client: kind, ...(deltas ? { deltas: true } : {}), view, openChat }) + "\n"));
     });
   }
 
@@ -140,9 +152,17 @@ export class ChatClient {
     for (const l of [...this.listeners]) l();
   }
 
+  /** Also used to check the first request before opening a new tab. */
+  static requestLine(op: string, args: Rec, id = "r1"): string {
+    const json = JSON.stringify({ t: "req", id, op, ...args });
+    if (Buffer.byteLength(json) > MAX_RECORD_BYTES) throw new Error(`${op} exceeds the host's 8 MiB record limit.`);
+    return json + "\n";
+  }
+
   /** Sends an op; resolves with `data`, rejects with the host's error. */
-  req(op: string, args: Rec = {}, timeoutMs = 30_000): Promise<any> {
+  async req(op: string, args: Rec = {}, timeoutMs = 30_000): Promise<any> {
     const id = `r${++this.nextId}`;
+    const line = ChatClient.requestLine(op, args, id);
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.waiters.delete(id);
@@ -153,7 +173,7 @@ export class ChatClient {
         if (r.ok) resolve(r.data);
         else reject(new Error(r.error));
       });
-      this.socket.write(JSON.stringify({ t: "req", id, op, ...args }) + "\n");
+      this.socket.write(line);
     });
   }
 

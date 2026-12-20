@@ -301,8 +301,10 @@ export class PiAdapter {
     this.unechoed = [];
     this.queueOurs = false;
     const args = ["--mode", "rpc", ...this.opts.args, ...(session ? ["--session", session] : [])];
+    args.push("-e", join(import.meta.dirname, "../../../extension/open-chat.ts"));
+    const { chat, stateDir } = this.opts.registry;
+    const env = { ...process.env, HERDR_CHAT_HOST: "1", PI_CHAT_ID: chat, PI_CHAT_STATE_DIR: stateDir };
     host.log(`spawn ${this.opts.command} ${args.join(" ")}`);
-    const env = { ...process.env, HERDR_CHAT_HOST: "1" };
     const pi = new PiProcess({ command: this.opts.command, args, cwd: this.opts.cwd, env });
     this.proc = pi;
     pi.onEvent = (rec) => this.proc === pi && this.onRecord(rec);

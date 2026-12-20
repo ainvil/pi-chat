@@ -15,9 +15,10 @@ The [README](README.md) says what the code can do and how to install it.
 - `bin/herdr-chat-host`: the script that starts the host.
 - `install.sh`: downloads a release and runs its `bin/install`.
   The script `bin/pack` makes the files that it downloads.
-- `extension/`: our two extensions for pi.
+- `extension/`: our extensions for pi.
   One makes pi's own terminal UI respect a chat's lock on a session.
-  The other lists the running subagents, workflows and processes in a chat.
+  Another lists the running subagents, workflows and processes in a chat.
+  The host loads `open-chat.ts` to let the agent open a chat in the same space.
 - `tests/host/`: `npm test`, the real host with a fake pi (`tests/fake-pi/`) and recorded sessions (`tests/fixtures/`).
   If pi is installed, `real-pi.test.ts` also runs the host with the real pi and a scripted model (`tests/real-pi/`).
   If pi-subagents and pi-processes are installed too, `real-extensions.test.ts` checks a chat's lists of what runs with them.

@@ -1,7 +1,7 @@
 // The chat's keys (KEYS.md): the defaults, and the person's own in data/pi-chat/keys.json.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { answer, app, openChat, pass, user } from "./harness.ts";
+import { answer, app, openChat, pass, settle, user } from "./harness.ts";
 import { filesChanged } from "../fake-herdr/app.ts";
 
 const { firstKeystroke, keyLabel } = await import("../../herdr-app/mods/chat/chord.js");
@@ -21,6 +21,17 @@ test("the default keys open the lists, Pi's interface and a new chat", async () 
   assert.notEqual(args.props.chat, "c-1");
   await chat.press("ctrl-alt-shift-t");
   assert.equal(chat.host.requests("handoff").length, 1);
+});
+
+test("an agent opens a chat beside its own on the same server", async () => {
+  const chat = await openChat({ server: "box" });
+  chat.view.place = null; // The host reconnected before the layout lookup finished.
+  chat.host.send({ t: "open_chat", chat: "c-other", cwd: "/other" });
+  await settle();
+  await pass(500);
+  assert.equal(app.ran.filter(([name]) => name === "tab.new").length, 1);
+  const [name, args] = app.ran.at(-1)!;
+  assert.deepEqual([name, args.mod, args.space, args.props], ["tab.new", "pi-chat", "box/s1", { chat: "c-other", cwd: "/other" }]);
 });
 
 test("Ctrl+C in the composer copies, and never stops Pi", async () => {

@@ -112,7 +112,8 @@ const scaled = (ms) => Math.max(0, Math.round(ms / SPEED));
 // With `-e <file>`, fake-pi loads an extension, as Pi does. The extension hears when a session or a run starts and when
 // a session ends, and it has no UI. Its `ctx.mode` is MODE.
 const extension = {};
-if (flag("-e")) {
+// Only real Pi supplies the tool API and pi-ai that open-chat.ts needs (real-pi.test.ts).
+if (flag("-e") && !flag("-e").endsWith("/open-chat.ts")) {
   const { default: factory } = await import(pathToFileURL(resolve(flag("-e"))).href);
   factory({ on: (name, handler) => void (extension[name] = handler) });
   for (const signal of ["SIGTERM", "SIGHUP"]) process.on(signal, quit);

@@ -903,6 +903,16 @@ export default class HerdrChat extends View {
       // A delta that only ends the stream (`streaming: false`) carries no blocks: its last markdown chunk is new to syncCode too.
       if (rec.upsert?.some((it) => it.kind === "assistant" && (it.blocks || "blocksFrom" in it || "streaming" in it))) this.syncCode(cx);
       if (this.outputViews.size || rec.upsert?.some((it) => this.expanded.has(it.id))) this.syncOutputs(cx);
+    } else if (rec.t === "open_chat") {
+      // Without the original space, tab.new could open the folder on another machine.
+      const until = Date.now() + FAST_MS;
+      const open = (cx) => {
+        if (this.findPlace()?.space) return this.newChat(cx, { cwd: rec.cwd, chat: rec.chat });
+        if (Date.now() >= until) return this.flash("Couldn't find this chat's space to open a new tab.", cx);
+        this.lookupPlace(cx);
+        cx.timer.after(120, open);
+      };
+      open(cx);
     } else if (rec.t === "toast") {
       notify({ title: "Pi", body: rec.text, level: rec.level === "warning" ? "warning" : rec.level === "error" ? "error" : "info" });
       this.log(`toast ${rec.level}: ${rec.text}`);
@@ -1347,9 +1357,8 @@ export default class HerdrChat extends View {
   }
 
   // A new chat tab beside this one: this folder, or `cwd` on `session` (/resume, another folder's).
-  newChat(cx, { cwd = this.cwd, session = null } = {}) {
+  newChat(cx, { cwd = this.cwd, session = null, chat = `c-${randomBytes(4).toString("hex")}` } = {}) {
     const place = this.findPlace();
-    const chat = `c-${randomBytes(4).toString("hex")}`;
     const hostEnv = props()?.hostEnv; // (E2E: the fake pi's scenario)
     this.lastNewChat = chat;
     run("tab.new", { name: "pi", ...(place?.space ? { space: place.space } : {}), mod: MOD,

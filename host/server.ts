@@ -1,9 +1,10 @@
 import { createServer } from "node:net";
 import type { Server, Socket } from "node:net";
-import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
 import { LineFramer, MAX_RECORD_BYTES } from "./framing.ts";
 import type { Chat, ClientState, Patch, Sink } from "./chat.ts";
+import { readRegistry } from "./registry.ts";
 import { hostBuild } from "./build.ts";
 import { deltaKind, makeDelta } from "./delta.ts";
 import type { WireItem } from "./timeline.ts";
@@ -108,6 +109,7 @@ class Client {
   seq = 0;
   ready = false;
   kind = "unknown";
+  openChat = false;
   /** The chat view's own id (hello `view`), the same when it reconnects. A client that sends none gets one for this connection. */
   view: string = randomUUID();
   /** The `editorText` that this client has. */
@@ -268,6 +270,7 @@ export class ChatServer implements Sink {
         client.ready = true;
         client.kind = String(rec.client ?? "unknown");
         client.deltas = rec.deltas === true;
+        client.openChat = client.kind === "mod" && rec.openChat === true;
         if (typeof rec.view === "string" && rec.view) client.view = rec.view;
         // Flush pending changes to the others first: this client starts from the snapshot.
         this.chat.flush();
@@ -286,11 +289,23 @@ export class ChatServer implements Sink {
     return { receive, closed };
   }
 
+  private openChat(cwd: unknown) {
+    if (typeof cwd !== "string" || !cwd.startsWith("/")) throw new Error("The new chat needs an absolute folder path.");
+    // Several Macs can show this chat. Only one of them should open the shared tab.
+    const view = [...this.clients].find((c) => c.openChat && c.peer.open);
+    if (!view) throw new Error("No chat view is connected that can open a tab. Open this chat in the latest pi-chat.");
+    const { stateDir } = this.chat.opts;
+    let chat: string;
+    do { chat = `c-${randomBytes(4).toString("hex")}`; } while (stateDir && readRegistry(stateDir, chat));
+    view.send({ t: "open_chat", chat, cwd });
+    return { chat };
+  }
+
   private async request(client: Client, rec: Record<string, unknown>): Promise<void> {
     const id = rec.id;
     const op = String(rec.op ?? "");
     try {
-      const data = await this.chat.op(op, rec, client.view);
+      const data = op === "open_chat" ? this.openChat(rec.cwd) : await this.chat.op(op, rec, client.view);
       // An op's effects reach every client before its result.
       this.chat.flush();
       client.send({ t: "res", id, ok: true, data: data ?? {} });

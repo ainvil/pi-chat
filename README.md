@@ -12,6 +12,8 @@ Each chat has a host, a Node process that runs `pi --mode rpc`, keeps the timeli
 It runs in a Herdr terminal, so a chat goes on when the app closes.
 The chat view is a mod in the Herdr app.
 It draws the timeline and sends the host what you type.
+While the app is connected, the agent can use `open_chat` to open another tab in the same space.
+It gives the tool an absolute folder path on the same machine and a first message, such as `/skill:fix 142`.
 You need version 0.1.18 or later of the Herdr app, pi 1.5 or later, and Node 24 or later.
 For more about the host and the chat view, see [docs/dev/architecture.md](docs/dev/architecture.md).
 
