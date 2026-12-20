@@ -6,7 +6,7 @@ import { app } from "../fake-herdr/app.ts";
 import { Field } from "../fake-herdr/gpui-base.ts";
 import { openChat, settle } from "./harness.ts";
 
-const { correction, isWord, parseWords, wordBefore, wordsIn } = await import("../../herdr-app/mods/chat/spell.js");
+const { correction, isWord, near, parseWords, wordBefore, wordsIn } = await import("../../herdr-app/mods/chat/spell.js");
 
 const LIST = new URL("../../herdr-app/mods/chat/words-en.txt", import.meta.url);
 const ranks = parseWords(readFileSync(LIST, "utf8"));
@@ -107,11 +107,24 @@ test("autocorrect: typos that look like British spellings are still corrected", 
   }
 });
 
+test("autocorrect: the keys that touch on a QWERTY keyboard", () => {
+  const keys = "abcdefghijklmnopqrstuvwxyz";
+  for (const a of keys) {
+    const touching = [...keys].filter((b) => near(a, b));
+    assert.ok(touching.length >= 2 && touching.length <= 6, `${a}: ${touching.join("")}`);
+    for (const b of touching) assert.ok(near(b, a), `${a} and ${b}`);
+  }
+  assert.deepEqual([..."abcdefghijklmnopqrstuvwxyz"].filter((b) => near("g", b)).join(""), "bfhtvy");
+  assert.equal(near("a", "l"), false);
+});
+
 test("autocorrect: a word is only taken where one word one edit away is far more frequent than any other", () => {
   assert.equal(correction("teh", ranks), "the");
   assert.equal(correction("Somehwere", ranks), "Somewhere");
   assert.equal(correction("thier", ranks), "their");
-  assert.equal(correction("recieve", ranks), null, "receive and relieve: too close to call");
+  assert.equal(correction("recieve", ranks), "receive", "two letters swapped, not one changed (relieve)");
+  assert.equal(correction("adn", ranks), "and");
+  assert.equal(correction("helo", ranks), null, "hello, help, held: too close to call");
   assert.equal(correction("qzxv", ranks), null, "nothing one edit away");
   assert.equal(correction("teh", ranks, new Set(["teh"])), null, "a known word");
   assert.equal(correction("te", ranks), null, "too short");

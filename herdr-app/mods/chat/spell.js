@@ -19,24 +19,41 @@ export function parseWords(text) {
   return ranks;
 }
 
-/** Each string one edit from `w`: a letter left out, put in, changed, or two neighbours swapped. */
+// Where each key sits on a QWERTY keyboard, in key widths: the rows are staggered.
+const KEYS = new Map(["qwertyuiop", "asdfghjkl", "zxcvbnm"].flatMap((row, y) => [...row].map((k, x) => [k, { x: x + [0, 0.25, 0.75][y], y }])));
+/** Whether the keys of `a` and `b` touch. */
+export function near(a, b) {
+  const p = KEYS.get(a);
+  const q = KEYS.get(b);
+  return Boolean(p && q && a !== b && Math.abs(p.y - q.y) <= 1 && Math.abs(p.x - q.x) <= (p.y === q.y ? 1 : 0.75));
+}
+
+// How likely each kind of typo is, relative to the others: a key next to the right one is hit far more often than
+// one across the keyboard, and a letter typed twice or two letters swapped are as common.
+export const WEIGHTS = { subNear: 1, subFar: 0.03, swap: 1, double: 1, extraNear: 0.3, extraFar: 0.03, dropDouble: 1, drop: 1 };
+
+/** Each string one edit from `w`, the typed word, with how likely that typo is (WEIGHTS): a letter typed too many, left out, changed, or two neighbours swapped. */
 function edits(w) {
-  const out = new Set();
+  const out = new Map();
+  const add = (e, p) => { if (e !== w && !(out.get(e) >= p)) out.set(e, p); };
   for (let i = 0; i <= w.length; i++) {
     const a = w.slice(0, i);
     const b = w.slice(i);
-    if (b) out.add(a + b.slice(1));
-    if (b.length > 1) out.add(a + b[1] + b[0] + b.slice(2));
+    const prev = a.at(-1) ?? "";
+    if (b) {
+      const c = b[0];
+      add(a + b.slice(1), c === prev || c === b[1] ? WEIGHTS.double : near(c, prev) || near(c, b[1] ?? "") ? WEIGHTS.extraNear : WEIGHTS.extraFar);
+    }
+    if (b.length > 1) add(a + b[1] + b[0] + b.slice(2), WEIGHTS.swap);
     for (const c of LETTERS) {
-      if (b) out.add(a + c + b.slice(1));
-      out.add(a + c + b);
+      if (b) add(a + c + b.slice(1), near(b[0], c) ? WEIGHTS.subNear : WEIGHTS.subFar);
+      add(a + c + b, c === prev || c === b[0] ? WEIGHTS.dropDouble : WEIGHTS.drop);
     }
   }
-  out.delete(w);
   return out;
 }
 
-// The most frequent word one edit away is taken only if the next is at least this many times rarer.
+// A word is taken only if it is at least this many times as likely as the next: its frequency times how likely the typo.
 // Ranks stand in for frequencies, as frequency falls about as 1/rank (Zipf).
 export const MARGIN = 20;
 // Shorter words have too many neighbours one edit away to guess from.
@@ -160,7 +177,7 @@ export async function rememberWords(text, log = (_m) => {}) {
 /**
  * The word that `typed` is a misspelling of, or null: `typed` is a word the
  * list or `known` holds, no word is one edit away, or two are and neither is
- * far more frequent. A capitalized word gets a capitalized correction.
+ * far more likely, by its frequency and how likely the typo is (WEIGHTS). A capitalized word gets a capitalized correction.
  * The ranks are parseWords()'s, and `known` holds words in lower case that are never corrected.
  */
 export function correction(typed, ranks, known = new Set()) {
@@ -168,15 +185,18 @@ export function correction(typed, ranks, known = new Set()) {
   const w = typed.toLowerCase();
   if (isWord(w, ranks, known)) return null;
   let best = null;
-  let next = Infinity;
-  for (const e of edits(w)) {
+  let top = 0;
+  let next = 0;
+  for (const [e, p] of edits(w)) {
     const r = ranks.get(e);
     if (r === undefined) continue;
-    if (best === null || r < ranks.get(best)) {
-      next = best === null ? next : ranks.get(best);
+    const score = p / (r + 1);
+    if (score > top) {
+      next = top;
+      top = score;
       best = e;
-    } else if (r < next) next = r;
+    } else if (score > next) next = score;
   }
-  if (best === null || (next !== Infinity && next + 1 < MARGIN * (ranks.get(best) + 1))) return null;
+  if (best === null || next * MARGIN > top) return null;
   return typed[0] === w[0] ? best : best[0].toUpperCase() + best.slice(1);
 }
