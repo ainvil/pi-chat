@@ -628,6 +628,16 @@ from the agent's bash or another terminal shows without a turn. Read-only:
 no op switches branches. The mod shows it at the right end of the hint line
 under the composer; a click copies it.
 
+The folder is the one that the host's process is in (`host/workdir.ts`).
+It starts as the chat's folder.
+When the agent's `edit` or `write` succeeds on a file in a repo, the host moves its process to the top of that repo.
+Herdr reports that folder as the chat terminal's `foreground.cwd`, so herdr-gitview shows the repo that the session works in.
+A file outside any repo leaves the host where it is.
+When the folder is gone, as a removed worktree is, the host goes back to the chat's folder: it looks when a run ends and when the branch watch finds no repo.
+A session that the chat opens, at start or by a switch, puts the host in the repo of its last such write that still exists.
+A session without one, such as a new session or one whose writes went with a compaction, leaves the host where it is.
+Pi keeps the chat's folder, and the host reads a relative path in a tool call against it.
+
 ## v3.5: updates (additive)
 
 - **The host's build.** `welcome.host` is `{pid, version, build, startedAt}`: `version` from package.json, `build` a hash of the host's own code (`host/build.ts`), `startedAt` the process start (ms). The host computes `build` as it starts. So after an install has replaced the files, `build` still names the code that the host runs. The command `herdr-chat-host build` prints `{version, build}`; an install writes them into `config.json` with `installedAt` (ms): `bin/install` into the server's `~/.local/state/pi-chat/config.json`, and the app tests into `mods/pi-chat/config.json`.
