@@ -149,6 +149,7 @@ export class LineSelect {
       .child(v_flex().id(id).w_full().items_start().overflow_scroll()
         .on_size_change((sz, cx) => { const w = sz.width / uiScale(); if (Math.abs(w - this.viewW) > 0.5) { this.viewW = w; this.changed(cx); } })
         .child(content))
-      .when(wide, (el) => el.pb(10).child(div().absolute().left(0).right(0).bottom(0).h(10).child(Scrollbar.horizontal(id).mode("always"))));
+      // The bar in its own box, below the lines: without viewport_from_layout it covers the last line, without size_full it doesn't show.
+      .when(wide, (el) => el.pb(10).child(div().absolute().left(0).right(0).bottom(0).h(10).child(Scrollbar.horizontal(id).mode("always").viewport_from_layout().size_full())));
   }
 }
