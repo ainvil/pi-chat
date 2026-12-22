@@ -58,3 +58,5 @@ The table `PI_TOOLS` in `host/providers/pi/tools.ts` maps the names of Pi's tool
 - **The next prompt:** Pi doesn't suggest one.
   The extension `extension/pi-chat-suggestions.ts` asks a model for it after a run, and sends it with `setStatus`, under the key `pi-chat-suggestion`.
   The adapter passes a status with that key on as a `suggestion` event, and not as a status.
+- **The closing question:** the host starts Pi with the extension `extension/ask-closing-question.ts`, whose tool `ask_closing_question` returns the question and its answers in the `details` of its result.
+  The adapter puts them on the `tool_ended` event as `closingQuestion`, both for a live call and for one in the session's history.

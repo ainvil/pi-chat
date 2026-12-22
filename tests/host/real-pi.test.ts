@@ -452,6 +452,36 @@ test("real pi: ask_user returns the label, a typed answer or no answer, and the 
   }
 });
 
+test("real pi: ask_closing_question doesn't stop the run, and a chat that reopens the session still has the question", real, async () => {
+  const h = await start("closing-question");
+  const asked = { question: "Should I file this issue?", answers: ["File it", "Not now"] };
+  let sessionFile: string;
+  try {
+    const c = h.client;
+    for (const [answers, error] of [[["Yes", " Yes "], /distinct/], [["Yes", " "], /blank/], [["Yes"], /answers/]] as const) {
+      await ask(h, step("ask_closing_question", { ...asked, answers }));
+      assert.match(h.items("tool").at(-1).output, error);
+      assert.equal(c.state.closingQuestion, null);
+    }
+    await ask(h, step("ask_closing_question", { question: "Should I file\n this issue?", answers: asked.answers }));
+    assert.equal(h.items("assistant").at(-1).text, "Done.");
+    assert.equal(c.state.dialog, null);
+    assert.deepEqual(c.state.closingQuestion, asked);
+    sessionFile = c.state.sessionFile;
+  } finally {
+    await h.stop();
+  }
+  const again = await start("closing-question-again", {}, { dir: h.dir, session: sessionFile });
+  try {
+    assert.deepEqual(again.client.state.closingQuestion, asked);
+    await ask(again, "File it");
+    assert.equal(again.client.state.closingQuestion, null);
+    assert.equal(sentToModel(again).at(-1), "File it");
+  } finally {
+    await again.stop();
+  }
+});
+
 test("real pi: an extension's dialogs open in the chat, and the extension gets the answers", real, async () => {
   const h = await start("dialogs");
   try {

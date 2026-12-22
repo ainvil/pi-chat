@@ -32,7 +32,7 @@ import type { ImageFile } from "./imagesize.ts";
 import { Renderer, warmRender } from "./render.ts";
 import type { PiAdapter } from "./providers/pi/adapter.ts";
 import { AgentError } from "./providers/types.ts";
-import type { AdapterHost, NormalizedEvent, EventOf, Ask, AskAnswer, ModelInfo, AgentModel, ForkPoint } from "./providers/types.ts";
+import type { AdapterHost, NormalizedEvent, EventOf, Ask, AskAnswer, ModelInfo, AgentModel, ForkPoint, ClosingQuestion } from "./providers/types.ts";
 
 export const MAX_SNAPSHOT_ITEMS = 200;
 const MAX_SNAPSHOT_BYTES = 6 * 1024 * 1024;
@@ -79,6 +79,8 @@ export type ChatState = {
   statuses: { key: string; spans: Span[] }[];
   /** The prompt that the person is likely to send next, which an extension suggests once a run has ended. The host drops it when a run starts. */
   suggestion: string | null;
+  /** The question that the agent ended its work with, until the person writes or a run starts. The chat view shows it once no run works. */
+  closingQuestion: ClosingQuestion | null;
   widgets: { key: string; placement: "aboveEditor" | "belowEditor"; lines: Span[][] }[];
   title: string | null;
   commands: Command[];
@@ -243,7 +245,7 @@ export class Chat {
     this.state = {
       phase: "starting", error: null, cwd: opts.cwd, sessionFile: opts.session, sessionName: null, agentVersion: null,
       model: null, thinking: null, thinkingLevels: [], usage: null, queue: { steering: [], followUp: [] }, dialog: null, dialogsPending: 0,
-      statuses: [], suggestion: null, widgets: [], title: null, commands: [],
+      statuses: [], suggestion: null, closingQuestion: null, widgets: [], title: null, commands: [],
       // Until start() knows the session: a client may connect before it runs (main.ts listens first).
       handoff: null, conflict: null, git: null, historyPending: true,
     };
@@ -373,7 +375,7 @@ export class Chat {
     this.flush();
     const old = this.timeline;
     this.timeline = t;
-    Object.assign(this.state, state);
+    Object.assign(this.state, state, { closingQuestion: t.closingQuestion });
     t.dirty.clear();
     this.dirtyState.clear();
     for (const s of this.sinks) s.snapshot();
@@ -853,6 +855,7 @@ export class Chat {
         const path = writtenPath(this.timeline.items.findLast((it) => it.kind === "tool" && it.toolCallId === ev.callId));
         if (path) void this.workDir.follow(path);
       }
+      this.set({ closingQuestion: this.timeline.closingQuestion });
       this.schedule();
     }
   }
@@ -1034,7 +1037,8 @@ export class Chat {
       this.autonomousCause = null;
       this.autonomousNotice = this.timeline.addNotice("info", "host", "Pi started a run on its own.").id;
     }
-    this.set({ phase: "working", suggestion: null });
+    this.timeline.dropClosingQuestion();
+    this.set({ phase: "working", suggestion: null, closingQuestion: null });
     this.terminalState("working");
   }
 
@@ -1058,6 +1062,9 @@ export class Chat {
 
   /** The echo of a message: confirms (and enriches) the item `send` showed, adds a queued one's, or adds one from elsewhere. */
   private onUserEcho(ev: EventOf<"user_message">): void {
+    // Also a message that a run took in while it worked: it may have answered the question already.
+    this.timeline.dropClosingQuestion();
+    this.set({ closingQuestion: null });
     const p = ev.clientId ? this.unconfirmed.get(ev.clientId) : undefined;
     if (p) this.unconfirmed.delete(ev.clientId!);
     const shown = p?.item ? this.timeline.get(p.item) : undefined;

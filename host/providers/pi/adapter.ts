@@ -17,7 +17,7 @@ import { newId } from "../../timeline.ts";
 import { EXTENSION_SENDER } from "../../sender.ts";
 import type {
   AdapterHost, AdapterOptions, StartInfo, NormalizedEvent, AssistantBlock, AskAnswer, ImageBlock,
-  ModelInfo, AgentCommand, AgentModel, SessionSource, UsageInfo, Prompt, Disposition, SkillLead, StopReason, Usage, EventOf, ForkPoint,
+  ModelInfo, AgentCommand, AgentModel, SessionSource, UsageInfo, Prompt, Disposition, SkillLead, StopReason, Usage, EventOf, ForkPoint, ClosingQuestion,
 } from "../types.ts";
 import { AgentError } from "../types.ts";
 import { expandSkills, piSkillBlock, PiSkillFiles, userText } from "./skill.ts";
@@ -33,6 +33,13 @@ type Rec = Record<string, any>;
 
 /** The key of the status that carries the next prompt that extension/pi-chat-suggestions.ts suggests (its SUGGESTION_KEY). */
 const SUGGESTION_KEY = "pi-chat-suggestion";
+
+/** The question that a call of extension/ask-closing-question.ts asked, from the call's result. */
+function closingQuestion(toolName: unknown, isError: unknown, result: Rec | undefined): { closingQuestion?: ClosingQuestion } {
+  const d = result?.details;
+  if (toolName !== "ask_closing_question" || isError || !d?.question || !Array.isArray(d.answers)) return {};
+  return { closingQuestion: { question: String(d.question), answers: d.answers.map(String) } };
+}
 
 /**
  * What extensions have set, asked or shown during one session change, each with the id of the session that Pi was on
@@ -215,6 +222,7 @@ export function historyEvents(messages: Rec[]): NormalizedEvent[] {
         out.push({
           type: "tool_ended", callId: String(m.toolCallId), name: str(m.toolName) ?? "tool", isError: m.isError === true,
           output: resultText(result), images: resultImages(result), result, ...(durationMs !== undefined ? { durationMs } : {}), ts,
+          ...closingQuestion(m.toolName, m.isError, result),
         });
         break;
       }
@@ -306,7 +314,7 @@ export class PiAdapter {
     this.unechoed = [];
     this.queueOurs = false;
     const args = ["--mode", "rpc", ...this.opts.args, ...(session ? ["--session", session] : [])];
-    args.push("-e", join(import.meta.dirname, "../../../extension/open-chat.ts"));
+    for (const name of ["open-chat.ts", "ask-closing-question.ts"]) args.push("-e", join(import.meta.dirname, "../../../extension", name));
     const { chat, stateDir } = this.opts.registry;
     const env = { ...process.env, HERDR_CHAT_HOST: "1", PI_CHAT_ID: chat, PI_CHAT_STATE_DIR: stateDir };
     host.log(`spawn ${this.opts.command} ${args.join(" ")}`);
@@ -464,6 +472,7 @@ export class PiAdapter {
         this.emit({
           type: "tool_ended", callId: String(ev.toolCallId), name: str(ev.toolName) ?? "tool", args: ev.args, isError: ev.isError === true,
           output: resultText(ev.result), images: resultImages(ev.result), result: ev.result, ...(durationMs !== undefined ? { durationMs } : {}),
+          ...closingQuestion(ev.toolName, ev.isError, ev.result),
         });
         return;
       }
