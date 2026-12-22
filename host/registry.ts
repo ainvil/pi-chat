@@ -17,6 +17,8 @@ export type RegistryEntry = {
   sessionFile: string | null;
   terminal: string | null;
   agentVersion: string | null;
+  /** When the person last sent a message from this chat, in ms, or 0 if they haven't since the host started. For extension/pi-chat-subagents-processes.ts. */
+  lastMessageAt?: number;
 };
 
 export function registryPath(stateDir: string, chat: string): string {
