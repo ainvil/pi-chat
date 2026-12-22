@@ -51,8 +51,9 @@ export async function readConfig(machine = null) {
   };
   // With `"cost": false` the chat hides the cost, in the footer and for each run (README "Configuration").
   // With `"suggestions": "<provider>/<model>"` the chat suggests the next prompt, which that model writes (extension/pi-chat-suggestions.ts).
+  // With `"autocorrect": false` the composer leaves typos alone.
   const suggestions = typeof mine.suggestions === "string" && mine.suggestions.trim() ? mine.suggestions.trim() : null;
-  return { host: cfg.host ?? null, node: cfg.node ?? null, version: cfg.version ?? null, build: cfg.build ?? null, installedAt: cfg.installedAt ?? null, showCost: mine.cost !== false, suggestions, pi };
+  return { host: cfg.host ?? null, node: cfg.node ?? null, version: cfg.version ?? null, build: cfg.build ?? null, installedAt: cfg.installedAt ?? null, showCost: mine.cost !== false, suggestions, autocorrect: mine.autocorrect !== false, pi };
 }
 
 /**

@@ -108,13 +108,24 @@ function footerOf(list) {
 
 const VERB = {
   bash: ["Ran", "command"], read: ["read", "file"], edit: ["edited", "file"], write: ["wrote", "file"],
-  search: ["searched", "time"], generic: ["called", "tool"],
+  search: ["searched", "time"],
 };
 
-// A work group's summary: "Ran 3 commands · read 2 files · edited 1 file", its
+// The tools that Pi doesn't bring itself, in the order of their first call: "used web_fetch 2 times".
+// Of more than three, the first two have their names and the others a number. The map `used` holds the calls of each.
+function usedTools(used) {
+  const all = [...used];
+  const named = all.length > 3 ? all.slice(0, 2) : all;
+  const parts = named.map(([name, calls]) => `used ${name}${calls === 1 ? "" : ` ${calls} times`}`);
+  if (named.length < all.length) parts.push(`used ${all.length - named.length} other tools`);
+  return parts;
+}
+
+// A work group's summary: "Ran 3 commands · read 2 files · used web_fetch", its
 // span of time, and its worst status.
 export function groupSummary(items) {
   const n = {};
+  const used = new Map();
   const paths = { edit: new Set(), write: new Set(), read: new Set() };
   let thinking = 0, failed = false, running = false, start = Infinity, end = 0;
   for (const it of items) {
@@ -125,10 +136,14 @@ export function groupSummary(items) {
       if (it.streaming) running = true;
       continue;
     }
-    const type = it.detail?.type ?? "generic";
-    const k = VERB[type] ? type : "generic";
-    if (paths[k] && it.detail?.path) paths[k].add(it.detail.path);
-    n[k] = (n[k] ?? 0) + 1;
+    const k = it.detail?.type;
+    if (VERB[k]) {
+      if (paths[k] && it.detail.path) paths[k].add(it.detail.path);
+      n[k] = (n[k] ?? 0) + 1;
+    } else {
+      const name = [it.detail?.server, it.detail?.tool ?? it.name].filter(Boolean).join(" ");
+      used.set(name, (used.get(name) ?? 0) + 1);
+    }
     if (it.status === "error") failed = true;
     if (it.status === "running" || it.status === "pending") running = true;
   }
@@ -139,6 +154,7 @@ export function groupSummary(items) {
     const [verb, noun] = VERB[k];
     parts.push(`${verb} ${c} ${noun}${c === 1 ? "" : "s"}`);
   }
+  parts.push(...usedTools(used));
   if (!parts.length && thinking) parts.push("Thought");
   let text = parts.join(" · ");
   text = text.charAt(0).toUpperCase() + text.slice(1);

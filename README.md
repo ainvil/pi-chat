@@ -49,7 +49,7 @@ The script `bin/install` does this:
 2. From a checkout, it builds pi-chat with its npm packages on the Mac. A downloaded release has them already.
 3. It copies the host to a new folder in `~/.local/share/pi-chat/installs/` on the server, so the server doesn't need access to this repo.
    It writes `config.json` in `~/.local/state/pi-chat` there, and removes the earlier installs that no running host uses.
-4. It copies the pi extensions `pi-chat-subagents-processes.ts` and `pi-chat-suggestions.ts` to `~/.pi/agent/extensions/` on the server.
+4. It copies the pi extensions `pi-chat-subagents-processes.ts`, `pi-chat-suggestions.ts` and `pi-chat-ask-user.ts` to `~/.pi/agent/extensions/` on the server.
    It registers the extension `herdr-chat-lock.ts` with `pi install`, which adds it to pi's settings there.
 5. It copies the mods into the Herdr app's `mods/` folder on the Mac, as `pi-chat` and `new-pi-chat`.
 
@@ -77,6 +77,11 @@ If a host is installed on the Mac too, as in the app tests, it opens a chat on t
 ## Configuration
 
 A chat runs the same pi as your terminal, with your login, settings, extensions, skills and sessions.
+When the model asks you to choose, it can use `ask_user` to show a list in the chat or in pi's terminal.
+Click an option in the chat, or use the arrow keys and Enter. Choose “Other…” to type your own answer, or press Esc to skip the question.
+If you prefer to answer in the composer, run `pi config` on the server, turn off `pi-chat-ask-user.ts` and start a new chat.
+If another extension already provides `ask_user`, pi-chat leaves that tool in place.
+
 The chat's own settings are in `~/.config/herdr-app/data/pi-chat/settings.json`, and for a chat on a server in `~/.local/state/pi-chat/settings.json` on the server.
 Every key is optional:
 
@@ -93,7 +98,8 @@ Every key is optional:
   "textSize": 15,
   "lineHeight": 24,
   "columnWidth": 720,
-  "suggestions": "openai/gpt-6.1-terra"
+  "suggestions": "openai/gpt-6.1-terra",
+  "autocorrect": false
 }
 ```
 
@@ -108,6 +114,7 @@ Every key is optional:
 | `lineHeight` | The height of a line of text in px, from `textSize` to three times that. The default is 1.6 times `textSize`, so 24 for the default text. The gaps between messages and paragraphs grow and shrink with it. |
 | `columnWidth` | The largest width of the conversation in px, with its padding, from 400 to 2000. The default is 720. |
 | `suggestions` | A model, as `provider/id`. After a run that ends with a reply, the chat sends your last message and the reply to that model. The model suggests the prompt that you are likely to send next, and the empty composer shows it in grey. Tab puts it into the composer. Each suggestion costs a call to that model, so without this key the chat doesn't suggest prompts. |
+| `autocorrect` | The composer corrects a misspelled word when you end it, and Backspace right after the correction puts back what you typed. With `false`, the composer doesn't correct words. |
 
 A change applies to the chats that you open or restart after it.
 

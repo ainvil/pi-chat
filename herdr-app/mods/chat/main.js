@@ -37,6 +37,7 @@ import { SHORTCUTS, actionName, chordOf, errors as keyErrors, keyHint, loadShort
 import { keepKeys } from "./keymap.js";
 import { Connection, NotTaken, loadSizes, protocolGap, readConfig, readRegistry, registeredHost, runsHost, serverState } from "./connection.js";
 import { Store } from "./store.js";
+import { rememberWords } from "./spell.js";
 import { Timeline } from "./timeline.js";
 import { lineOf, row, toolOutput } from "./cards.js";
 import { buildRows, defaultOpen, groupCards } from "./rows.js";
@@ -147,6 +148,8 @@ export default class HerdrChat extends View {
       // A chip without a file yet (a paste being saved, a file on its way to the server): settleChip detaches the one that comes.
       onRemoveChip: (ch) => { if (ch.path) this.req("detach_image", { path: ch.path }).catch(() => {}); },
       skills: () => this.commandList().filter((c) => c.source === "skill").map((c) => ({ command: c.name, name: c.name.replace(/^skill:/, "") })),
+      autocorrect: () => this.updater.cfg?.autocorrect !== false,
+      log: (m) => this.log(m),
     });
     this.conn = new Connection({
       chat: this.chat,
@@ -1015,6 +1018,7 @@ export default class HerdrChat extends View {
       }
     }
     this.composer.clear();
+    rememberWords(text, (m) => this.log(m));
     this.timeline.toBottom();
     // A failed send's draft goes back to the composer (a rejection after the host answered `pending`
     // comes back as `editorText` instead). A send that timed out or lost the link may have gone through

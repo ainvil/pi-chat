@@ -18,6 +18,7 @@ The [README](README.md) says what the code can do and how to install it.
 - `extension/`: our extensions for pi.
   One makes pi's own terminal UI respect a chat's lock on a session.
   Another lists the running subagents, workflows and processes in a chat, and the subagents that wait or failed.
+  Two more suggest the next prompt and let the model ask you to choose from a list.
   The host loads `open-chat.ts` to let the agent open a chat in the same space.
 - `tests/host/`: `npm test`, the real host with a fake pi (`tests/fake-pi/`) and recorded sessions (`tests/fixtures/`).
   If pi is installed, `real-pi.test.ts` also runs the host with the real pi and a scripted model (`tests/real-pi/`).

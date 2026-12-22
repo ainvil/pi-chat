@@ -447,6 +447,14 @@ PY
   [ "$(d 'd["sessionFile"]')" = "$MINE" ] && ok "this chat stays on its own session" || fail "this chat switched to $(d 'd["sessionFile"]')"
   do_ tab.close --id "$(dbg "$NEW" 'd["place"]["tab"]')" --confirmed true
   do_ tab.select --id "$(d 'd["place"]["tab"]')"; sleep 0.5
+  step "autocorrect: a misspelled word is corrected when it ends, and Backspace right after puts it back (#140)"
+  cmd focus; sleep 0.3; cmd clear
+  keys "text:teh cat seperate "
+  expect '[ "$(d "d[\"composer\"][\"text\"]")" = "the cat separate " ] && [ "$(d "d[\"composer\"][\"cursor\"]")" = 17 ]' "two words corrected as they were typed, the cursor after the last space" 3
+  keys backspace
+  keys "text: x"
+  expect '[ "$(d "d[\"composer\"][\"text\"]")" = "the cat seperate x" ]' "Backspace put the typed word back, and it stays as typed" 3
+  cmd clear
   step "Pi crashes mid-run: the chat says so; Restart Pi resumes"
   cmd focus; sleep 0.3
   send_text "Run the tests"
