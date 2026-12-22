@@ -223,6 +223,9 @@ releases a mod's `net` socket once its build reloads or its view closes.
 |---|---|
 | The chat doesn't list a running subagent, workflow or process, or still lists one that has ended | "the chat lists each running subagent", "the chat lists each running workflow", "the chat lists each running process" |
 | The chat doesn't list a subagent that is resumed in the foreground, because pi-subagents doesn't send an event when the subagent starts again | "a subagent that is resumed in the foreground" |
+| The chat doesn't list a subagent that waits for a free slot, or still lists it as waiting after it was stopped | "a subagent that waits for a free slot" |
+| A failed subagent disappears from the list as if it had succeeded, or its line gives no reason | "the chat lists failed subagents first" |
+| A failed subagent stays in the list after the person's next message or after pi-subagents dropped its record, or its next failure doesn't show | "the chat lists failed subagents first", "the chat drops a failed subagent" |
 | A process that ignores its stop signal leaves the list while it still runs | "the chat lists each running process" |
 | A process that did not stop in time stays in the list after it has ended, because pi-processes doesn't notice (aliou/pi-processes#184) | "if a process did not stop in time and ends later" |
 | After somebody kills a process that did not stop in time, a newly started process disappears from the list | "it no longer checks a process once" |
