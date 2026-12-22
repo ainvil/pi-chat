@@ -23,7 +23,7 @@ import type { Returned } from "./editortext.ts";
 import { FileIndex } from "./files.ts";
 import { GitWatch } from "./git.ts";
 import type { GitState } from "./git.ts";
-import { WorkDir } from "./workdir.ts";
+import { WorkDir, agentPath } from "./workdir.ts";
 import { SessionCatalog } from "./sessions.ts";
 import type { SessionList } from "./sessions.ts";
 import { loadImages } from "./clipboard.ts";
@@ -142,6 +142,8 @@ export type ChatOptions = {
   log: (msg: string) => void;
   onSessionFile?: (file: string | null) => void;
   onVersion?: (v: string | null) => void;
+  /** The person sent a message. The host may hold it, and send it to the agent later. */
+  onOwnMessage?: () => void;
   onShutdown?: () => void;
 };
 
@@ -171,6 +173,11 @@ function errText(e: unknown): string {
 function writtenPath(it: Item | undefined): string | null {
   if (it?.kind !== "tool" || it.status !== "done") return null;
   return it.detail.type === "edit" || it.detail.type === "write" ? it.detail.path || null : null;
+}
+
+/** The file that a tool item read, wrote or edited, as the agent named it: only a call that succeeded. */
+function touchedPath(it: Item): string | null {
+  return it.kind === "tool" && it.status === "done" && it.detail.type === "read" ? it.detail.path || null : writtenPath(it);
 }
 
 export class Chat {
@@ -1649,14 +1656,20 @@ export class Chat {
   }
 
   /** /resume's list (host/sessions.ts): `here` sessions switch this chat; another folder's opens a chat there (the client's). */
-  async sessions(a: Rec): Promise<SessionList> {
+  async sessions(a: Rec, view?: string): Promise<SessionList> {
     return this.catalog.list(a.scope === "all" ? "all" : "cwd", {
-      query: typeof a.query === "string" ? a.query : "", refresh: a.refresh === true,
+      query: typeof a.query === "string" ? a.query : "", refresh: a.refresh === true, view,
     });
   }
 
   async filesOp(query: string, limit?: number): Promise<{ files: string[] }> {
     return { files: await this.files.search(String(query ?? ""), typeof limit === "number" ? limit : 50) };
+  }
+
+  /** A click on a path in an answer that isn't a file as written: the files that it can mean. */
+  async findFile(path: string): Promise<{ files: string[]; partial: boolean }> {
+    const touched = this.timeline.items.flatMap((it) => touchedPath(it) ?? []).map((p) => agentPath(this.opts.cwd, p));
+    return this.files.find(path, touched);
   }
 
   async clipboardImage(): Promise<ImageFile | { path: null }> {
@@ -1909,6 +1922,7 @@ export class Chat {
       case "send": {
         const from = typeof a.from === "string" ? a.from : undefined;
         const own = a.source !== "external" && !from; // the person's draft, not another sender's message
+        if (own) this.opts.onOwnMessage?.();
         const text = String(a.text ?? "");
         // A draft the client won't hear was rejected (the failed `send` gives it back otherwise) goes back to the composer.
         const onRejected = own ? (unheard: boolean) => { if (unheard) this.returnToComposer([{ text, view: view ?? null }]); } : undefined;
@@ -1963,12 +1977,14 @@ export class Chat {
       case "fork":
         return this.fork(String(a.point ?? ""));
       case "sessions":
-        return this.sessions(a);
+        return this.sessions(a, view);
       case "switch_session":
         await this.switchSession(String(a.path ?? ""));
         return {};
       case "files":
         return this.filesOp(a.query, a.limit);
+      case "find_file":
+        return this.findFile(String(a.path ?? ""));
       case "clipboard_image":
         return this.clipboardImage();
       case "attach_image":

@@ -74,7 +74,7 @@ The host writes `<stateDir>/chats/<chat>.json` with mode 0600:
 ```json
 { "v": 1, "chat": "c-1a2b3c4d", "pid": 4242, "port": 51234, "wsPort": 51235, "token": "<64 hex>",
   "cwd": "/abs/dir", "sessionFile": "/abs/x.jsonl" | null, "terminal": "t7" | null,
-  "agentVersion": "1.5.0" | null }
+  "agentVersion": "1.5.0" | null, "lastMessageAt": 1766400000000 }
 ```
 
 - `stateDir` is passed on the host command line (`--state-dir`). The mod uses
@@ -85,6 +85,9 @@ The host writes `<stateDir>/chats/<chat>.json` with mode 0600:
   that terminal while it is live and labelled with the chat): the
   pi-chat.chat label alone doesn't say, since a starting, refusing or second
   host carries it too.
+- The field `lastMessageAt` is the time at which the host last got the person's own `send`, in ms, or 0 if none has come since the host started.
+  The host sets it even if it holds the message as a follow-up, and doesn't set it for another sender's message.
+  The extension `extension/pi-chat-subagents-processes.ts` reads it, to list only the subagents that failed since then.
 - Only the chat's host writes it: the one holding the chat's claim (below).
   The host checks every 2 s that the file still names it (its `token`) and
   writes its entry back when it doesn't (a second host of the chat wrote it,
@@ -383,11 +386,12 @@ type ToolDetail =
 | `compact` | `instructions?` | `{}` | |
 | `new_session` | | `{}` | then a new snapshot |
 | `set_name` | `name` | `{}` | |
-| `sessions` | `scope?` (`cwd` \| `all`), `query?`, `refresh?` | `{sessions: {path,name,firstMessage,modified,messageCount,cwd,here}[], loading}` | every session of this cwd (or of every folder), newest first; `query`: words that must all be in the name or first message, or (`all`) the folder; name/first message matches first. `here`: ran in this chat's folder (else the client opens a chat in `cwd`). The host reads session files in the background and remembers them until they change: `refresh` reads again (the picker opening); `loading: {done, total}` while reading, null once done, so the client asks again |
+| `sessions` | `scope?` (`cwd` \| `all`), `query?`, `refresh?` | `{sessions: {path,name,firstMessage,modified,messageCount,cwd,here,match?}[], loading}` | every session of this cwd (or of every folder), newest first; `query`: words that must all be in the name or first message, in one message, or (`all`) in the folder. A message may lack the words that the name, first message or folder has. Name/first message matches first, then those in a message, then those in the folder alone. `match`: `{text, hit?: true}[]`, only on a session found by a message: the piece of that message that matches, on one line, with `hit` on the words of the query. Messages are the person's, as typed, and the agent's answers, without thinking, tool calls and tool output. `here`: ran in this chat's folder (else the client opens a chat in `cwd`). The host reads session files in the background and remembers them until they change, or until nobody has asked for 5 minutes: `refresh` reads again (the picker opening); `loading: {done, total}` while reading, null once done, so the client asks again. The next `sessions` request of a view ends its search that still runs, and the ended request gets an error |
 | `switch_session` | `path` | `{}` | `path`: the session's absolute path, as `sessions` lists it. Then a new snapshot |
 | `fork_points` | | `{points: {id, text}[]}` | the person's messages in this session, newest first, as typed (a skill as its `/command`) |
 | `fork` | `point` | `{text}` | a new session holding what came before that message (Pi's own `fork`); the original is unchanged. Then a new snapshot, and `text` (the message, as typed) is the client's to put in its composer |
 | `files` | `query`, `limit?` | `{files: string[]}` | cwd-relative paths, fuzzy-ranked. `git ls-files` (else a bounded walk), cached and refreshed every 30 s |
+| `find_file` | `path` | `{files: string[], partial}` | the files that a path in an answer can mean, absolute, at most 500: the file at that path (`~` is the host's home), else those whose path ends in it, from the list of `files`, read anew, and the files that the agent read or changed in this conversation. If exactly one of the latter matches, only that one. `partial`: the folder holds more files than the list (50,000), so there may be others. The list lacks the files of nested git repos, unless the agent read or changed them |
 | `clipboard_image` | | `{path: string \| null, size?}` | saves the clipboard image as an attachment, `<stateDir>/attachments/<chat>/<ms>-<hex>-paste.png` (macOS: osascript «class PNGf»; Linux: `wl-paste` on Wayland, else `xclip` on X11, a PNG only); null when the clipboard holds none. An error when the host can't read the clipboard at all (Linux: no `wl-paste`/`xclip`, or neither `WAYLAND_DISPLAY` nor `DISPLAY`), its message for the person. `size` (v3.7): its pixel size `{w, h}`, or null |
 | `attach_image` | `path` | `{path, size}` | a copy of an image file (a drop) as an attachment, `<ms>-<hex>-<name>` (a name over 200 bytes is shortened, its extension kept). It checks the file as `send` does and fails with the same messages (type, unreadable or over 64 MiB, not a valid PNG/JPEG/GIF/WebP). `size` (v3.7): its pixel size `{w, h}`, or null |
 | `detach_image` | `path` | `{}` | the chip's ✕: removes an attachment, unless a held or queued message lists it. Any path outside the chat's attachments is left alone |

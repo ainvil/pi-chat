@@ -137,13 +137,14 @@ export class Composer {
     this.ta.set_selected_range({ start: text.length, end: text.length });
   }
 
-  // Where `/command` of a known skill stands as a word in `text`.
+  // Where `/command` of a known skill stands as a word in `text`. In a quoted line it is only text: sending a quote runs no skill.
   skillSpans(text) {
     const out = [];
+    const quoted = (at) => text.startsWith(">", text.lastIndexOf("\n", at - 1) + 1);
     for (const s of this.skills()) {
       const word = `/${s.command}`;
       const re = new RegExp(`(^|\\s)${escapeRe(word)}(?=\\s|$)`, "g");
-      for (const m of text.matchAll(re)) out.push({ range: { start: m.index + m[1].length, end: m.index + m[1].length + word.length }, token: skillToken(s) });
+      for (const m of text.matchAll(re)) if (!quoted(m.index + m[1].length)) out.push({ range: { start: m.index + m[1].length, end: m.index + m[1].length + word.length }, token: skillToken(s) });
     }
     return out.sort((a, b) => a.range.start - b.range.start);
   }

@@ -439,6 +439,10 @@ PY
   [ "$(d "any(chr(10) in l for l in d['picker']['labels'])")" = false ] && ok "no row carries a line break" || fail "multi-line labels: $(d 'd["picker"]["labels"]')"
   d "d['picker']['metas'][$I]" | grep -qF 'other-project · 2 messages · ' && ok "its meta: the folder, 2 messages, when ($(d "d['picker']['metas'][$I]"))" || fail "meta: $(d "d['picker']['metas'][$I]")"
   shot misc-2b-resume-all 0.3
+  keys "text:reviewed"
+  expect '[ "$(d "[d[\"picker\"][\"items\"], d[\"picker\"][\"matches\"]] == [[\"$OTHER_SESSION\"], [[{\"text\": \"Reviewed\", \"hit\": True}, {\"text\": \".\"}]]]")" = true ]' "a word of its answer finds it, and the row shows where" 5
+  shot misc-2c-resume-match 0.3
+  I=0
   cmd "click:picker:$I"
   expect '[ "$(d "d[\"picker\"]")" = null ] && [ "$(d "d[\"lastNewChat\"] is not None")" = true ]' "picking it opens a new chat tab" 8
   NEW=$(d 'd["lastNewChat"]')

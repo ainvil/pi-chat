@@ -65,6 +65,12 @@ export class Timeline {
     return [...this.offsets].map(([id, o]) => ({ id, y: Math.round(o - this.top) }));
   }
 
+  // Where the row `id` is in the viewport (layout px), null when it isn't built.
+  rowAt(id) {
+    const o = this.offsets.get(id);
+    return o === undefined ? null : { y: o - this.top, h: this.heights.get(id) ?? 0 };
+  }
+
   trace(debug) {
     this.heightsSeen = debug.trace();
   }
@@ -98,12 +104,12 @@ export class Timeline {
 
   /**
    * items: the rows (rows.js); row(r): its element; onNearTop(): page older
-   * items; thumb: the scrollbar's color (drawn at the pane's edge while scrolled up);
+   * items; onScroll(): the mouse wheel moved the rows; thumb: the scrollbar's color (drawn at the pane's edge while scrolled up);
    * sizes: those the rows are drawn with (sizes.js).
    * @param {any[]} items @param {(r: any) => any} row
-   * @param {{onNearTop?: (() => void) | null, thumb?: any, sizes?: object | null}} [options]
+   * @param {{onNearTop?: (() => void) | null, onScroll?: (() => void) | null, thumb?: any, sizes?: object | null}} [options]
    */
-  view(items, row, { onNearTop = null, thumb = null, sizes = null } = {}) {
+  view(items, row, { onNearTop = null, onScroll = null, thumb = null, sizes = null } = {}) {
     // Other sizes lay every row out again, as another width does. The heights stay until then: a row
     // that comes out as tall as before reports nothing.
     if (sizes !== this.sizes) this.widths = new Map([...this.widths.keys()].map((id) => [id, 0]));
@@ -180,7 +186,9 @@ export class Timeline {
       .on_scroll_wheel((e, cx) => {
         const before = [this.top, this.sticky];
         this.scrollBy(e.delta.y / this.scale()); // window pt: the content follows the finger
-        if (before[0] !== this.top || before[1] !== this.sticky) cx.notify();
+        if (before[0] === this.top && before[1] === this.sticky) return;
+        onScroll?.();
+        cx.notify();
       })
       .child(place(v_flex().absolute().left(0).right(0)).children(rows.map((i) => measured(items[i]))))
       .when(!this.sticky && total > this.viewH && Boolean(thumb), (e) => {

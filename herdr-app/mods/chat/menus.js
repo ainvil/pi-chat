@@ -96,9 +96,16 @@ export function menuView(menu, t, o) {
     .child(v_flex().gap(1).children(rows)).child(footer);
 }
 
+// A match on one line, its hits marked; what doesn't fit is cut at the end.
+function matchLine(match, t) {
+  return h_flex().h(boxPx(20)).pl(22).pb(4).items_center().overflow_hidden().whitespace_nowrap().text_size(textPx(11.5)).text_color(t.dim)
+    .children(match.map((p) => div().flex_none().when(Boolean(p.hit), (e) => e.font_semibold().text_color(t.accent)).child(p.text)));
+}
+
 // A list to choose from, with its own filter field.
-// items: [{value, label, detail?, meta?, current?}]: a row is the label (one line, cut
+// items: [{value, label, detail?, match?, meta?, current?}]: a row is the label (one line, cut
 // to fit), the detail after it (cut first), the meta at the end (never cut: counts, times).
+// match: a second line, the piece of text that the host found ([{text, hit?}]).
 // hint: its shortcut ("⇧⌘M"), shown by the title. scopes: {labels, index, onChange(index, cx)}:
 // lists of the same things the title row switches between (Tab too).
 // onQuery(cx): the list is searched elsewhere (the host: /resume); the picker shows
@@ -118,6 +125,7 @@ export class Picker {
     this.input = InputState.new({ placeholder: "Filter…" });
     this.query = "";
     this.all = [];
+    this.rows = 10; // on screen: fewer when some have two lines (match), so the card is no taller
     this.setItems(items);
     this.loading = loading;
     // The list shown doesn't answer the filter or scope yet (onQuery's reply is on its way):
@@ -141,6 +149,7 @@ export class Picker {
   setItems(items, { progress = null } = {}, cx = null) {
     const was = this.items()[this.sel]?.value;
     this.all = items;
+    this.rows = items.some((x) => x.match) ? 6 : 10;
     const keep = was !== undefined && !this.stale ? this.items().findIndex((x) => x.value === was) : -1;
     this.stale = false;
     this.progress = progress;
@@ -150,7 +159,7 @@ export class Picker {
       this.sel = this.query ? 0 : Math.max(0, items.findIndex((x) => x.current));
       this.top = null;
     }
-    follow(this, 10);
+    follow(this, this.rows);
     if (this.enterWaits && cx) {
       this.enterWaits = false;
       this.choose(null, cx);
@@ -182,11 +191,11 @@ export class Picker {
   move(d) {
     const n = this.items().length;
     if (n) this.sel = (this.sel + d + n) % n;
-    follow(this, 10);
+    follow(this, this.rows);
   }
 
   wheel(dy) {
-    return wheel(this, dy, this.items().length, 10);
+    return wheel(this, dy, this.items().length, this.rows);
   }
 
   // i: a row (a click on what's shown); null: the selection (Enter), which waits for a list on its way.
@@ -220,14 +229,14 @@ export class Picker {
   // actions(a, cx): the view's key handler; o: {onOutside(cx)}
   view(t, actions, o = {}) {
     const items = this.items();
-    const { start, list } = windowOf(items, this, 10);
+    const { start, list } = windowOf(items, this, this.rows);
     let wrap = div().id("picker-input").key_context("PiChatMenu");
     if (this.onFavorite) wrap = wrap.on_action("pichat_favorite", (_e, cx) => this.onFavorite(cx));
     for (const a of ACTIONS) wrap = wrap.on_action(a, (_e, cx) => actions(a, cx));
     // The composer's extra paste keys (composer.js) bind in this context too: the filter takes the clipboard's text.
     if (PLATFORM.pasteChords.length) wrap = wrap.on_action("pichat_paste", (_e, cx) => { const text = cx.read_from_clipboard(); if (text) this.input.replace(text); });
     wrap = wrap.child(Input.new(this.input).h(boxPx(30)).px(8).rounded(7).border_1().border_color(t.input).bg(t.background).text_size(textPx(12.5)));
-    const more = items.length > 10 ? ` · ${start + 1}–${start + list.length} of ${items.length}` : "";
+    const more = items.length > this.rows ? ` · ${start + 1}–${start + list.length} of ${items.length}` : "";
     const p = this.progress;
     const reading = p ? (p.total ? ` · reading ${p.done}/${p.total}…` : " · reading…") : "";
     const keys = `↑↓ choose · Enter pick${this.onFavorite ? " · Ctrl+S favorite" : ""}${this.scopes ? " · Tab " + this.scopes.labels[(this.scopes.index + 1) % this.scopes.labels.length].toLowerCase() : ""} · Esc close`;
@@ -239,12 +248,14 @@ export class Picker {
       .child(wrap)
       .when(!this.loading, (e) => e.child(v_flex().gap(1).children(list.map((it, k) => {
         const i = start + k;
-        let row = h_flex().id(`pick-${i}`).h(rowH()).px(8).gap(10).items_center().rounded(6).cursor_pointer()
+        let row = v_flex().id(`pick-${i}`).px(8).rounded(6).cursor_pointer()
           .hover((s) => s.bg(t.hover)).on_click((_e, cx) => { cx.stop_propagation(); this.choose(i, cx); })
-          .child(div().w(12).flex_none().child(it.current ? icon("check", 12).text_color(t.accent) : div()))
-          .child(div().min_w(0).truncate().text_size(textPx(12.5)).text_color(t.foreground).child(it.label))
-          .child(div().flex_1().min_w(0).truncate().text_size(textPx(11.5)).text_color(t.dim).child(it.detail ?? ""))
-          .when(Boolean(it.meta), (e) => e.child(div().flex_none().text_size(textPx(11.5)).text_color(t.dim).child(it.meta)));
+          .child(h_flex().h(rowH()).gap(10).items_center()
+            .child(div().w(12).flex_none().child(it.current ? icon("check", 12).text_color(t.accent) : div()))
+            .child(div().min_w(0).truncate().text_size(textPx(12.5)).text_color(t.foreground).child(it.label))
+            .child(div().flex_1().min_w(0).truncate().text_size(textPx(11.5)).text_color(t.dim).child(it.detail ?? ""))
+            .when(Boolean(it.meta), (e) => e.child(div().flex_none().text_size(textPx(11.5)).text_color(t.dim).child(it.meta))))
+          .when(Boolean(it.match), (e) => e.child(matchLine(it.match, t)));
         if (i === this.sel) row = row.bg(t.selected);
         return row;
       }))))

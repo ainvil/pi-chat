@@ -1,0 +1,6 @@
+{
+  "description": "An answer that names files as inline code: a file name alone with a line range, one that several files have, one that is nowhere, and code that names no file.",
+  "default": [
+    { "assistant": { "text": "`only-one-file-has-this-name.ts:7-9`\n\n`index.ts`\n\nThe list is in `only-one-file-has-this-name.ts` and `gone.ts`, a [link to `a.ts`](src/a.ts) stays one, and `/resume` or `process.env` are no files.\n\n- `src/a.ts:1` in a list\n\n| File | Command |\n|---|---|\n| `src/b.ts` | `npm test` |\n\n### `src/a.ts` in a heading" } }
+  ]
+}

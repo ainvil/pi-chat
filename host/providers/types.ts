@@ -186,15 +186,17 @@ export type AgentCommand = { name: string; description: string; source: "extensi
 export type AgentModel = { provider: string; id: string; name: string; reasoning: boolean; enabled: boolean };
 /** A saved session. `cwd`: the folder it ran in (null when the agent doesn't say). */
 export type SessionInfo = { path: string; name: string | null; firstMessage: string; modified: number; messageCount: number; cwd: string | null };
+/** What a session's file holds. `messages`: the person's (as typed) and the agent's texts, oldest first, which /resume searches. */
+export type SessionContent = { info: SessionInfo; messages: string[] };
 /** Which sessions /resume lists: this chat's folder, or every folder (Pi's Tab in its own picker). */
 export type SessionScope = "cwd" | "all";
 /**
  * Where /resume's sessions come from (the core lists and searches them: host/sessions.ts):
  * session files, which the core reads with `describe` (synchronous, one file at a
- * time; it keeps the result until the file's size or mtime changes). `current`: the
+ * time; it keeps the result until the file's size or mtime changes, or the list has gone unused for a while). `current`: the
  * session open now, null before one.
  */
-export type SessionSource = { files(current: string | null, scope: SessionScope): string[]; describe(path: string): SessionInfo | null };
+export type SessionSource = { files(current: string | null, scope: SessionScope): string[]; describe(path: string): SessionContent | null };
 export type UsageInfo = { contextTokens: number | null; contextWindow: number | null; percent: number | null; cost: number | null };
 
 /** Errors from commands. `agentExited`: the agent went away before answering (the exit is reported separately). */

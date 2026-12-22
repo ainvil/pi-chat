@@ -14,6 +14,13 @@ async function repoTop(dir: string): Promise<string | null> {
   return (await git(dir, ["rev-parse", "--show-toplevel"])) || null;
 }
 
+/** A path as Pi reads it (its resolveToCwd): `@` dropped, `~` expanded, relative to the chat's folder. */
+export function agentPath(cwd: string, path: string): string {
+  const p = path.startsWith("@") ? path.slice(1) : path;
+  const t = p === "~" ? homedir() : p.startsWith("~/") ? homedir() + p.slice(1) : p;
+  return resolve(cwd, t);
+}
+
 export class WorkDir {
   /** The chat's folder: Pi's, and where the host goes back to. */
   private home: string;
@@ -42,7 +49,7 @@ export class WorkDir {
   async followLast(paths: string[]): Promise<void> {
     const seq = ++this.seq;
     // One lookup per folder, newest first.
-    const newestFirst = [...new Set(paths.map((p) => dirname(this.absolute(p))).reverse())];
+    const newestFirst = [...new Set(paths.map((p) => dirname(agentPath(this.home, p))).reverse())];
     for (const dir of newestFirst) {
       const top = await repoTop(dir);
       if (seq !== this.seq) return;
@@ -57,13 +64,6 @@ export class WorkDir {
       this.seq++;
       this.move(this.home);
     }
-  }
-
-  /** The path as Pi reads it (its resolveToCwd): `@` dropped, `~` expanded, relative to the chat's folder. */
-  private absolute(path: string): string {
-    const p = path.startsWith("@") ? path.slice(1) : path;
-    const t = p === "~" ? homedir() : p.startsWith("~/") ? homedir() + p.slice(1) : p;
-    return resolve(this.home, t);
   }
 
   private move(dir: string): void {

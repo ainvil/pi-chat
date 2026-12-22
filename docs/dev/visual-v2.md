@@ -88,6 +88,10 @@ keyed, ANSI-to-theme, compact, and never in the way.
   - a timestamp: relative ("2m") under 1 h, else "14:32", the absolute date and time in a tooltip;
   - **copy**: the message's markdown;
   - for user messages, also **edit and resend**, which puts the text in the composer.
+- Text selected in an answer gets a small **Quote** button under the end of the selection (`quote.js`).
+  - A press puts the text in the composer as a Markdown quote, after what is typed there, with an empty line to type the reply after.
+  - One drag can run over several paragraphs: the quote holds all of them, without the code cards between them.
+  - The button goes when the selection does, on a press elsewhere, on a scroll, and once new text has pushed the end of the selection out of view.
 - Assistant messages also show a subtle **turn footer** after the last block of a run: `Claude Opus 5.5 · 12.4s · 1.2k tok · $0.03`, dim, 11 px (Paseo's `turn-footer`).
 
 ## 6. More that makes it feel right
@@ -107,6 +111,10 @@ keyed, ANSI-to-theme, compact, and never in the way.
   - herdr-nvim when installed (look for `mods/herdr-nvim` and its CLI, the way gitview's `nvim.js` does);
   - else `$EDITOR` in a terminal pane right of the chat.
   - in a chat on a server, always the server's `$EDITOR`, in a terminal on the server.
+- **Paths in an answer:** inline code that names a file, such as `rows.js` or `host/sessions.ts:107-129`, is a link that keeps its code look (`paths.js`). A click opens the file as a tool card's path does, at the line.
+  - The chat looks for the file only on the click: at the path as written, else among the files whose path ends in it (protocol.md `find_file`).
+  - If several match and the agent read or changed exactly one of them, that one opens. Otherwise a picker lists them.
+  - A quote holds the path as the agent wrote it, without the link.
 - **Spacing and type:** prose 15 px on a 24 px line by default. The person sets the text size, the line height and the column width (README "Configuration", `herdr-app/mods/chat/sizes.js`).
   - The code and the numbers below give every size as it is with 14 px prose on a 22 px line: UI chrome 12–13 px, code 12.5 px in the terminal font. The functions `textPx()` and `boxPx()` scale the type, the icons and the rows that hold them with the text size, and `gapPx()` scales the spacing with the line height.
   - One radius scale: 6, 10 and 14 px (the user's bubble: 16).

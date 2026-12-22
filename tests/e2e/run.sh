@@ -248,6 +248,7 @@ fi
 . "$E2E/flows-skills.sh"
 . "$E2E/flows-suggestion.sh"
 . "$E2E/flows-closing-question.sh"
+. "$E2E/flows-paths.sh"
 . "$E2E/flows-keymap.sh"
 . "$E2E/flows-sockets.sh"
 . "$E2E/flows-stall.sh"
@@ -257,6 +258,7 @@ fi
 . "$E2E/flows-two-macs.sh"
 . "$E2E/flows-zoom.sh"
 . "$E2E/flows-sizes.sh"
+. "$E2E/flows-quote.sh"
 . "$E2E/flows-update.sh" # it moves the chats to changed copies of the host
 . "$E2E/flows-core.sh" # last: it restarts the core
 # E2E_FLOW=<file>: one more flow, sourced here with every helper above (a bug's replay, kept outside the
