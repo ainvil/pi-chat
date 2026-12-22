@@ -143,6 +143,8 @@ export type ChatOptions = {
   log: (msg: string) => void;
   onSessionFile?: (file: string | null) => void;
   onVersion?: (v: string | null) => void;
+  /** The person sent a message. The host may hold it, and send it to the agent later. */
+  onOwnMessage?: () => void;
   onShutdown?: () => void;
 };
 
@@ -1985,6 +1987,7 @@ export class Chat {
       case "send": {
         const from = typeof a.from === "string" ? a.from : undefined;
         const own = a.source !== "external" && !from; // the person's draft, not another sender's message
+        if (own) this.opts.onOwnMessage?.();
         const text = String(a.text ?? "");
         // A draft the client won't hear was rejected (the failed `send` gives it back otherwise) goes back to the composer.
         const onRejected = own ? (unheard: boolean) => { if (unheard) this.returnToComposer([{ text, view: view ?? null }]); } : undefined;
