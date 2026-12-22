@@ -134,6 +134,15 @@ test("sessions: the host searches, and an Enter before its answer waits for it",
   assert.deepEqual(chat.host.requests("switch_session"), [{ path: "/s/login.jsonl" }]);
 });
 
+test("sessions: one found by a message shows the piece that matches, its words marked", async () => {
+  const match = [{ text: "…the retry test is " }, { text: "flaky", hit: true as const }, { text: " on CI" }];
+  const chat = await openChat({ answers: { sessions: { sessions: [session("/s/1.jsonl", { name: "Fix the login", match })], loading: null } } });
+  await chat.press("ctrl-shift-r");
+  assert.match(chat.text, /Fix the login 2 messages · 3m …the retry test is flaky on CI/);
+  const marked = chat.screen.all((el) => el.props.text_color === app.theme.accent && el.props.font_semibold).map(({ el }) => chat.screen.read(el));
+  assert.deepEqual(marked, ["flaky"]);
+});
+
 test("sessions: while the host still reads them, the list grows and the chosen row stays chosen", async () => {
   const lists: SessionList[] = [
     { sessions: [session("/s/b.jsonl", { name: "B" }), session("/s/d.jsonl", { name: "D" })], loading: { done: 2, total: 4 } },

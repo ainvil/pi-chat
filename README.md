@@ -82,6 +82,11 @@ Click an option in the chat, or use the arrow keys and Enter. Choose “Other…
 If you prefer to answer in the composer, run `pi config` on the server, turn off `pi-chat-ask-user.ts` and start a new chat.
 If another extension already provides `ask_user`, pi-chat leaves that tool in place.
 
+The agent can also end its work with a question, such as “Should I file this issue?”, through the tool `ask_closing_question`.
+Once the run has ended, the chat shows the question above the composer, with a button for each likely answer.
+A click sends the answer as your message, and the agent recommends the first one.
+The question never blocks the agent or the composer, so you can also type something else.
+
 The chat's own settings are in `~/.config/herdr-app/data/pi-chat/settings.json`, and for a chat on a server in `~/.local/state/pi-chat/settings.json` on the server.
 Every key is optional:
 

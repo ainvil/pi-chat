@@ -5,7 +5,8 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { answer, app, cx, openChat, pass, settle, terminalPane, tool, user } from "./harness.ts";
+import { answer, app, cx, openChat, pass, refuse, settle, terminalPane, tool, user } from "./harness.ts";
+import type { Answer, Chat } from "./harness.ts";
 import { endTerminal, failed, ok } from "../fake-herdr/app.ts";
 
 const READ = tool("a.ts", { name: "read", detail: { type: "read", path: "/work/src/a.ts", offset: 12 } as never, output: "x" });
@@ -95,7 +96,7 @@ test("a server without $VISUAL and $EDITOR: vi opens the file, not this computer
 test("a file link in an answer of a chat on a server opens the server's file, and only if the server has it", async () => {
   app.files.set("box3:/work/src/a.ts", "x");
   app.files.set("/work/mac.ts", "x");
-  const chat = await openChat({ server: "box3" });
+  const chat = await openChat({ server: "box3", answers: { find_file: { files: [] } } });
   chat.view.openLink("src/a.ts#L7", cx);
   await settle();
   assert.deepEqual(app.hc.at(-1)!.slice(-3), ["vi", "+7", "/work/src/a.ts"]);
@@ -104,6 +105,83 @@ test("a file link in an answer of a chat on a server opens the server's file, an
   await settle();
   assert.match(chat.text, /Not opening mac\.ts: no such file/);
   assert.equal(app.hc.filter(([command]) => command === "run").length, length);
+});
+
+// ---- a path in an answer -------------------------------------------------------------
+
+const ran = () => app.hc.filter(([command]) => command === "run").map((args) => args.slice(-2));
+const namesFiles = (find_file: Answer) => openChat({ items: [user("go"), answer("It is in `rows.js:3-9`.")], answers: { find_file } });
+
+async function clickPath(chat: Chat): Promise<void> {
+  const [, url] = /\(<(.*)>\)/.exec(chat.text)!;
+  chat.screen.followLink(url!);
+  await settle();
+}
+
+test("a path in an answer that is a file as written opens at its line, and the host isn't asked", async () => {
+  app.files.set("/work/rows.js", "x");
+  const chat = await namesFiles({ files: ["/work/other/rows.js"] });
+  await clickPath(chat);
+  assert.deepEqual(ran(), [["+3", "/work/rows.js"]]);
+  assert.deepEqual(chat.host.requests("find_file"), []);
+});
+
+test("a path that isn't: the one file that the host finds opens", async () => {
+  const chat = await namesFiles({ files: ["/work/src/rows.js"] });
+  assert.deepEqual(chat.host.requests("find_file"), [], "drawing the answer asks for nothing");
+  await clickPath(chat);
+  assert.deepEqual(chat.host.requests("find_file"), [{ path: "rows.js" }]);
+  assert.deepEqual(ran(), [["+3", "/work/src/rows.js"]]);
+});
+
+test("a path that several files match: the person picks one, and Esc opens none", async () => {
+  const chat = await namesFiles({ files: ["/work/src/rows.js", "/elsewhere/rows.js"] });
+  await clickPath(chat);
+  assert.match(chat.text, /Open rows\.js.*rows\.js src .*rows\.js \/elsewhere/);
+  await chat.press("escape");
+  assert.doesNotMatch(chat.text, /Open rows\.js/);
+  assert.deepEqual(ran(), []);
+  await clickPath(chat);
+  await chat.press("down", "enter");
+  assert.deepEqual(ran(), [["+3", "/elsewhere/rows.js"]]);
+  assert.doesNotMatch(chat.text, /Open rows\.js/);
+});
+
+test("a click on another path while the list is open shows the other path's list", async () => {
+  const files = { "rows.js": ["/work/a/rows.js", "/work/b/rows.js"], "cards.js": ["/work/a/cards.js", "/work/b/cards.js"] };
+  const chat = await openChat({ items: [user("go"), answer("See `rows.js` or `cards.js`.")], answers: { find_file: ({ path }: { path: keyof typeof files }) => ({ files: files[path] }) } });
+  chat.screen.followLink("rows.js");
+  await settle();
+  assert.match(chat.text, /Open rows\.js/);
+  chat.screen.clickOutside("#picker-card"); // the press, before the click reaches the link
+  chat.screen.followLink("cards.js");
+  await settle();
+  assert.match(chat.text, /Open cards\.js/);
+});
+
+test("only an answer's paths are links: the person's own message stays as typed", async () => {
+  const chat = await openChat({ items: [user("rename `a.ts`"), answer("Renamed `b.ts`.")] });
+  assert.match(chat.text, /rename `a\.ts`/);
+  assert.match(chat.text, /Renamed \[`b\.ts`\]\(<b\.ts>\)/);
+});
+
+test("a path that no file matches, or that the host can't look for: the chat says so", async () => {
+  const chat = await namesFiles({ files: [] });
+  await clickPath(chat);
+  assert.match(chat.text, /Not opening rows\.js: no such file/);
+  chat.host.answers.find_file = { files: [], partial: true };
+  await clickPath(chat);
+  assert.match(chat.text, /too many files to search them all/);
+  chat.host.answers.find_file = refuse("Unknown op: find_file");
+  await clickPath(chat);
+  assert.match(chat.text, /the search failed: Unknown op: find_file/);
+  assert.deepEqual(ran(), []);
+});
+
+test("copying an answer gives its paths as the agent wrote them", async () => {
+  const chat = await namesFiles({ files: [] });
+  await chat.command("/copy");
+  assert.equal(app.clipboard, "It is in `rows.js:3-9`.");
 });
 
 test("a server that can't be reached, or whose login shell fails: the chat says why, and asks for the editor again at the next click", async () => {

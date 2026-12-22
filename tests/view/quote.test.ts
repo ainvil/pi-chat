@@ -73,6 +73,21 @@ test("quote: a drag over several paragraphs quotes them in their order, whicheve
   assert.equal(chat.typed, "> one.\n>\n> Second one.\n>\n> Third\n\n");
 });
 
+test("quote: a path that is drawn as a link is quoted as the agent wrote it", async () => {
+  const chat = await openChat({ items: [answer("See `a.ts:3` and **`b.ts` or [c](https://x.y)**.\n\n- `d.ts`\n- e")] });
+  const first = "See [`a.ts:3`](<a.ts:3>) and **[`b.ts`](<b.ts>) or [c](https://x.y)**.";
+  const list = "- [`d.ts`](<d.ts>)\n- e";
+  for (const [parts, quote] of [
+    [[[first, "a.ts:3"]], "> `a.ts:3`"],
+    [[[first, "ts:3`](<a.ts:3>) and **[`b"]], "> `ts:3` and **`b`**"],
+    [[[first, "b.ts`](<b.ts>) or [c"], [list, "d.ts`](<d.ts>)\n- e"]], "> **`b.ts` or [c](https://x.y)**\n>\n> - `d.ts`\n> - e"],
+  ] as [[string, string][], string][]) {
+    await select(chat, parts);
+    assert.equal(chat.view.quote.text(chat.view.store.items).trimEnd(), quote);
+    chat.view.quote.clear();
+  }
+});
+
 test("quote: without a place in the Markdown, the text as it reads", async () => {
   const md = "Fish &amp; chips.";
   const chat = await openChat({ items: [answer(md)] });

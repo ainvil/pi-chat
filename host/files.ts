@@ -1,16 +1,18 @@
 // `@file` search: git ls-files (else a bounded walk), cached 30 s, fuzzy-ranked.
+// Also the files that a path in an answer can mean (`find`), from the same list, read anew.
 import { execFile } from "node:child_process";
-import { readdirSync } from "node:fs";
-import { join } from "node:path";
+import { readdirSync, statSync } from "node:fs";
+import { join, normalize } from "node:path";
+import { agentPath } from "./workdir.ts";
 
 const MAX_FILES = 50_000;
 const SKIP = new Set([".git", "node_modules", ".hg", ".svn", "dist", "build", "target", ".next", ".cache", "__pycache__", ".venv"]);
 
 function gitFiles(cwd: string): Promise<string[] | null> {
   return new Promise((resolve) => {
-    execFile("git", ["ls-files", "-co", "--exclude-standard"], { cwd, maxBuffer: 64 * 1024 * 1024, timeout: 10_000 }, (err, stdout) => {
+    execFile("git", ["ls-files", "-z", "-co", "--exclude-standard"], { cwd, maxBuffer: 64 * 1024 * 1024, timeout: 10_000 }, (err, stdout) => {
       if (err) resolve(null);
-      else resolve(stdout.split("\n").filter(Boolean).slice(0, MAX_FILES));
+      else resolve(stdout.split("\0").filter(Boolean).slice(0, MAX_FILES));
     });
   });
 }
@@ -63,6 +65,14 @@ export function fuzzyScore(path: string, query: string): number {
   return score - path.length * 0.05;
 }
 
+function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
 export class FileIndex {
   private cwd: string;
   private files: string[] | null = null;
@@ -75,6 +85,12 @@ export class FileIndex {
 
   private async list(): Promise<string[]> {
     if (this.files && Date.now() - this.at < 30_000) return this.files;
+    // Serve stale results while refreshing.
+    const loading = this.load();
+    return this.files ?? loading;
+  }
+
+  private load(): Promise<string[]> {
     if (!this.loading) {
       this.loading = (async () => {
         const files = (await gitFiles(this.cwd)) ?? walk(this.cwd);
@@ -84,8 +100,27 @@ export class FileIndex {
         return files;
       })();
     }
-    // Serve stale results while refreshing.
-    return this.files ?? this.loading;
+    return this.loading;
+  }
+
+  /**
+   * The files that a path in an answer can mean, absolute: the one at that path, else those whose path ends in it.
+   * The agent read or changed the files in `touched`, absolute too. If exactly one of them matches, it is meant;
+   * if several do, they come first. They also count if the list lacks them, as it lacks a file that git ignores.
+   * With `partial`, the folder holds more files than the list, so there may be other matches.
+   */
+  async find(path: string, touched: string[], limit = 500): Promise<{ files: string[]; partial: boolean }> {
+    const exact = agentPath(this.cwd, path);
+    if (isFile(exact)) return { files: [exact], partial: false };
+    const end = `/${normalize(path).replace(/^(?:\.{0,2}\/)+/, "")}`;
+    const matches = (files: string[]) => [...new Set(files)].filter((f) => f.endsWith(end) && isFile(f));
+    const known = matches(touched);
+    if (known.length === 1) return { files: known, partial: false };
+    // Read anew: the agent may have just made the file.
+    const all = await this.load();
+    const listed = matches(all.map((f) => join(this.cwd, f)));
+    listed.sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b));
+    return { files: [...new Set([...known, ...listed])].slice(0, limit), partial: all.length >= MAX_FILES };
   }
 
   async search(query: string, limit = 50): Promise<string[]> {

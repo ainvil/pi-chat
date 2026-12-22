@@ -238,6 +238,7 @@ type ChatState = {
   dialogsPending: number;        // open dialogs, including `dialog`
   statuses: { key: string; spans: Span[] }[];             // extension setStatus, key order
   suggestion: string | null;     // v3.14: the next prompt that an extension suggests; a run that starts drops it
+  closingQuestion: { question: string; answers: string[] } | null; // v3.15: the question that the agent ended its work with
   widgets: { key: string; placement: "aboveEditor" | "belowEditor"; lines: Span[][] }[];
   title: string | null;          // extension setTitle (ANSI stripped)
   editorText: string | null;     // text for this client's composer (v3.13: which client gets it; extension set_editor_text; unsent text the host returns); client adds it after any typed text (only the part after what it already added: the host piles text up until acknowledged), then calls ack_editor_text
@@ -385,11 +386,12 @@ type ToolDetail =
 | `compact` | `instructions?` | `{}` | |
 | `new_session` | | `{}` | then a new snapshot |
 | `set_name` | `name` | `{}` | |
-| `sessions` | `scope?` (`cwd` \| `all`), `query?`, `refresh?` | `{sessions: {path,name,firstMessage,modified,messageCount,cwd,here}[], loading}` | every session of this cwd (or of every folder), newest first; `query`: words that must all be in the name or first message, or (`all`) the folder; name/first message matches first. `here`: ran in this chat's folder (else the client opens a chat in `cwd`). The host reads session files in the background and remembers them until they change: `refresh` reads again (the picker opening); `loading: {done, total}` while reading, null once done, so the client asks again |
+| `sessions` | `scope?` (`cwd` \| `all`), `query?`, `refresh?` | `{sessions: {path,name,firstMessage,modified,messageCount,cwd,here,match?}[], loading}` | every session of this cwd (or of every folder), newest first; `query`: words that must all be in the name or first message, in one message, or (`all`) in the folder. A message may lack the words that the name, first message or folder has. Name/first message matches first, then those in a message, then those in the folder alone. `match`: `{text, hit?: true}[]`, only on a session found by a message: the piece of that message that matches, on one line, with `hit` on the words of the query. Messages are the person's, as typed, and the agent's answers, without thinking, tool calls and tool output. `here`: ran in this chat's folder (else the client opens a chat in `cwd`). The host reads session files in the background and remembers them until they change, or until nobody has asked for 5 minutes: `refresh` reads again (the picker opening); `loading: {done, total}` while reading, null once done, so the client asks again. The next `sessions` request of a view ends its search that still runs, and the ended request gets an error |
 | `switch_session` | `path` | `{}` | `path`: the session's absolute path, as `sessions` lists it. Then a new snapshot |
 | `fork_points` | | `{points: {id, text}[]}` | the person's messages in this session, newest first, as typed (a skill as its `/command`) |
 | `fork` | `point` | `{text}` | a new session holding what came before that message (Pi's own `fork`); the original is unchanged. Then a new snapshot, and `text` (the message, as typed) is the client's to put in its composer |
 | `files` | `query`, `limit?` | `{files: string[]}` | cwd-relative paths, fuzzy-ranked. `git ls-files` (else a bounded walk), cached and refreshed every 30 s |
+| `find_file` | `path` | `{files: string[], partial}` | the files that a path in an answer can mean, absolute, at most 500: the file at that path (`~` is the host's home), else those whose path ends in it, from the list of `files`, read anew, and the files that the agent read or changed in this conversation. If exactly one of the latter matches, only that one. `partial`: the folder holds more files than the list (50,000), so there may be others. The list lacks the files of nested git repos, unless the agent read or changed them |
 | `clipboard_image` | | `{path: string \| null, size?}` | saves the clipboard image as an attachment, `<stateDir>/attachments/<chat>/<ms>-<hex>-paste.png` (macOS: osascript «class PNGf»; Linux: `wl-paste` on Wayland, else `xclip` on X11, a PNG only); null when the clipboard holds none. An error when the host can't read the clipboard at all (Linux: no `wl-paste`/`xclip`, or neither `WAYLAND_DISPLAY` nor `DISPLAY`), its message for the person. `size` (v3.7): its pixel size `{w, h}`, or null |
 | `attach_image` | `path` | `{path, size}` | a copy of an image file (a drop) as an attachment, `<ms>-<hex>-<name>` (a name over 200 bytes is shortened, its extension kept). It checks the file as `send` does and fails with the same messages (type, unreadable or over 64 MiB, not a valid PNG/JPEG/GIF/WebP). `size` (v3.7): its pixel size `{w, h}`, or null |
 | `detach_image` | `path` | `{}` | the chip's ✕: removes an attachment, unless a held or queued message lists it. Any path outside the chat's attachments is left alone |
@@ -728,3 +730,19 @@ So `state.editorText` differs per client: the host (`host/editortext.ts`) gives 
   Tab puts it into the composer.
   Once the person has typed into the composer, the suggestion doesn't show again in that chat view.
   An older host has no `suggestion`, and the composer shows its placeholder as before.
+
+## v3.15: a closing question (additive)
+
+- **The state.** The field `closingQuestion` holds the question that the agent ended its work with and its likely answers, or null.
+  The first answer is the one that the agent recommends.
+  The agent asks with the tool `ask_closing_question` (providers.md), which returns at once.
+  The host reads the question from the tool's result, and sets the field once the last message of the run has followed it.
+  A run that was stopped or failed leaves no question.
+- **When it goes.** The host drops the question when a run starts, and when the agent takes in a message while it works, since that message may be the answer.
+  The question belongs to the conversation.
+  So the host reads it again from the session's history when it loads one: after a restart, `/reload`, `/resume` or a fork.
+- **The mod.** While the phase is `idle` and no dialog is open, the chat shows the question above the composer, with a button for each answer.
+  A click sends the answer with `send`, as a typed message, and leaves the composer's text as it is.
+  While the buttons show, the composer doesn't show the `suggestion`.
+  The extension `pi-chat-suggestions.ts` asks for none after such a run.
+  An older host has no `closingQuestion`, and the chat shows no buttons.
