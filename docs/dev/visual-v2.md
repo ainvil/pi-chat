@@ -88,6 +88,10 @@ keyed, ANSI-to-theme, compact, and never in the way.
   - a timestamp: relative ("2m") under 1 h, else "14:32", the absolute date and time in a tooltip;
   - **copy**: the message's markdown;
   - for user messages, also **edit and resend**, which puts the text in the composer.
+- Text selected in an answer gets a small **Quote** button under the end of the selection (`quote.js`).
+  - A press puts the text in the composer as a Markdown quote, after what is typed there, with an empty line to type the reply after.
+  - One drag can run over several paragraphs: the quote holds all of them, without the code cards between them.
+  - The button goes when the selection does, on a press elsewhere, on a scroll, and once new text has pushed the end of the selection out of view.
 - Assistant messages also show a subtle **turn footer** after the last block of a run: `Claude Opus 5.5 · 12.4s · 1.2k tok · $0.03`, dim, 11 px (Paseo's `turn-footer`).
 
 ## 6. More that makes it feel right
