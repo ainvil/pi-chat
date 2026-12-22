@@ -3,7 +3,7 @@
 import { stripAnsi, toSpans } from "./ansi.ts";
 import type { Span } from "./ansi.ts";
 import { presentTool, applyResult, prettyArgs } from "./tools.ts";
-import type { NormalizedEvent, EventOf, ImageBlock, AssistantBlock, SkillRef } from "./providers/types.ts";
+import type { NormalizedEvent, EventOf, ImageBlock, AssistantBlock, SkillRef, ClosingQuestion } from "./providers/types.ts";
 import { imageSize, type ImageFile, type ImageSize } from "./imagesize.ts";
 import { senderOf } from "./sender.ts";
 
@@ -115,6 +115,8 @@ export class Timeline {
   rawOutput = new Map<string, string>(); // tool item id -> output tail with its ANSI escapes, for `outputLines`
   /** Usage and time of assistant messages with no text item yet; added to the next one (so a run's items sum to its total). */
   private carry: { usage?: Usage; durationMs?: number } = {};
+  /** The agent's last closing question, until the person writes or another run starts. `stop`: how the assistant message after it ended. */
+  private asked: (ClosingQuestion & { stop?: StopReason }) | null = null;
   cwd: string;
   /** Set by the session while a run nobody prompted is active. */
   autonomous = false;
@@ -143,6 +145,22 @@ export class Timeline {
     this.byId.set(item.id, item);
     this.dirty.add(item.id);
     return item;
+  }
+
+  /** The question that the agent ended its work with and that nobody has answered. A run that was stopped or failed has none. */
+  get closingQuestion(): ClosingQuestion | null {
+    const { asked } = this;
+    return asked && Timeline.ends(asked.stop) ? { question: asked.question, answers: asked.answers } : null;
+  }
+
+  /** An assistant message that ends like this is the last one of its run. */
+  private static ends(stop?: StopReason): boolean {
+    return stop === "stop" || stop === "length";
+  }
+
+  /** The person has written, or a run has started. */
+  dropClosingQuestion(): void {
+    this.asked = null;
   }
 
   touch(id: string): void {
@@ -287,9 +305,12 @@ export class Timeline {
   apply(ev: NormalizedEvent, now = ev.ts ?? Date.now()): boolean {
     switch (ev.type) {
       case "user_message":
+        this.dropClosingQuestion();
         this.addUser(ev.text, ev.images, ev.source ?? "extension", ev.from, now, ev.imageBlocks ?? [], ev.skills);
         return true;
       case "custom":
+        // Pi may go on after an error, but an extension's message then starts another run.
+        if (this.asked?.stop === "error") this.asked = null;
         this.addCustom(ev.customType, ev.text, now);
         return true;
       case "notice":
@@ -348,6 +369,9 @@ export class Timeline {
       }
       case "assistant_end":
         this.finishAssistant(ev, now);
+        // After the run's last message, another one is from a later run: history has no other sign of a run that no message started.
+        if (ev.stopReason === "aborted" || Timeline.ends(this.asked?.stop)) this.asked = null;
+        else if (this.asked) this.asked.stop = ev.stopReason;
         return true;
       case "tool_started": {
         const known = this.toolsByCall.has(ev.callId);
@@ -370,6 +394,7 @@ export class Timeline {
       case "tool_ended": {
         const t = this.toolItem(ev.callId, ev.name, ev.args, now);
         this.endTool(t, ev);
+        if (ev.closingQuestion) this.asked = { ...ev.closingQuestion };
         return true;
       }
     }

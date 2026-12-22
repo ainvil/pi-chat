@@ -183,6 +183,17 @@ export function widgetTray(v, list, t) {
     }));
 }
 
+// The question that the agent ended its work with, and a button for each answer. The first is the one it recommends.
+export function closingQuestionView(v, q, t) {
+  if (!q) return null;
+  return v_flex().id("closing-question").flex_none().w_full().gap(8).p(12).rounded(10).border_1().border_color(t.border).bg(t.surface)
+    .child(div().text_size(textPx(13)).text_color(t.foreground).child(q.question))
+    .child(h_flex().flex_wrap().gap(8).children(q.answers.map((text, i) => h_flex().id(`answer-${i}`).max_w_full().h(boxPx(28)).px(12).items_center()
+      .rounded(7).cursor_pointer().border_1().border_color(i === 0 ? t.solid : t.input).bg(i === 0 ? t.solid : t.raised)
+      .text_color(i === 0 ? t.solid_foreground : t.foreground).text_size(textPx(12.5)).font_medium().hover((s) => s.opacity(0.88))
+      .on_click((_e, cx) => v.control(`answer:${i}`, cx)).child(div().min_w(0).truncate().child(text)))));
+}
+
 // Queued steers and follow-ups: [label, text]. Another agent's report (an
 // `hc send`, queue.steeringFrom / followUpFrom, set by the host) says so:
 // "Report from t7 review".

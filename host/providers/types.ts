@@ -116,6 +116,8 @@ export type NormalizedEvent = Common &
     | {
         type: "tool_ended"; callId: string; name: string; args?: unknown; isError: boolean;
         output: string; images?: ImageBlock[]; result?: unknown; durationMs?: number; lostBytes?: number;
+        /** The call asked the question that the agent ends its work with. */
+        closingQuestion?: ClosingQuestion;
       }
 
     // ---- asks
@@ -152,6 +154,9 @@ export type NormalizedEvent = Common &
     /** The agent process is gone. Reported once; not after `dispose`. */
     | { type: "exited"; code: number | null; signal: string | null; stderrTail: string; spawnError?: string; command: string }
   );
+
+/** A question at the end of the agent's work, and its likely answers. The first is the one that the agent recommends. */
+export type ClosingQuestion = { question: string; answers: string[] };
 
 export type EventOf<T extends NormalizedEvent["type"]> = Extract<NormalizedEvent, { type: T }>;
 
