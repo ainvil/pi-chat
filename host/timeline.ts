@@ -6,6 +6,7 @@ import { presentTool, applyResult, prettyArgs } from "./tools.ts";
 import type { NormalizedEvent, EventOf, ImageBlock, AssistantBlock, SkillRef } from "./providers/types.ts";
 import { imageSize, type ImageFile, type ImageSize } from "./imagesize.ts";
 import { senderOf } from "./sender.ts";
+import { typedText } from "./skill.ts";
 
 export type { ImageBlock, SkillRef };
 
@@ -15,6 +16,8 @@ export const LIMITS = {
   args: 4 * 1024,
   fullOutput: 1024 * 1024,
   text: 256 * 1024,
+  /** Characters of a turn's prompt and reply in the list of turns. */
+  preview: 160,
 };
 
 export type UserSource = "composer" | "external" | "queued" | "extension";
@@ -65,6 +68,18 @@ export type WireItem =
   | Exclude<Item, UserItem | ToolItem>
   | (Omit<UserItem, "imageFiles"> & WireImages<"imagePaths">)
   | (Omit<ToolItem, "imageFiles"> & WireImages<"images">);
+
+/** A user message and what followed it. `prompt` and `reply` are previews; `reply` is absent until an answer is finished. */
+export type Turn = { id: string; prompt: string; reply?: string };
+
+/** The start of a text, on one line. */
+function preview(text: string): string {
+  // Only the start is read: a message can hold 256 KiB. Cut by code points, so no emoji is cut in half.
+  const line = [...text.trimStart().slice(0, LIMITS.preview * 8).replace(/\s+/g, " ").trim()];
+  return line.length > LIMITS.preview ? line.slice(0, LIMITS.preview - 1).join("").trimEnd() + "…" : line.join("");
+}
+
+const attached = (images: number): string => (images === 1 ? "1 image" : images ? `${images} images` : "");
 
 export function toWire(item: Item): WireItem {
   const it = structuredClone(item);
@@ -496,12 +511,20 @@ export class Timeline {
     this.msg = null;
   }
 
-  /** Items before `beforeId`, newest `limit`. */
-  older(beforeId: string, limit: number): { items: Item[]; hasOlder: boolean } {
-    const idx = this.items.findIndex((i) => i.id === beforeId);
-    if (idx <= 0) return { items: [], hasOlder: false };
-    const start = Math.max(0, idx - limit);
-    return { items: this.items.slice(start, idx), hasOlder: start > 0 };
+  /**
+   * The turns, oldest first: each from one user message to the next.
+   * What comes before the first user message belongs to no turn.
+   */
+  turns(): Turn[] {
+    const out: Turn[] = [];
+    for (const it of this.items) {
+      if (it.kind === "user") out.push({ id: it.id, prompt: preview(typedText(it.text, it.skills)) || attached(it.images) });
+      else if (it.kind === "assistant" && out.length && !it.streaming && it.stopReason !== "aborted" && it.stopReason !== "error") {
+        const reply = preview(it.text);
+        if (reply) out.at(-1)!.reply = reply;
+      }
+    }
+    return out;
   }
 
   lastAssistantText(): string | null {
