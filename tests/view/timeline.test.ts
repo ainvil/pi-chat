@@ -74,6 +74,7 @@ class Pane {
 const EVENTS: Record<string, (pane: Pane, roll: (n: number) => number) => void> = {
   "a new row": (pane) => void pane.rows.push(pane.row()),
   "the last row grows": (pane, roll) => void (pane.rows.at(-1)!.chars += roll(800)),
+  "the last row shrinks": (pane, roll) => void (pane.rows.at(-1)!.chars = roll(pane.rows.at(-1)!.chars + 1)),
   "older rows arrive": (pane, roll) => {
     pane.rows.unshift(...Array.from({ length: 1 + roll(30) }, () => pane.row()));
     pane.timeline.prepended();
@@ -96,7 +97,7 @@ function* runs(count: number, steps: number): Generator<{ pane: Pane; roll: (n: 
 }
 
 test("at the bottom: the last row ends at the bottom of the pane, whatever happens", () => {
-  for (const { pane, name, event } of runs(60, 25)) {
+  for (const { pane, name, event } of runs(600, 25)) {
     event();
     const places = pane.draw();
     const last = places.at(-1)!;
