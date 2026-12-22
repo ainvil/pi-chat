@@ -9,6 +9,7 @@
 // measured scroller), cards (rows), rich (blocks, code, diffs, output),
 // composer (text, keys, the card), chrome (footer controls, statuses,
 // widgets, queue, empty state), menus (slash/@ menus, pickers), dialogs,
+// quote (the Quote button at selected text of an answer),
 // files (open in an editor), keymap (its key bindings, kept when Herdr rebuilds
 // the app's keymap), debug (E2E dump).
 //
@@ -56,6 +57,7 @@ import { Viewer, readSvgSize } from "./viewer.js";
 import { TermBar } from "./termbar.js";
 import { hcError } from "./hcerror.js";
 import { Copies, sweepCopies } from "./copies.js";
+import { Quote } from "./quote.js";
 import { putClipboardImage, putFile } from "./uploads.js";
 import { MOD, alpha, baseName, hcOutput, homeRel, icon, message, monoFont, plural, relTime, spansText, skillsOf, uiScale, spinner, tildePath, typedText } from "./util.js";
 
@@ -113,6 +115,16 @@ export default class HerdrChat extends View {
     this.sizes = sizes(); // those that its retained views were last drawn with (takeSizes)
     owners.set(this.uid, this);
     this.copies = new Copies({ chat: this.chat, log: (m) => this.log(m), onChange: (cx) => { this.debug.mark(); cx.notify(); } });
+    // A finished paragraph is a view of its own (codeview.js), and in its handlers every context redraws only that view.
+    // A task of the chat's redraws the chat, whoever wakes it.
+    let redraw = () => {};
+    cx.spawn(async (cx) => {
+      for (;;) {
+        await new Promise((wake) => (redraw = () => wake(null)));
+        cx.notify();
+      }
+    });
+    this.quote = new Quote({ redraw: () => redraw(), mark: () => this.debug.mark(), take: () => this.toComposer(this.quote.text(this.store.items)) });
     this.uploading = new Set(); // the dropped files on their way to the chat's server whose path the message gets: {name}
     this.svgSizes = new Map(); // image path → {w, h} | null (loading)
     this.svgWanted = new Set(); // the SVGs whose size the next tick reads
@@ -976,14 +988,20 @@ export default class HerdrChat extends View {
     });
   }
 
-  // Text (and image chips) handed back to the composer: a queued message taken out to edit, a send
-  // the agent rejected, text the host returns (`editorText`). It goes after what is typed there,
+  // Text (and image chips) handed to the composer: a queued message taken out to edit, a send
+  // the agent rejected, text the host returns (`editorText`), a quote (quote.js). It goes after what is typed there,
   // never over it.
   toComposer(text, images = []) {
     const now = this.composer.value.replace(/\s+$/, "");
     if (text) this.composer.set(now.trim() ? `${now}\n\n${text}` : text);
     for (const im of images) this.composer.addChip(im.path, { size: im.size ?? null });
     this.composer.focus();
+  }
+
+  // Scrolls to the end of the conversation. As with the wheel (renderChat), the Quote button goes.
+  toLatest() {
+    this.timeline.toBottom();
+    this.quote.clear();
   }
 
   // `mode`: "auto" (Enter: steers while the agent works) or "followUp" (Alt+Enter: after this run).
@@ -1019,7 +1037,7 @@ export default class HerdrChat extends View {
     }
     this.composer.clear();
     rememberWords(text, (m) => this.log(m));
-    this.timeline.toBottom();
+    this.toLatest();
     // A failed send's draft goes back to the composer (a rejection after the host answered `pending`
     // comes back as `editorText` instead). A send that timed out or lost the link may have gone through
     // all the same: the draft comes back, with a warning.
@@ -1308,7 +1326,7 @@ export default class HerdrChat extends View {
         return this.abort(cx);
       case "tui": return this.startHandoff("session", "tui", cx);
       case "resume": return toggle("sessions", () => this.openSessionsPicker(cx));
-      case "latest": this.timeline.toBottom(); break;
+      case "latest": this.toLatest(); break;
       case "focusComposer":
         if (this.picker) this.picker = null;
         this.composer.focus();
@@ -1829,7 +1847,7 @@ export default class HerdrChat extends View {
         return this.flash(`Copied ${what}`, cx);
       }
       case "status:toggle-hidden": this.showHidden = !this.showHidden; break;
-      case "latest": this.timeline.toBottom(); break;
+      case "latest": this.toLatest(); break;
       case "send": return this.send(cx);
       case "stop": return this.abort(cx);
       case "restart":
@@ -2247,6 +2265,7 @@ export default class HerdrChat extends View {
       statusesShown: this.visibleStatuses().map((x) => x.key), statusesHidden: this.prefs.hiddenStatuses, footerChips: this.footerChips, branch: this.branchShown,
       update: { ...this.updater.dump(this.conn.welcome), healing: this.healing ?? null },
       widgetsOpen: this.prefs.widgetsOpen, themeSent: Boolean(this.themeSent), themeOk: this.themeOk ?? null,
+      quote: this.quote.parts.size ? this.quote.text(this.store.items) : null, quoteShown: this.quote.shown,
       enlarged: this.enlarged ?? null, svgHover: this.svgHover ?? null, svgSizes: Object.fromEntries(this.svgSizes),
       copies: [...this.copies.files.values()].map(({ path, to, state, why }) => ({ path, to, state, why })),
       heightsSeen: this.timeline.heightsSeen?.dump() ?? null, thumbsSeen: this.thumbsSeen?.dump() ?? null,
@@ -2370,7 +2389,7 @@ export default class HerdrChat extends View {
       codeView: (key) => this.codeViews.get(key)?.entity ?? null, outputView: (id) => this.outputViews.get(id)?.entity ?? null,
       toggle: (id, cx) => this.toggle(id, cx), more: (id, cx) => this.more(id, cx),
       copy: (id, text, cx) => this.copy(id, text, cx), copied: (id) => this.copiedAt.has(id),
-      enlarge: (p, size, cx) => this.enlarge(p, size, cx), svgSize: (p) => this.svgSize(p), copies: this.copies, traceThumb: (p, w, h) => this.thumbsSeen?.add(p, w, h),
+      enlarge: (p, size, cx) => this.enlarge(p, size, cx), svgSize: (p) => this.svgSize(p), copies: this.copies, quote: this.quote, traceThumb: (p, w, h) => this.thumbsSeen?.add(p, w, h),
       traceActions: (id, list) => { this.hoverActions = { id, list }; },
       openFile: (p, line, cx) => this.openFile(p, line, cx), openLink: (url, cx) => this.openLink(url, cx), editResend: (it, cx) => this.editResend(it, cx),
       setHover: (id, on, cx) => this.setHover(id, on, cx), svgHover: this.svgHover ?? null,
@@ -2454,6 +2473,7 @@ export default class HerdrChat extends View {
     for (const a of Object.keys(SHORTCUTS)) root = root.on_action(actionName(a), (_e, cx) => this.shortcut(a, cx));
 
     if (empty) {
+      this.quote.clear();
       // Startup notices (an extension's warning) don't end the empty state: they show under it.
       const notes = rows.filter((r) => r.kind === "item" && r.item.kind === "notice").slice(-3);
       // min_h(0) down to `bottom`, the rest flex_none: a dialog taller than the chat scrolls its list
@@ -2464,8 +2484,10 @@ export default class HerdrChat extends View {
     }
     const timeline = this.timeline.view(rows, (r) => this.column(row(r, c)), {
       onNearTop: () => this.wantOlder(),
+      onScroll: () => this.quote.clear(),
       thumb: alpha(t.muted, 0.35), sizes: sizes(),
     });
+    this.quote.keep((id) => this.timeline.rowAt(id), this.timeline.viewH);
     return this.hud(root
       // min_h: a dialog card taller than the chat gives way first (its list scrolls), and the chat keeps
       // a few lines to read (#52).

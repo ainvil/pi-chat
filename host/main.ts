@@ -81,7 +81,7 @@ async function serve(a: Args): Promise<void> {
   let entry: RegistryEntry = {
     v: 1, chat: chatId, pid: process.pid, port: null, wsPort: null, token, cwd,
     sessionFile: session ?? previous?.sessionFile ?? null,
-    terminal: terminalId, agentVersion: null,
+    terminal: terminalId, agentVersion: null, lastMessageAt: 0,
   };
   // Only the chat's claim holder writes the registry: none after the claim is released.
   let holding = true;
@@ -116,6 +116,7 @@ async function serve(a: Args): Promise<void> {
       if (f && f !== entry.sessionFile) save({ sessionFile: f });
     },
     onVersion: (v) => save({ agentVersion: v }),
+    onOwnMessage: () => save({ lastMessageAt: Date.now() }),
     onShutdown: () => void exit(0),
   });
   const server = new ChatServer(chat, token, log);

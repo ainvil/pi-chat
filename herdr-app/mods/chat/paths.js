@@ -32,23 +32,51 @@ const ALONE = /^\s*(?:#{1,6}\s|\|)/; // a heading or a table's row: code doesn't
 // Markdown with each inline code that names a file made a link to it: `a.ts:3` → [`a.ts:3`](<a.ts:3>).
 // Code blocks and links stay as they are.
 export function linkPaths(text) {
-  if (!text.includes("`")) return text;
+  let out = "", at = 0;
+  for (const { start, end, address } of pathSpans(text)) {
+    out += `${text.slice(at, start)}[${text.slice(start, end)}${address}`;
+    at = end;
+  }
+  return out + text.slice(at);
+}
+
+// A range of linkPaths(text), such as what the person selected, as the range of `text` that it shows.
+export function unlinkedRange(text, { start, end }) {
+  const spans = pathSpans(text);
+  const place = (pos) => {
+    let added = 0; // by the links before `pos`
+    for (const s of spans) {
+      if (pos <= s.start + added) break;
+      added += 1; // the "["
+      if (pos <= s.end + added) return Math.max(s.start, pos - added);
+      added += s.address.length;
+      if (pos < s.end + added) return s.end;
+    }
+    return pos - added;
+  };
+  return { start: place(start), end: place(end) };
+}
+
+// The inline codes in Markdown that name a file: where each starts and ends, and what a link has after it.
+function pathSpans(text) {
+  if (!text.includes("`")) return [];
   const refs = REFDEF.test(text);
-  const out = [];
+  const spans = [];
+  let at = 0, from = 0; // where the line starts, and where `para` does
   let para = []; // the lines that one inline code can span
   let fence = null, blank = true, indented = false;
   let lists = []; // the columns at which the open list items' text starts
-  const flush = () => { if (para.length) out.push(linkSpans(para.join("\n"), refs)); para = []; };
+  const flush = () => { if (para.length) spans.push(...spansIn(para.join("\n"), from, refs)); para = []; };
   for (const line of text.split("\n")) {
+    const start = at;
+    at += line.length + 1;
     const body = line.replace(QUOTE, "").replace(/\t/g, "    ");
     if (fence) {
-      out.push(line);
       if (closesFence(body, fence)) fence = null;
       continue;
     }
     if (!body.trim()) {
       flush();
-      out.push(line);
       blank = true;
       continue;
     }
@@ -57,30 +85,27 @@ export function linkPaths(text) {
     if (blank || item) lists = lists.filter((col) => col <= indent);
     indented = (blank || indented) && indent >= (lists.at(-1) ?? 0) + 4;
     blank = false;
-    if (indented) {
-      out.push(line);
-      continue;
-    }
+    if (indented) continue;
     const f = FENCE.exec(body);
     if (f && !(f[1][0] === "`" && body.trim().slice(f[1].length).includes("`"))) {
       flush();
       fence = f[1];
-      out.push(line);
       continue;
     }
     const alone = ALONE.test(body);
     if (item || alone) flush();
     if (item) lists.push(item[0].length);
+    if (!para.length) from = start;
     para.push(line);
     if (alone) flush();
   }
   flush();
-  return out.join("\n");
+  return spans;
 }
 
-// The inline code in one paragraph. With `refs`, the text defines links by name, so [`a.ts`] may be one.
-function linkSpans(text, refs) {
-  const found = []; // [start, end] of the inline codes that are paths
+// Those in one paragraph, which starts at `offset`. With `refs`, the text defines links by name, so [`a.ts`] may be one.
+function spansIn(text, offset, refs) {
+  const found = [];
   const open = []; // where each [ stands
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
@@ -90,7 +115,7 @@ function linkSpans(text, refs) {
       const from = open.pop();
       const next = text[i + 1];
       if (next !== "(" && next !== "[" && !refs) continue;
-      while (found.length && found.at(-1)[0] > from) found.pop(); // a link already
+      while (found.length && found.at(-1).start > offset + from) found.pop(); // a link already
       if (next === "(") i = Math.max(i, text.indexOf(")", i)); // its address
     } else if (ch === "`") {
       const ticks = /^`+/.exec(text.slice(i))[0].length;
@@ -104,15 +129,11 @@ function linkSpans(text, refs) {
       }
       if (end < 0) i += ticks - 1; // no closing ticks: they are text
       else {
-        if (isPath(text.slice(i + ticks, end).trim())) found.push([i, end + ticks, text.slice(i + ticks, end).trim()]);
+        const path = text.slice(i + ticks, end).trim();
+        if (isPath(path)) found.push({ start: offset + i, end: offset + end + ticks, address: `](<${path}>)` });
         i = end + ticks - 1;
       }
     }
   }
-  let out = "", at = 0;
-  for (const [start, end, path] of found) {
-    out += `${text.slice(at, start)}[${text.slice(start, end)}](<${path}>)`;
-    at = end;
-  }
-  return out + text.slice(at);
+  return found;
 }

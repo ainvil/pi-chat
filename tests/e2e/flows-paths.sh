@@ -50,6 +50,17 @@ if want paths; then
 
   if [ "$OS" = Darwin ]; then skip "paths: a click on a path (no synthetic clicks on macOS)"
   else
+    step "paths: selected links are quoted as the agent wrote them"
+    # Window pt, as in flows-quote.sh: the column's left edge, and the middle of the answer's first line.
+    X=$(d "round($E2E_WIN_W - 9 - (d['width'] + d['colW']) / 2)")
+    Y=$(d "[r['y'] for r in d['rowsAt']][-1] + 108")
+    drag $((X + 1)) "$Y" $((X + 300)) $((Y + 37))
+    expect '[ "$(d "d[\"quote\"]")" = "> \`only-one-file-has-this-name.ts:7-9\`"$'"'\n>\n> \`index.ts\`'"' ]' "the paths are plain code in the quote" 5
+    shot paths-1-quote 0.4
+    click $((X + 600)) "$Y"
+    expect '[ "$(d "d[\"quote\"]")" = null ]' "a press elsewhere clears the selection" 5
+    expect '[ "$(d "d[\"lastOpen\"]")" = null ]' "selecting a link doesn't open it" 1
+
     step "paths: a click on a name that one file has opens that file at the line"
     click_link 1
     expect '[ "$(opened)" = "[\"$PROJ/lib/deep/only-one-file-has-this-name.ts\", 7, \"editor\"]" ]' "lib/deep/only-one-file-has-this-name.ts, line 7" 10

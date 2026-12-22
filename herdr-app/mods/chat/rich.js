@@ -8,7 +8,7 @@ import { div, image } from "gpui-kit";
 import { appHome } from "herdr";
 import { v_flex, h_flex, TextView } from "gpui-base";
 import { alpha, codeLine, homeRel, icon, plural, spinner } from "./util.js";
-import { FENCE, REFDEF, closesFence, linkPaths } from "./paths.js";
+import { FENCE, REFDEF, closesFence, linkPaths, unlinkedRange } from "./paths.js";
 import { SPACE } from "./space.js";
 import { boxPx, codeLineH, outLineH, textPx } from "./sizes.js";
 
@@ -59,10 +59,17 @@ export function mdChunks(text) {
 const above = (heading, prev) => (prev == null ? 0 : heading ? SPACE.headingAbove : prev.heading ? SPACE.headingBelow : SPACE.block);
 
 // Markdown as its chunks, spaced (one TextView when it's one chunk).
-export function markdown(id, text, onLink) {
+// Only an answer has `onSelect(chunk, md, selection)`: what is selected now in the chunk with that index, whose Markdown
+// is `md` (quote.js). The paths in an answer are drawn as links (paths.js), which `md` and the selection's range leave out.
+export function markdown(id, text, onLink, onSelect) {
   const parts = mdChunks(text || " ");
-  if (parts.length === 1) return prose(id, parts[0].text, onLink);
-  return v_flex().min_w(0).children(parts.map((p, j) => div().pt(above(p.heading, parts[j - 1])).child(prose(`${id}-${j}`, p.text, onLink))));
+  const draw = (id, md, j) => {
+    if (!onSelect) return prose(id, md, onLink);
+    return prose(id, linkPaths(md), onLink).on_selection_change((sel) => onSelect(j, md,
+      sel?.range ? { text: sel.text, range: unlinkedRange(md, sel.range), position: sel.position } : sel));
+  };
+  if (parts.length === 1) return draw(id, parts[0].text, 0);
+  return v_flex().min_w(0).children(parts.map((p, j) => div().pt(above(p.heading, parts[j - 1])).child(draw(`${id}-${j}`, p.text, j))));
 }
 
 // Whether a block starts or ends with a heading (for the space around it).
@@ -84,7 +91,7 @@ export function blocks(it, c) {
     let el;
     if (b.type === "code") el = (!b.open && c.codeView?.(key)) || codeCard(key, b.lang, b.code ?? "", b.lines, b.open, c);
     else if (b.type === "mermaid") el = mermaid(key, b, c);
-    else el = c.codeView?.(key) || markdown(`md-${it.id}-${i}`, linkPaths(b.text ?? ""), c.openLink);
+    else el = c.codeView?.(key) || markdown(`md-${it.id}-${i}`, b.text, c.openLink, (...part) => c.quote.selected(key, ...part));
     return div().pt(gap).child(el);
   }));
 }

@@ -5,7 +5,7 @@
 //
 // `c` is the render context from main.js: theme `t`, `mono`, sets/maps of
 // UI state (`expanded`, `full`), the column width `colW`, and the actions
-// (toggle, more, copy, copied, enlarge, svgSize, copies, openFile, openLink, editResend,
+// (toggle, more, copy, copied, enlarge, svgSize, copies, openFile, openLink, editResend, quote (quote.js),
 // hover, setHover, svgHover, setSvgHover, groupOpen, modelName, now), and
 // traceThumb, debug only: the box each thumbnail is drawn at (the dump's thumbsSeen);
 // traceActions, debug only: the buttons the hovered message shows (the dump's hoverActions).
@@ -206,12 +206,14 @@ function assistant(it, c, footer, slot) {
   const t = c.t;
   const over = !slot && !it.streaming && c.hover === it.id;
   return hoverable(v_flex().relative().gap(SPACE.slotGap), it, c)
+    .on_window_mouse_up("left", (e) => c.quote.released(it.id, e))
     .when(Boolean(it.autonomous), (e) => e.child(h_flex().gap(5).items_center().text_size(textPx(11)).text_color(t.dim).child(icon("rotate", 11)).child("on its own")))
     .when(Boolean(it.text), (e) => e.child(div().text_size(textPx(14)).line_height(`${SPACE.lineH}px`).child(blocks(it, c))))
     .when(it.stopReason === "aborted", (e) => e.child(div().text_size(textPx(11.5)).text_color(t.dim).child("Stopped")))
     .when(it.stopReason === "length", (e) => e.child(div().text_size(textPx(11.5)).text_color(t.blocked).child("Stopped at the length limit")))
     .when(it.stopReason !== "aborted" && (Boolean(it.error) || it.stopReason === "error"), (e) => e.child(h_flex().gap(6).items_center().text_size(textPx(12)).text_color(t.ansi1)
       .child(icon("alert", 12)).child(it.error ?? "The model returned an error")))
+    .child(c.quote.anchor(it.id, t))
     .when(slot && !it.streaming, (e) => e.child(actions(it, footer, c)))
     .when(over, (e) => e.child(h_flex().absolute().right(0).bottom(0).pl(4).rounded(8).bg(t.background).child(actions(it, null, c))));
 }

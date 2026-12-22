@@ -1,7 +1,7 @@
 // The inline code of an answer that names a file is a link (herdr-app/mods/chat/paths.js); all else stays as the agent wrote it.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isPath, linkPaths } from "../../herdr-app/mods/chat/paths.js";
+import { isPath, linkPaths, unlinkedRange } from "../../herdr-app/mods/chat/paths.js";
 import { linkTarget } from "../../herdr-app/mods/chat/links.js";
 
 const same = (...texts: string[]) => texts.forEach((text) => assert.equal(linkPaths(text), text));
@@ -50,6 +50,26 @@ test("in any mix of these, only the paths outside code blocks and links change",
   const roll = (n: number) => (x = (x * 48_271) % 2_147_483_647) % n;
   for (let run = 0; run < 500; run++) {
     const mix = Array.from({ length: 1 + roll(8) }, () => pieces[roll(pieces.length)]!);
-    assert.equal(linkPaths(mix.map(([from]) => from).join("\n\n")), mix.map(([, to]) => to).join("\n\n"));
+    const text = mix.map(([from]) => from).join("\n\n");
+    const drawn = mix.map(([, to]) => to).join("\n\n");
+    assert.equal(linkPaths(text), drawn);
+    // What is selected in the drawn text is the same in the agent's: from any character that is on screen to any other.
+    const shown: [number, number][] = []; // where such a character is in each
+    let [a, b] = [0, 0];
+    for (const [from, to] of mix) {
+      for (let i = 0, j = 0; i < from.length; i++, j++) {
+        if (to !== from && to.startsWith(code, j) && from.startsWith("`a.ts`", i)) {
+          for (let k = 1; k < 5; k++) shown.push([a + i + k, b + j + 1 + k]);
+          i += 5;
+          j += code.length - 1;
+        } else shown.push([a + i, b + j]);
+      }
+      a += from.length + 2;
+      b += to.length + 2;
+    }
+    for (const [i, [start, drawnStart]] of shown.entries()) {
+      const [end, drawnEnd] = shown[i + roll(shown.length - i)]!;
+      assert.deepEqual(unlinkedRange(text, { start: drawnStart, end: drawnEnd + 1 }), { start, end: end + 1 }, text);
+    }
   }
 });

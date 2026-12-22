@@ -74,7 +74,7 @@ The host writes `<stateDir>/chats/<chat>.json` with mode 0600:
 ```json
 { "v": 1, "chat": "c-1a2b3c4d", "pid": 4242, "port": 51234, "wsPort": 51235, "token": "<64 hex>",
   "cwd": "/abs/dir", "sessionFile": "/abs/x.jsonl" | null, "terminal": "t7" | null,
-  "agentVersion": "1.5.0" | null }
+  "agentVersion": "1.5.0" | null, "lastMessageAt": 1766400000000 }
 ```
 
 - `stateDir` is passed on the host command line (`--state-dir`). The mod uses
@@ -85,6 +85,9 @@ The host writes `<stateDir>/chats/<chat>.json` with mode 0600:
   that terminal while it is live and labelled with the chat): the
   pi-chat.chat label alone doesn't say, since a starting, refusing or second
   host carries it too.
+- The field `lastMessageAt` is the time at which the host last got the person's own `send`, in ms, or 0 if none has come since the host started.
+  The host sets it even if it holds the message as a follow-up, and doesn't set it for another sender's message.
+  The extension `extension/pi-chat-subagents-processes.ts` reads it, to list only the subagents that failed since then.
 - Only the chat's host writes it: the one holding the chat's claim (below).
   The host checks every 2 s that the file still names it (its `token`) and
   writes its entry back when it doesn't (a second host of the chat wrote it,
