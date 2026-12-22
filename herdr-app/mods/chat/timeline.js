@@ -57,7 +57,8 @@ export class Timeline {
     if (this.sticky) return;
     this.top -= dy;
     if (this.top < 0) this.top = 0;
-    if (this.top >= this.total - this.viewH - 2) this.sticky = true;
+    // Only on the way down: a small movement up must leave the bottom (#143). A chat that fits always sticks.
+    if (this.total <= this.viewH || (dy < 0 && this.top >= this.total - this.viewH - 2)) this.sticky = true;
   }
 
   // Debug: the rows built, in order, each with its y in the viewport (layout px).
@@ -158,6 +159,7 @@ export class Timeline {
       if (old !== undefined && Math.abs(old - h) < 0.01) return;
       const was = this.h(it); // the height it was laid out with: its last measure, else the estimate
       this.heights.set(it.id, h);
+      this.total += h - was; // a wheel may turn before the next view(): sticky, a growing row asks for none
       this.heightsSeen?.add(it.id, Math.round(h));
       // The rows after it move by as much, so their offsets (a prepend's anchor) do too.
       const off = this.offsets.get(it.id);
