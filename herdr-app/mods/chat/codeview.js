@@ -45,7 +45,9 @@ export class CodeView extends View {
 
   render() {
     const p = this.p;
-    if (p.markdown != null) return markdown(p.id, p.markdown, (url, cx) => owners.get(p.owner)?.openLink(url, cx));
+    if (p.markdown != null) {
+      return markdown(p.id, p.markdown, (url, cx) => owners.get(p.owner)?.openLink(url, cx), (...part) => owners.get(p.owner)?.quote.selected(p.key, ...part));
+    }
     const t = theme();
     const key = p.key;
     const owner = () => owners.get(p.owner);
