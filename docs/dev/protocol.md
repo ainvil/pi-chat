@@ -428,8 +428,12 @@ commands, prompt templates and `skill:` commands.
 
 - **Status (stdout):** OSC 7501, same states as Pi's TUI:
   `working` (run or compaction), `blocked` (open dialog; `msg` = its title),
-  `done`, `error`, `idle`. Always `app=pi`. Format:
-  `ESC ] 7501 ; state=…:app=pi[:msg=<base64>] ESC \`.
+  `done`, `error`, `idle`. Format:
+  `ESC ] 7501 ; state=…:app=<name>[:msg=<base64>] ESC \`.
+- **Icon (stdout):** Herdr picks the icon by the name in `app`.
+  The name is `pi`, or `pi-pr-draft`, `pi-pr-open`, `pi-pr-queued`, `pi-pr-merged` or `pi-pr-closed` if the chat has a pull request (`host/pullrequest.ts`).
+  When only the name changes, the host reports its last state again.
+  Herdr then keeps the chat's dot as it is, because for Herdr a turn ends only when `working` does.
 - **Input (stdin, raw mode, bracketed paste on with `ESC[?2004h`):** text
   pasted by `hc send` is submitted on `\r` as `send` with
   `source: "external"`. A leading `<hc from="t7 name">…</hc>` sets `from` (v3.12: the sender).
@@ -564,7 +568,7 @@ It passes them on once the change has ended:
 
 ## Host env (tests, tuning)
 
-`HERDR_CHAT_HC` (hc binary, default `hc`), `HERDR_CHAT_HANDOFF_POLL_MS` (2000), `HERDR_CHAT_HANDOFF_GRACE_MS` (60000), `HERDR_CHAT_PLATFORM` (the OS whose clipboard and image tools the host uses, default Node's `process.platform`: the tests run Linux's on any machine).
+`HERDR_CHAT_HC` (hc binary, default `hc`), `HERDR_CHAT_GH` (gh binary, default `gh`), `HERDR_CHAT_PR_POLL_MS` (how often the host asks for the pull request, by default as `host/pullrequest.ts` says), `HERDR_CHAT_HANDOFF_POLL_MS` (2000), `HERDR_CHAT_HANDOFF_GRACE_MS` (60000), `HERDR_CHAT_PLATFORM` (the OS whose clipboard and image tools the host uses, default Node's `process.platform`: the tests run Linux's on any machine).
 
 ## Notes for the mod
 

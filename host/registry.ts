@@ -3,6 +3,7 @@
 import { mkdirSync, writeFileSync, renameSync, readFileSync, unlinkSync, chmodSync, linkSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { commandLine, startStamp } from "./process.ts";
+import type { PullRequest } from "./pullrequest.ts";
 
 export type RegistryEntry = {
   v: 1;
@@ -19,6 +20,8 @@ export type RegistryEntry = {
   agentVersion: string | null;
   /** When the person last sent a message from this chat, in ms, or 0 if they haven't since the host started. For extension/pi-chat-subagents-processes.ts. */
   lastMessageAt?: number;
+  /** The chat's pull request (pullrequest.ts), for the chat's next host. */
+  pullRequest?: PullRequest | null;
 };
 
 export function registryPath(stateDir: string, chat: string): string {

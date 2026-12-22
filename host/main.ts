@@ -17,6 +17,7 @@ import { parseArgs } from "./args.ts";
 import type { Args } from "./args.ts";
 import { PaneWatch } from "./panewatch.ts";
 import { hostBuild } from "./build.ts";
+import { PullRequestWatch } from "./pullrequest.ts";
 
 const USAGE = `herdr-chat-host serve   --chat <id> --cwd <dir> --state-dir <dir> [--session <file>] [--app-home <dir>] [--pi <cmd>] [-- <pi args>]
   (--app-home: the Herdr app's home; once its chat's pane is gone, the host asks that app to close its hidden pane and exits.
@@ -78,10 +79,12 @@ async function serve(a: Args): Promise<void> {
 
   // Images saved by an earlier run of this chat belong to items that no longer exist.
   rmSync(join(stateDir, "images", chatId), { recursive: true, force: true });
+  const sessionFile = session ?? previous?.sessionFile ?? null;
+  // A chat that starts on another session than its last host had shows another conversation.
+  const pullRequest = sessionFile === previous?.sessionFile ? previous?.pullRequest ?? null : null;
   let entry: RegistryEntry = {
     v: 1, chat: chatId, pid: process.pid, port: null, wsPort: null, token, cwd,
-    sessionFile: session ?? previous?.sessionFile ?? null,
-    terminal: terminalId, agentVersion: null, lastMessageAt: 0,
+    sessionFile, terminal: terminalId, agentVersion: null, lastMessageAt: 0, pullRequest,
   };
   // Only the chat's claim holder writes the registry: none after the claim is released.
   let holding = true;
@@ -104,6 +107,15 @@ async function serve(a: Args): Promise<void> {
   let registryCheck: NodeJS.Timeout | undefined;
   const attachments = new Attachments(join(stateDir, "attachments", chatId));
   const term = new Terminal(process.stdout, process.stdin);
+  term.pullRequest(pullRequest?.state ?? null);
+  const pullRequests = new PullRequestWatch({
+    home: cwd, last: pullRequest, command: process.env.HERDR_CHAT_GH || "gh", log,
+    ...(Number(process.env.HERDR_CHAT_PR_POLL_MS) > 0 ? { pollMs: Number(process.env.HERDR_CHAT_PR_POLL_MS) } : {}),
+    onChange: (p) => {
+      save({ pullRequest: p });
+      term.pullRequest(p?.state ?? null);
+    },
+  });
   const chat = new Chat({
     chat: chatId, cwd, session, adapter, log,
     imageDir: join(stateDir, "images", chatId),
@@ -113,8 +125,12 @@ async function serve(a: Args): Promise<void> {
     ...(Number(process.env.HERDR_CHAT_HANDOFF_POLL_MS) > 0 ? { handoffPollMs: Number(process.env.HERDR_CHAT_HANDOFF_POLL_MS) } : {}),
     ...(Number(process.env.HERDR_CHAT_HANDOFF_GRACE_MS) >= 0 && process.env.HERDR_CHAT_HANDOFF_GRACE_MS ? { handoffGraceMs: Number(process.env.HERDR_CHAT_HANDOFF_GRACE_MS) } : {}),
     onSessionFile: (f) => {
-      if (f && f !== entry.sessionFile) save({ sessionFile: f });
+      if (!f || f === entry.sessionFile) return;
+      const other = entry.sessionFile !== null; // else the first session of a new chat
+      save({ sessionFile: f });
+      if (other) pullRequests.forget();
     },
+    onBranch: (dir, git) => pullRequests.look(dir, git),
     onVersion: (v) => save({ agentVersion: v }),
     onOwnMessage: () => save({ lastMessageAt: Date.now() }),
     onShutdown: () => void exit(0),
@@ -156,6 +172,7 @@ async function serve(a: Args): Promise<void> {
     shuttingDown = true;
     log("shutting down");
     watch?.stop();
+    pullRequests.stop();
     clearInterval(registryCheck);
     try {
       await chat.stopAgent();

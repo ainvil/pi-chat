@@ -95,9 +95,36 @@ test("installs the newest release on the server and in the app, without git or n
   assert.ok(existsSync(at("server/.pi/agent/extensions/pi-chat-subagents-processes.ts")));
   assert.ok(existsSync(at("server/.pi/agent/extensions/pi-chat-suggestions.ts")));
   assert.ok(existsSync(at("server/.pi/agent/extensions/pi-chat-ask-user.ts")));
+  assert.equal(JSON.parse(readFileSync(at("app/programs.json"), "utf8")).programs["pi-pr-open"].icon, "mods/pi-chat/icons/pr/open.svg");
   assert.match(readFileSync(at("pi.log"), "utf8"), /^install .*herdr-chat-lock\.ts$/m);
   assert.ok(!existsSync(at("tools.log")), "the install ran git or npm");
   assert.deepEqual(readdirSync(at("tmp")), [], "the download is gone");
+});
+
+test("the icons for pull requests join the user's programs.json, and a second install changes nothing", async () => {
+  const path = at("app/programs.json");
+  const own = { shells: ["xonsh"], programs: { mytool: { name: "My Tool" }, "pi-pr-open": { name: "Mine" } } };
+  writeFileSync(path, JSON.stringify(own));
+  assert.equal((await install(...server)).code, 0);
+  const text = readFileSync(path, "utf8");
+  const { shells, programs } = JSON.parse(text);
+  assert.deepEqual(shells, own.shells);
+  assert.deepEqual(Object.keys(programs).sort(), ["mytool", "pi-pr-closed", "pi-pr-draft", "pi-pr-merged", "pi-pr-open", "pi-pr-queued"]);
+  assert.deepEqual([programs.mytool, programs["pi-pr-open"]], [own.programs.mytool, own.programs["pi-pr-open"]]);
+  for (const state of ["draft", "queued", "merged", "closed"]) {
+    assert.equal(programs[`pi-pr-${state}`].name, "Pi");
+    assert.ok(existsSync(at("app", programs[`pi-pr-${state}`].icon)), state);
+  }
+  assert.equal((await install(...server)).code, 0);
+  assert.equal(readFileSync(path, "utf8"), text);
+});
+
+test("a programs.json that isn't JSON stays as it is, and the install says so", async () => {
+  writeFileSync(at("app/programs.json"), "{ oops");
+  const { code, out } = await install(...server);
+  assert.equal(code, 0, out);
+  assert.match(out, /Could not add the icons for pull requests to .*programs\.json/);
+  assert.equal(readFileSync(at("app/programs.json"), "utf8"), "{ oops");
 });
 
 test("--version takes that release", async () => {

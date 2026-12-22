@@ -4,6 +4,7 @@ import type { Readable, Writable } from "node:stream";
 import type { WireItem } from "./timeline.ts";
 import { typedText } from "./skill.ts";
 import { parseHcEnvelope } from "./sender.ts";
+import type { PullRequestState } from "./pullrequest.ts";
 
 export type TermState = "working" | "blocked" | "done" | "error" | "idle";
 
@@ -12,10 +13,15 @@ export function osc0(title: string): string {
   return `\u001b]0;${title.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")}\u0007`;
 }
 
-/** OSC 7501: the state Herdr shows for this terminal, with Pi's icon (`app=pi`). */
-export function osc7501(state: TermState, msg?: string): string {
+/** The name that Herdr picks the icon by: Pi's own, or one of those that bin/add-programs.mjs adds to the app. */
+export function appName(pr: PullRequestState | null): string {
+  return pr ? `pi-pr-${pr}` : "pi";
+}
+
+/** OSC 7501: the state Herdr shows for this terminal, with the icon of `app`. */
+export function osc7501(state: TermState, app: string, msg?: string): string {
   const m = msg ? `:msg=${Buffer.from(msg.split("\n")[0]!.slice(0, 200), "utf8").toString("base64")}` : "";
-  return `\u001b]7501;state=${state}:app=pi${m}\u001b\\`;
+  return `\u001b]7501;state=${state}:app=${app}${m}\u001b\\`;
 }
 
 /**
@@ -135,6 +141,8 @@ function partialSuffix(s: string, marker: string): number {
 export class Terminal {
   private out: Writable;
   private input: Readable | null;
+  private app = appName(null);
+  private current: { state: TermState; msg?: string } | null = null;
   private lastStatus = "";
   private lastTitle = "";
   private printed = new Map<string, string>();
@@ -178,7 +186,23 @@ export class Terminal {
   }
 
   status(state: TermState, msg?: string): void {
-    const s = osc7501(state, msg);
+    this.current = { state, msg };
+    this.report();
+  }
+
+  /**
+   * Shows the state of the chat's pull request as its icon, or Pi's icon for null.
+   * Herdr takes the name only with a state, so the last state goes out again. A chat that the person has seen stays seen:
+   * for Herdr, a turn ends only when "working" does.
+   */
+  pullRequest(state: PullRequestState | null): void {
+    this.app = appName(state);
+    this.report();
+  }
+
+  private report(): void {
+    if (!this.current) return;
+    const s = osc7501(this.current.state, this.app, this.current.msg);
     if (s === this.lastStatus) return;
     this.lastStatus = s;
     this.out.write(s);

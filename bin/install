@@ -177,7 +177,7 @@ fi
 STAMP="${VERSION:-main}-$(date -u +%Y%m%d%H%M%S)"
 STAGE=".local/share/pi-chat/installs/.new-$STAMP"
 # (COPYFILE_DISABLE: macOS's tar would add a ._ file of metadata for each file.)
-COPYFILE_DISABLE=1 tar -C "$TREE" -cf - bin/herdr-chat-host host extension package.json node_modules |
+COPYFILE_DISABLE=1 tar -C "$TREE" -cf - bin host extension package.json node_modules |
   "$SSH" "$SERVER" "mkdir -p $STAGE && tar -xf - -C $STAGE" || die "Copying the host to $SERVER failed. Nothing was changed."
 
 "$SSH" "$SERVER" sh -s <<EOF || die "The install on $SERVER failed. The chats keep the previous install."
@@ -230,5 +230,17 @@ EOF
 
 # --- this computer -----------------------------------------------------------------------------------------------
 "$TREE/bin/copy-mods" "$TREE" "$APP_HOME"
+
+# The icons for the state of a chat's pull request.
+# The server's Node adds them to the app's table of programs, because this computer may have none.
+programs=$APP_HOME/programs.json
+if [ ! -f "$TREE/bin/add-programs.mjs" ]; then
+  : # an older release, whose host reports no pull requests
+elif table=$({ [ ! -f "$programs" ] || cat "$programs"; } | "$SSH" "$SERVER" "$(quote "$NODE") .local/share/pi-chat/current/bin/add-programs.mjs") && [ -n "$table" ]; then
+  # (Written in place, since the file can be a link.)
+  [ -f "$programs" ] && [ "$table" = "$(cat "$programs")" ] || printf '%s\n' "$table" >"$programs"
+else
+  echo "install: Could not add the icons for pull requests to $programs, so it stays as it was. Correct it and install again." >&2
+fi
 
 echo "Installed $LABEL. A chat that is open now offers a restart, and its conversation stays."
