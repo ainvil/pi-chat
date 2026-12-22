@@ -1,5 +1,5 @@
 // The pi-chat-subagents-processes extension, as it runs in a chat host's own Pi.
-// It lists the running subagents, workflows and processes in the chat.
+// It lists the running subagents, workflows and processes in the chat, and also the waiting and the failed subagents.
 // It runs here with stand-ins for Pi's ExtensionAPI, for pi-subagents 0.27.0 and for pi-processes 0.14.0.
 // The stand-ins for pi-subagents and pi-processes send the events that the extension listens to, and answer its requests for their lists.
 // Their answers have the fields that the extension reads.
@@ -21,6 +21,7 @@ async function load(t: TestContext) {
     events,
     start: () => handlers.session_start!({ reason: "startup" }, { ui }),
     toolCallEnds: () => handlers.tool_execution_end!({ toolName: "Agent" }, { ui }),
+    message: (source: "rpc" | "extension") => handlers.input!({ text: "Go on", source }, { ui }),
     shutdown: () => handlers.session_shutdown!({ reason: "new" }, { ui }),
     /** Checks what the chat shows once every reply has arrived. */
     async shows(want: Record<string, string[]>) {
@@ -30,12 +31,12 @@ async function load(t: TestContext) {
   };
 }
 
-type Subagent = { id: string; type: string; description?: string; parentAgentId?: string; workflowId?: string };
+type Subagent = { id: string; type: string; description?: string; parentAgentId?: string; workflowId?: string; error?: string };
 type Workflow = { id: string; name: string; description: string };
 
 /** A stand-in for pi-subagents. */
 function fakePiSubagents(events: EventEmitter) {
-  let agents: (Subagent & { status: string })[] = []; // the one that started last comes first
+  let agents: (Subagent & { status: string; completedAt?: number })[] = []; // the one that started last comes first
   const workflows: (Workflow & { status: string })[] = []; // the one that started last comes last
   const answer = (request: string, data: () => object) => events.on(request, async ({ requestId }: { requestId: string }) => {
     const reply = { success: true, data: structuredClone(data()) };
@@ -46,12 +47,15 @@ function fakePiSubagents(events: EventEmitter) {
   answer("subagents:rpc:workflow_list", () => ({ workflows }));
   return {
     /** Sets a subagent's status, and sends an event if one is given. */
-    subagent(agent: Subagent, status: string, event?: "started" | "usage" | "completed" | "failed") {
+    subagent(agent: Subagent, status: string, event?: "created" | "started" | "usage" | "completed" | "failed") {
       const known = agents.find((a) => a.id === agent.id);
-      if (known?.status === "running") known.status = status;
-      else agents = [{ ...agent, status }, ...agents.filter((a) => a !== known)];
-      if (event) events.emit(`subagents:${event}`, { ...agent, status });
+      const now = { ...agent, status, completedAt: status === "queued" || status === "running" ? undefined : Date.now() };
+      if (known?.status === "running") Object.assign(known, now);
+      else agents = [now, ...agents.filter((a) => a !== known)];
+      if (event) events.emit(`subagents:${event}`, now);
     },
+    /** Drops a subagent's record. Pi-subagents doesn't send an event for this. */
+    drop: (id: string) => void (agents = agents.filter((a) => a.id !== id)),
     /** Sets a workflow's status, and sends the event that belongs to it. */
     workflow(run: Workflow, status: "running" | "completed" | "failed" | "killed") {
       const known = workflows.find((w) => w.id === run.id);
@@ -90,7 +94,7 @@ const explore = { id: "a1", type: "Explore", description: "Find the session lock
 const plan = { id: "a2", type: "Plan", description: "Plan the fix" };
 const review = { id: "wf_1", name: "review-changes", description: "Review the changed files" };
 
-test("subagents-processes extension: the chat lists each running subagent, and drops it when it completes, fails or is stopped", async (t) => {
+test("subagents-processes extension: the chat lists each running subagent, and drops it when it completes or is stopped", async (t) => {
   const { events, start, shows } = await load(t);
   const { subagent } = fakePiSubagents(events);
   start();
@@ -103,8 +107,67 @@ test("subagents-processes extension: the chat lists each running subagent, and d
   subagent(explore, "running", "started"); // resumed in the background
   subagent(plan, "stopped", "failed");
   await shows({ subagents: ["Explore · Find the session lock"] });
-  subagent(explore, "error", "failed");
+  subagent(explore, "steered", "completed"); // it reached its turn limit, but still gave its answer
   await shows({});
+});
+
+test("subagents-processes extension: the chat lists a subagent that waits for a free slot, and drops it when it is stopped, although pi-subagents doesn't send an event for that", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { events, start, shows } = await load(t);
+  const { subagent } = fakePiSubagents(events);
+  start();
+  subagent(explore, "queued", "created");
+  subagent(plan, "queued", "created");
+  await shows({ subagents: ["Plan · Plan the fix · waiting", "Explore · Find the session lock · waiting"] });
+  subagent(explore, "running", "started");
+  await shows({ subagents: ["Explore · Find the session lock", "Plan · Plan the fix · waiting"] });
+  subagent(plan, "stopped");
+  t.mock.timers.tick(30_000);
+  await shows({ subagents: ["Explore · Find the session lock"] });
+});
+
+test("subagents-processes extension: the chat lists failed subagents first, with the reason, until the person sends a message", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
+  const { events, start, message, shows } = await load(t);
+  const { subagent } = fakePiSubagents(events);
+  start();
+  const failed = { ...explore, error: "\n429 Too many requests\nretry-after: 60" };
+  subagent(failed, "running", "started");
+  subagent(plan, "running", "started");
+  subagent(failed, "error", "failed");
+  await shows({ subagents: ["Explore · Find the session lock · failed: 429 Too many requests", "Plan · Plan the fix"] });
+  subagent(plan, "aborted", "failed"); // pi-subagents gives no error for this
+  await shows({ subagents: ["Plan · Plan the fix · failed: reached its turn limit", "Explore · Find the session lock · failed: 429 Too many requests"] });
+  message("extension");
+  await shows({ subagents: ["Plan · Plan the fix · failed: reached its turn limit", "Explore · Find the session lock · failed: 429 Too many requests"] });
+  t.mock.timers.tick(1);
+  message("rpc");
+  await shows({});
+  // The same subagent is resumed, and fails again.
+  subagent(explore, "running", "started");
+  await shows({ subagents: ["Explore · Find the session lock"] });
+  t.mock.timers.tick(1);
+  subagent(explore, "error", "failed"); // with no error
+  await shows({ subagents: ["Explore · Find the session lock · failed"] });
+});
+
+test("subagents-processes extension: the chat drops a failed subagent once pi-subagents has dropped its record", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { events, start, shutdown, shows } = await load(t);
+  const { subagent, drop } = fakePiSubagents(events);
+  start();
+  for (const a of [explore, plan]) subagent({ ...a, error: "No API key" }, "error", "failed");
+  t.mock.timers.tick(30_000);
+  await shows({ subagents: ["Plan · Plan the fix · failed: No API key", "Explore · Find the session lock · failed: No API key"] });
+  drop("a2");
+  t.mock.timers.tick(30_000);
+  await shows({ subagents: ["Explore · Find the session lock · failed: No API key"] });
+  // Once the session has ended, the extension stops asking.
+  shutdown();
+  let asked = 0;
+  events.on("subagents:rpc:list", () => asked++);
+  t.mock.timers.tick(120_000);
+  assert.equal(asked, 0);
 });
 
 test("subagents-processes extension: the chat lists a subagent that is resumed in the foreground, from its first new message until the tool call that resumed it ends", async (t) => {
@@ -144,6 +207,8 @@ test("subagents-processes extension: it leaves out the subagents that another su
   workflow(review, "running");
   const nested = { ...plan, id: "a3", parentAgentId: "a1" }, step = { ...plan, id: "a4", workflowId: "wf_1" };
   for (const a of [explore, nested, step]) subagent(a, "running", "started");
+  await shows({ subagents: ["Explore · Find the session lock"], workflows: ["review-changes · Review the changed files"] });
+  for (const a of [nested, step]) subagent(a, "error", "failed");
   await shows({ subagents: ["Explore · Find the session lock"], workflows: ["review-changes · Review the changed files"] });
 });
 
