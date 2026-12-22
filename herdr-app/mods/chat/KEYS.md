@@ -46,7 +46,8 @@ Konsole's Ctrl+Alt+T).
 After a click in the conversation, it has the keyboard, and the composer's border is dimmed.
 If you then type or paste, the text goes into the composer, which takes the keyboard back.
 Esc gives it back too, if no run works and no question waits for you.
-⌘C (Ctrl+C on Linux) copies the text you selected in an answer. Without a selection, Ctrl+C stops the run, as `stop` says.
+⌘C (Ctrl+C on Linux) copies the text you selected in an answer.
+Without a selection, Ctrl+C stops the run, as `stop` says.
 In the composer, ↑ and ↓ go through the messages you sent before, as long as you haven't typed anything.
 
 Both `steer` and `followUp` work in the composer only. In a menu Enter picks.

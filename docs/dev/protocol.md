@@ -764,7 +764,8 @@ So `state.editorText` differs per client: the host (`host/editortext.ts`) gives 
   The `prompt` is the message as typed, or `"2 images"` for one without text.
   The `reply` is the last answer in the turn that is finished and was neither aborted nor ended by an error.
   It is absent if there is none.
-  Both are previews of plain text on one line. The reply loses its Markdown markup.
+  Both are previews of plain text on one line.
+  The reply loses its Markdown markup.
 - **When to ask again.** The list isn't in the snapshot, and the host doesn't push it.
   It changes with a snapshot, a `remove`, a new user item, and an assistant item that is no longer `streaming`.
   The mod notes that its list is out of date and asks again the next time it needs it (`main.js` `listTurns`).
