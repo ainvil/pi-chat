@@ -374,6 +374,54 @@ test("real pi: an image reaches the model, and the card shows an image that the 
   }
 });
 
+test("real pi: ask_user returns the label, a typed answer or no answer, and the model continues", real, async () => {
+  const h = await start("ask-user", {}, { piArgs: [...PI_ARGS, ...extension("extension", "pi-chat-ask-user.ts")] });
+  try {
+    const c = h.client;
+    const question = "Which branch should I build?";
+    const options = [{ label: "main", description: "Latest changes" }, { label: "stable" }];
+    const text = step("ask_user", { question, options });
+    for (const [option, value, expected] of [
+      ["0", undefined, "main"], ["2", "release", "release"], [undefined, undefined, null], ["2", undefined, null],
+    ] as const) {
+      await c.req("send", { text });
+      await c.waitFor((x) => x.state.dialog?.method === "select", 10_000, "the choices");
+      assert.equal(c.state.dialog.title, `Choose an option\n${question}`);
+      assert.deepEqual(c.state.dialog.options.map((o: any) => o.text), ["main — Latest changes", "stable", "Other…"]);
+      await c.req("dialog_answer", { dialog: c.state.dialog.id, ...(option ? { option } : { cancelled: true }) });
+      if (option === "2") {
+        await c.waitFor((x) => x.state.dialog?.method === "input", 10_000, "a free answer");
+        await c.req("dialog_answer", { dialog: c.state.dialog.id, ...(value ? { value } : { cancelled: true }) });
+      }
+      await c.waitFor(idle, 10_000, "the rest of the run");
+      const tool = h.items("tool").at(-1);
+      if (expected === null) assert.match(tool.output, /No answer/);
+      else assert.equal(tool.output, expected);
+      assert.equal(h.items("assistant").at(-1).text, "Done.");
+    }
+    const next = step("ask_user", { question: "Which branch should I test?", options });
+    await c.req("send", { text: `${text}\n${next}` });
+    await c.waitFor((x) => x.state.dialog?.method === "select", 10_000, "the first question");
+    await c.req("dialog_answer", { dialog: c.state.dialog.id, option: "2" });
+    await c.waitFor((x) => x.state.dialog?.method === "input", 10_000, "the first question's input before the second question");
+    await c.req("dialog_answer", { dialog: c.state.dialog.id, value: "dev" });
+    await c.waitFor((x) => x.state.dialog?.title.includes("should I test?"), 10_000, "the second question");
+    await c.req("dialog_answer", { dialog: c.state.dialog.id, option: "1" });
+    await c.waitFor(idle, 10_000, "both answers");
+    assert.deepEqual(h.items("tool").slice(-2).map((t) => t.output), ["dev", "stable"]);
+
+    for (const [label, error] of [
+      ["main", /distinct/], ["Other…", /Other…/], [" ", /blank/], ["\x1b[1mOther…\x1b[0m", /control characters/],
+      ["main — Latest changes", /same text/],
+    ] as const) {
+      await ask(h, step("ask_user", { question, options: [options[0], { label }] }));
+      assert.match(h.items("tool").at(-1).output, error);
+    }
+  } finally {
+    await h.stop();
+  }
+});
+
 test("real pi: an extension's dialogs open in the chat, and the extension gets the answers", real, async () => {
   const h = await start("dialogs");
   try {
