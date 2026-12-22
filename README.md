@@ -52,6 +52,7 @@ The script `bin/install` does this:
 4. It copies the pi extensions `pi-chat-subagents-processes.ts`, `pi-chat-suggestions.ts` and `pi-chat-ask-user.ts` to `~/.pi/agent/extensions/` on the server.
    It registers the extension `herdr-chat-lock.ts` with `pi install`, which adds it to pi's settings there.
 5. It copies the mods into the Herdr app's `mods/` folder on the Mac, as `pi-chat` and `new-pi-chat`.
+   It adds five icons, which show the state of a chat's pull request, to Herdr's `programs.json`.
 
 The command palette then lists "New pi chat".
 The script doesn't change the chat's `settings.json` or Herdr's `keys.json`.
@@ -73,6 +74,23 @@ The chat's files are in `~/.local/state/pi-chat` there:
 
 In a space on the Mac, "New pi chat" says that a chat needs a space on a server.
 If a host is installed on the Mac too, as in the app tests, it opens a chat on the Mac instead.
+
+## The icon of a chat
+
+If the branch that a chat works on has a pull request on GitHub, the chat's icon in Herdr shows the state of the pull request:
+
+| Icon | State |
+|---|---|
+| Grey | Draft |
+| Green | Open |
+| Yellow | In the merge queue |
+| Purple | Merged |
+| Red | Closed |
+
+Otherwise, the chat has Pi's icon.
+For this, the server needs [`gh`](https://cli.github.com) with a login.
+If several Macs use one server, run the [install](#install) on each of them.
+On a Mac without it, a chat with a pull request has Herdr's general icon for agents.
 
 ## Configuration
 

@@ -30,6 +30,14 @@ The mods always run in the app on the Mac.
   Mermaid turned into a self-contained SVG, diffs and tool output as lines.
 - Reports Herdr status with OSC 7501, turns `hc send` input on its stdin
   into messages, and prints a plain transcript for `hc read` (`terminal.ts`).
+- Asks GitHub through `gh` for the pull request of the branch that the chat works on, and reports its state to Herdr as the chat's icon (`pullrequest.ts`).
+  It asks when the agent starts, when a run ends and when the branch changes.
+  In between, it asks every minute while the pull request is open, and every five minutes while the branch has none or a closed one.
+  On the repo's default branch, with a detached HEAD or outside a repo, the chat keeps its last pull request, and the host asks for that one by its id.
+  So the icon turns purple after a merge, even once the branch or its worktree is gone.
+  The registry holds the pull request for the chat's next host.
+  Another branch without a pull request, or another session, brings Pi's icon back.
+  The branch of the chat's own folder doesn't, if the pull request came from another folder: the host starts in the chat's folder, and comes back to it when a worktree is gone.
 - Claims its chat first: one host process per chat, a second one refuses
   (`claim.ts`; protocol.md "One host per chat"). So two starts at once (a restart's
   two paths, two windows, a stale terminal list) give one host and one Pi on the session.
@@ -205,6 +213,10 @@ It runs on the Mac, from a checkout or from the archive of a release, and does t
    The app home is `$HERDR_APP_HOME`, else `~/.config/herdr-app`.
    Herdr names a mod after its folder.
    The command palette lists "New pi chat", so the script does not bind a key.
+9. It adds the icons for the states of a pull request to `programs.json` in the app home, with [`bin/add-programs.mjs`](../../bin/add-programs.mjs).
+   The script runs that file with the server's Node, because the Mac may have none.
+   An entry that is there already stays as it is.
+   If the file isn't valid JSON, the script leaves it alone and says so.
 
 The app tests install the mods with `bin/copy-mods` too, from the function `install_mods` in [`tests/e2e/lib.sh`](../../tests/e2e/lib.sh).
 They write `mods/pi-chat/config.json` themselves, with this checkout's `bin/herdr-chat-host`, because they test the code as it is.

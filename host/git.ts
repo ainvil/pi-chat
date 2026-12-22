@@ -24,7 +24,8 @@ export function git(cwd: string, args: string[]): Promise<string | null> {
 }
 
 export class GitWatch {
-  private cwd: string;
+  /** The folder whose branch it reads. */
+  cwd: string;
   private onChange: (s: GitState | null) => void;
   private log: (msg: string) => void;
   private gitDir: string | null = null;

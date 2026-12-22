@@ -249,6 +249,10 @@ PY
   for m in a b; do
     mac a; CHAT=$SHARED; [ $m = a ] || CHAT=$SECOND
     if [ $m = b ]; then TAB=$SECOND_TAB; show_on_both; cmd click:restart; both connected "the second chat runs again after Restart" 60; fi
+    # A restarted chat has a new host, so its mod writes the layout document again to hide that host's pane (close_new_chat).
+    for c in "$CHAT" "$RIVAL"; do
+      until_ 'srv_hidden "$(srv_reg "$c" terminal)"' 30 || fail "the pane of $c's new host isn't hidden, so its write may still come"
+    done
     quiet_layout
     mac $m; T=$(d 'd["place"]["tab"]')
     do_ tab.close --id "$T"

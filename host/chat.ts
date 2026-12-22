@@ -141,6 +141,8 @@ export type ChatOptions = {
   handoffGraceMs?: number;
   log: (msg: string) => void;
   onSessionFile?: (file: string | null) => void;
+  /** The branch of the folder `cwd`, each time the host has read it (git.ts); null outside a repo. */
+  onBranch?: (cwd: string, git: GitState | null) => void;
   onVersion?: (v: string | null) => void;
   /** The person sent a message. The host may hold it, and send it to the agent later. */
   onOwnMessage?: () => void;
@@ -260,6 +262,7 @@ export class Chat {
     this.git = new GitWatch(opts.cwd, (git) => {
       if (!git) this.workDir.check(); // a worktree removed while the chat is idle
       this.set({ git });
+      opts.onBranch?.(this.git.cwd, git);
     }, opts.log);
     this.workDir = new WorkDir(opts.cwd, (dir) => {
       opts.log(`following the repo ${dir}`);
