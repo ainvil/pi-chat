@@ -5,6 +5,9 @@
 // estimate. While sticky, the last row's bottom is pinned to the viewport's
 // bottom (absolute bottom 0), so a growing streamed answer needs no second
 // layout pass. Scrolling up unsticks; reaching the bottom sticks again.
+// A prompt that the person jumped to (`pin`) stays at the top of the view while the rows around it
+// are measured, until they scroll. Below a page of earlier items (`more`: newer ones aren't
+// loaded), reaching the bottom doesn't stick: it isn't the conversation's end.
 // A new row is drawn in the frame that makes room for it, with no fade: the
 // rows above move at once, so a fade would show a blank hole first (#16).
 //
@@ -33,6 +36,8 @@ export class Timeline {
     this.sticky = true;
     this.top = 0;
     this.total = 0;
+    this.pin = null; // the id of the row held at the top
+    this.more = false;
     this.shown = [];
     this.viewPt = 0; // the viewport's height as reported (window pt)
     this.anchor = null; // history went in front: {rows: [{id, dy}] on screen then, laid: `laid` then}
@@ -50,6 +55,7 @@ export class Timeline {
   }
 
   scrollBy(dy) {
+    this.pin = null;
     if (this.sticky && dy > 0) {
       this.sticky = false;
       this.top = Math.max(0, this.total - this.viewH);
@@ -57,7 +63,7 @@ export class Timeline {
     if (this.sticky) return;
     this.top -= dy;
     if (this.top < 0) this.top = 0;
-    if (this.top >= this.total - this.viewH - 2) this.sticky = true;
+    if (!this.more && this.top >= this.total - this.viewH - 2) this.sticky = true;
   }
 
   // Debug: the rows built, in order, each with its y in the viewport (layout px).
@@ -77,6 +83,30 @@ export class Timeline {
 
   toBottom() {
     this.sticky = true;
+    this.pin = null;
+  }
+
+  // Puts this row at the top of the view, or as near to it as the rows after it allow.
+  pinTo(id) {
+    this.sticky = false;
+    this.pin = id;
+    this.anchor = null;
+  }
+
+  // The prompt nearest to the view's top, above it (dir < 0) or below it; null when none is laid out.
+  // One that sits at the top is neither.
+  promptFrom(dir) {
+    if (!this.laid) return null;
+    const { items, offs } = this.laid;
+    const prompts = items.map((it, i) => ({ it, y: offs[i] - this.top })).filter(({ it }) => it.kind === "item" && it.item.kind === "user");
+    const found = dir < 0 ? prompts.filter(({ y }) => y < -1).at(-1) : prompts.find(({ y }) => y > 1);
+    return found?.it.id ?? null;
+  }
+
+  // Whether the rows from this one on are too short to fill the view: then it can't reach the top.
+  nearEnd(id) {
+    const i = this.laid?.items.findIndex((it) => it.id === id) ?? -1;
+    return i >= 0 && !this.more && this.laid.offs[i] > this.total - this.viewH;
   }
 
   // Items were put in front (history): keep what's on screen where it is. The
@@ -104,12 +134,12 @@ export class Timeline {
 
   /**
    * items: the rows (rows.js); row(r): its element; onNearTop(): page older
-   * items; onScroll(): the mouse wheel moved the rows; thumb: the scrollbar's color (drawn at the pane's edge while scrolled up);
+   * items; onNearBottom(): page newer items, which exist when `more`; onScroll(): the mouse wheel moved the rows; thumb: the scrollbar's color (drawn at the pane's edge while scrolled up);
    * sizes: those the rows are drawn with (sizes.js).
    * @param {any[]} items @param {(r: any) => any} row
-   * @param {{onNearTop?: (() => void) | null, onScroll?: (() => void) | null, thumb?: any, sizes?: object | null}} [options]
+   * @param {{onNearTop?: (() => void) | null, onNearBottom?: (() => void) | null, more?: boolean, onScroll?: (() => void) | null, thumb?: any, sizes?: object | null}} [options]
    */
-  view(items, row, { onNearTop = null, onScroll = null, thumb = null, sizes = null } = {}) {
+  view(items, row, { onNearTop = null, onNearBottom = null, more = false, onScroll = null, thumb = null, sizes = null } = {}) {
     // Other sizes lay every row out again, as another width does. The heights stay until then: a row
     // that comes out as tall as before reports nothing.
     if (sizes !== this.sizes) this.widths = new Map([...this.widths.keys()].map((id) => [id, 0]));
@@ -126,7 +156,15 @@ export class Timeline {
       if (top != null) this.top = top;
       this.anchor = null;
     }
+    this.more = more;
     this.laid = { items, offs };
+    if (this.pin !== null) {
+      const i = items.findIndex((it) => it.id === this.pin);
+      if (i < 0) this.pin = null;
+      // The whole conversation fits: there is nowhere to scroll, so it goes on following.
+      else if (!more && total <= this.viewH && items.every((it) => this.heights.has(it.id))) this.toBottom();
+      else this.top = offs[i];
+    }
     const rows = [];
     let place;
     if (this.sticky || total <= this.viewH) {
@@ -148,6 +186,7 @@ export class Timeline {
     this.shown = rows.map((i) => items[i].id);
     if (this.top < 300 && onNearTop && !this.sticky) onNearTop();
     else if (this.sticky && total < this.viewH && onNearTop) onNearTop();
+    if (more && this.top > total - this.viewH - 300) onNearBottom?.();
     const measured = (it) => div().id(`row-${it.id}`).w_full()
       .child(row(it)).on_size_change((s, cx) => {
       const h = s.height / this.scale();

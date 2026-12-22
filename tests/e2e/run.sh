@@ -257,6 +257,7 @@ fi
 . "$E2E/flows-zoom.sh"
 . "$E2E/flows-sizes.sh"
 . "$E2E/flows-quote.sh"
+. "$E2E/flows-turns.sh"
 . "$E2E/flows-update.sh" # it moves the chats to changed copies of the host
 . "$E2E/flows-core.sh" # last: it restarts the core
 # E2E_FLOW=<file>: one more flow, sourced here with every helper above (a bug's replay, kept outside the
