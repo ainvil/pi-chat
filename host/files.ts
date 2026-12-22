@@ -8,9 +8,9 @@ const SKIP = new Set([".git", "node_modules", ".hg", ".svn", "dist", "build", "t
 
 function gitFiles(cwd: string): Promise<string[] | null> {
   return new Promise((resolve) => {
-    execFile("git", ["ls-files", "-co", "--exclude-standard"], { cwd, maxBuffer: 64 * 1024 * 1024, timeout: 10_000 }, (err, stdout) => {
+    execFile("git", ["ls-files", "-z", "-co", "--exclude-standard"], { cwd, maxBuffer: 64 * 1024 * 1024, timeout: 10_000 }, (err, stdout) => {
       if (err) resolve(null);
-      else resolve(stdout.split("\n").filter(Boolean).slice(0, MAX_FILES));
+      else resolve(stdout.split("\0").filter(Boolean).slice(0, MAX_FILES));
     });
   });
 }
