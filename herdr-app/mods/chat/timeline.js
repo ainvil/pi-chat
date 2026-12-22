@@ -57,7 +57,8 @@ export class Timeline {
     if (this.sticky) return;
     this.top -= dy;
     if (this.top < 0) this.top = 0;
-    if (this.top >= this.total - this.viewH - 2) this.sticky = true;
+    // Only on the way down: a small movement up must leave the bottom (#143). A chat that fits always sticks.
+    if (this.total <= this.viewH || (dy < 0 && this.top >= this.total - this.viewH - 2)) this.sticky = true;
   }
 
   // Debug: the rows built, in order, each with its y in the viewport (layout px).
