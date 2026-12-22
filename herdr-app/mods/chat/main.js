@@ -1446,8 +1446,8 @@ export default class HerdrChat extends View {
   }
 
   // /resume: this folder's sessions, or every folder's (Tab, as in Pi's own picker),
-  // every one, newest first. The host searches them (name, first message, folder) as
-  // the filter changes, and is asked again while it's still reading them (`loading`).
+  // every one, newest first. The host searches them (name, first message, folder, the
+  // text of the messages) as the filter changes, and is asked again while it's still reading them (`loading`).
   // This folder's switches this chat; another folder's opens in a chat tab there.
   openSessionsPicker(cx) {
     const SCOPES = ["cwd", "all"];
@@ -1455,6 +1455,7 @@ export default class HerdrChat extends View {
     const row = (s, scope, now) => ({
       value: s.path, s, current: s.path === this.store.state.sessionFile,
       label: oneLine(s.name || s.firstMessage) || baseName(s.path),
+      match: s.match,
       meta: [scope === "all" && s.cwd ? tildePath(s.cwd, this.homeDir) : null, s.messageCount == null ? null : plural(s.messageCount, "message"), relTime(s.modified, now)]
         .filter(Boolean).join(" · "),
     });
@@ -2499,6 +2500,7 @@ function pickerDump(pk) {
   return {
     kind: pk.kind, sel: pk.sel, top: pk.top ?? 0, count: items.length, hint: pk.hint,
     items: top.map((x) => x.value), labels: top.map((x) => x.label), metas: top.map((x) => x.meta ?? null),
+    matches: top.map((x) => x.match ?? null),
     scope: pk.scopes?.index ?? null, scopeLabels: pk.scopes?.labels ?? null, loading: pk.loading, stale: pk.stale, progress: pk.progress,
   };
 }

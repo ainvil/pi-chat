@@ -1642,9 +1642,9 @@ export class Chat {
   }
 
   /** /resume's list (host/sessions.ts): `here` sessions switch this chat; another folder's opens a chat there (the client's). */
-  async sessions(a: Rec): Promise<SessionList> {
+  async sessions(a: Rec, view?: string): Promise<SessionList> {
     return this.catalog.list(a.scope === "all" ? "all" : "cwd", {
-      query: typeof a.query === "string" ? a.query : "", refresh: a.refresh === true,
+      query: typeof a.query === "string" ? a.query : "", refresh: a.refresh === true, view,
     });
   }
 
@@ -1956,7 +1956,7 @@ export class Chat {
       case "fork":
         return this.fork(String(a.point ?? ""));
       case "sessions":
-        return this.sessions(a);
+        return this.sessions(a, view);
       case "switch_session":
         await this.switchSession(String(a.path ?? ""));
         return {};

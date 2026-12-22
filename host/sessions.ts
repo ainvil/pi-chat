@@ -1,29 +1,51 @@
 // /resume's list: every session of a scope, newest first, searched by name,
-// first message and folder (not the other messages). The adapter says where
-// sessions come from (SessionSource); the catalog reads them, remembers each
-// file's description until it changes, and answers a query from that. A pass
-// over files yields between files, so a long first pass (every Pi session
+// first message, folder and the text of its messages. The adapter says where
+// sessions come from (SessionSource); the catalog reads them, remembers what
+// each file holds until it changes, and answers a query from that. A pass over
+// files and a search yield between sessions, so a long one (every Pi session
 // ever) never holds up the agent's events; the client asks again while
 // `loading` says how far it got.
+// The text of 2,600 sessions is about 85 MB, and each chat has its own host. So
+// a host forgets it all once nobody has asked for the list for a while.
 import { statSync } from "node:fs";
 import { realDir } from "./jsonl.ts";
-import type { SessionInfo, SessionScope, SessionSource } from "./providers/types.ts";
+import type { SessionContent, SessionInfo, SessionScope, SessionSource } from "./providers/types.ts";
 
-export type ListedSession = SessionInfo & { here: boolean };
+/** The piece of a message that a search found, on one line, in parts: `hit` marks the words searched for. */
+export type Match = { text: string; hit?: true }[];
+/** `match`: only when a message of the session is why it was found. */
+export type ListedSession = SessionInfo & { here: boolean; match?: Match };
 /** `loading`: null once every session has been read. */
 export type SessionList = { sessions: ListedSession[]; loading: { done: number; total: number } | null };
 
-type Pass = { done: number; total: number; found: SessionInfo[]; finished: boolean; error: unknown; ended: Promise<void> };
+type Pass = { done: number; total: number; found: SessionContent[]; finished: boolean; error: unknown; ended: Promise<void> };
 
 /** How long a request waits for its pass before answering with what's there. */
 const ANSWER_WITHIN_MS = 150;
-/** The longest a pass runs before letting other work in. */
+/** The longest a pass or a search runs before letting other work in. */
 const SLICE_MS = 15;
+/** How long after the last request the host keeps what it read. */
+const KEEP_MS = 5 * 60_000;
+/** A match: how much of the message comes before the first word found, and from there on. */
+const MATCH_LEAD = 24;
+const MATCH_LENGTH = 160;
+
+/** Call it between two pieces of work: it lets other work in once SLICE_MS have passed. */
+function slices(): () => Promise<void> {
+  let since = Date.now();
+  return async () => {
+    if (Date.now() - since <= SLICE_MS) return;
+    await new Promise((r) => setImmediate(r));
+    since = Date.now();
+  };
+}
 
 export class SessionCatalog {
-  private known = new Map<string, { size: number; mtime: number; info: SessionInfo | null }>();
+  private known = new Map<string, { size: number; mtime: number; content: SessionContent | null }>();
   private passes = new Map<SessionScope, Pass>();
   private reals = new Map<string, string>(); // a session's folder → resolved
+  private forget: NodeJS.Timeout | undefined;
+  private asked = new Map<string, object>(); // a chat view → its newest request
   private source: SessionSource;
   private cwd: string; // resolved
   private current: () => string | null;
@@ -36,11 +58,19 @@ export class SessionCatalog {
 
   /**
    * `refresh`: look again (the picker opening); else answer from the last pass of
-   * this scope, or start one. `query`: words that must all appear in the name or
-   * first message, or (every folder's) the folder; name or first message first.
+   * this scope, or start one. `query`: see `search`. `view`: who asks. Its next
+   * request ends a search that still runs, and that one fails: a person who types asks at each key.
    * Every match: a few thousand rows are ~1 MB, and the picker shows a window of them.
    */
-  async list(scope: SessionScope, { query = "", refresh = false } = {}): Promise<SessionList> {
+  async list(scope: SessionScope, { query = "", refresh = false, view }: { query?: string; refresh?: boolean; view?: string } = {}): Promise<SessionList> {
+    clearTimeout(this.forget);
+    this.forget = setTimeout(() => {
+      this.known.clear();
+      this.passes.clear();
+    }, KEEP_MS).unref();
+    const request = {};
+    if (view) this.asked.set(view, request);
+    const replaced = () => view !== undefined && this.asked.get(view) !== request;
     let pass = this.passes.get(scope);
     if (!pass || (refresh && pass.finished)) {
       pass = this.start(scope);
@@ -51,11 +81,16 @@ export class SessionCatalog {
       this.passes.delete(scope);
       throw pass.error;
     }
-    let rows = pass.found.map((s) => ({ ...s, here: !s.cwd || this.real(s.cwd) === this.cwd }));
-    if (scope === "cwd") rows = rows.filter((s) => s.here);
+    const loading = pass.finished ? null : { done: pass.done, total: pass.total };
+    let found = [...pass.found];
+    if (scope === "cwd") found = found.filter((s) => this.here(s.info));
     // In this folder's list every row has this folder: a word from its path would match them all.
-    rows = search(rows.sort((a, b) => b.modified - a.modified), query, { folder: scope === "all" });
-    return { sessions: rows, loading: pass.finished ? null : { done: pass.done, total: pass.total } };
+    const rows = await search(found.sort((a, b) => b.info.modified - a.info.modified), query, { folder: scope === "all", replaced });
+    return { sessions: rows.map((s) => ({ ...s, here: this.here(s) })), loading };
+  }
+
+  private here(s: SessionInfo): boolean {
+    return !s.cwd || this.real(s.cwd) === this.cwd;
   }
 
   private real(dir: string): string {
@@ -82,19 +117,16 @@ export class SessionCatalog {
     }
     files.sort((a, b) => b.mtime - a.mtime);
     pass.total = files.length;
-    let slice = Date.now();
+    const pause = slices();
     for (const f of files) {
       let k = this.known.get(f.path);
       if (!k || k.size !== f.size || k.mtime !== f.mtime) {
-        k = { size: f.size, mtime: f.mtime, info: this.source.describe(f.path) };
+        k = { size: f.size, mtime: f.mtime, content: this.source.describe(f.path) };
         this.known.set(f.path, k);
       }
-      if (k.info && k.info.messageCount !== 0) pass.found.push(k.info);
+      if (k.content && k.content.info.messageCount !== 0) pass.found.push(k.content);
       pass.done++;
-      if (Date.now() - slice > SLICE_MS) {
-        await new Promise((r) => setImmediate(r));
-        slice = Date.now();
-      }
+      await pause();
     }
     // Every folder's files: what isn't there any more is forgotten.
     if (scope === "all") {
@@ -104,26 +136,62 @@ export class SessionCatalog {
   }
 }
 
-/** Newest first in, newest first out: matches in the name or first message, then (`folder`) those only in the folder. */
-export function search<T extends SessionInfo>(list: T[], query: string, { folder = true } = {}): T[] {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) return list;
-  const inTitle: T[] = [];
-  const inFolderOnly: T[] = [];
-  for (const s of list) {
-    const t = `${s.name ?? ""}\n${s.firstMessage}`.toLowerCase();
-    const f = folder ? (s.cwd ?? "").toLowerCase() : "";
-    let inFolder = false;
-    let all = true;
-    for (const w of words) {
-      if (t.includes(w)) continue;
-      if (f.includes(w)) inFolder = true;
-      else {
-        all = false;
-        break;
-      }
+/**
+ * The sessions that have every word of `query`, newest first in and out: first those
+ * with all words in the name or first message, then those with a match in a message,
+ * then those only in the folder (`folder`). One message must have all words, except
+ * those that the name, first message or folder has.
+ */
+async function search(list: SessionContent[], query: string, { folder, replaced }: { folder: boolean; replaced: () => boolean }): Promise<(SessionInfo & { match?: Match })[]> {
+  const words = [...new Set(query.toLowerCase().split(/\s+/).filter(Boolean))].map((w) => new RegExp(w.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&"), "i"));
+  if (!words.length) return list.map((s) => s.info);
+  const inTitle: (SessionInfo & { match?: Match })[] = [];
+  const inMessage: (SessionInfo & { match: Match })[] = [];
+  const inFolder: SessionInfo[] = [];
+  const pause = slices();
+  for (const { info, messages } of list) {
+    await pause();
+    if (replaced()) throw new Error("A newer search replaced this one");
+    const about = `${info.name ?? ""}\n${info.firstMessage}`;
+    let missing = words.filter((w) => !w.test(about));
+    if (!missing.length) {
+      inTitle.push(info);
+      continue;
     }
-    if (all) (inFolder ? inFolderOnly : inTitle).push(s);
+    // The row shows only the start of the first message: further on, it needs the match too.
+    if (messages.length && missing.every((w) => w.test(messages[0]!))) {
+      inTitle.push({ ...info, match: matchIn(messages[0]!, words) });
+      continue;
+    }
+    if (folder && info.cwd) missing = missing.filter((w) => !w.test(info.cwd!));
+    // The last such message: the one nearest to where the session opens.
+    const withAll = (ws: RegExp[]) => messages.findLast((m) => ws.every((w) => w.test(m)));
+    const message = withAll(words) ?? (missing.length && missing.length < words.length ? withAll(missing) : undefined);
+    if (message !== undefined) inMessage.push({ ...info, match: matchIn(message, words) });
+    else if (!missing.length) inFolder.push(info);
   }
-  return [...inTitle, ...inFolderOnly];
+  return [...inTitle, ...inMessage, ...inFolder];
+}
+
+/** The piece of `message` with the most of `words`, the first if several have as many. */
+function matchIn(message: string, words: RegExp[]): Match {
+  // The longest first: of "test" and "tests", the one that marks more.
+  const any = words.map((w) => w.source).sort((a, b) => b.length - a.length).join("|");
+  let start = 0;
+  let end = 0;
+  let most = 0;
+  for (const m of message.matchAll(new RegExp(any, "gi"))) {
+    const to = m.index + Math.max(MATCH_LENGTH, m[0].length);
+    const piece = message.slice(m.index, to);
+    const n = words.filter((w) => w.test(piece)).length;
+    if (n > most) [start, end, most] = [m.index, to, n];
+    if (n === words.length) break;
+  }
+  // From the start of a word if the lead has a space, and never half of a character (a surrogate pair).
+  const from = Math.max(0, start - MATCH_LEAD);
+  let lead = message.slice(from, start);
+  if (from > 0) lead = `…${lead.replace(/^\S*\s+/, "").replace(/^[\uDC00-\uDFFF]/, "")}`;
+  const rest = message.slice(start, end).replace(/[\uD800-\uDBFF]$/, "") + (end < message.length ? "…" : "");
+  return `${lead}${rest}`.replace(/\s+/g, " ").split(new RegExp(`(${any})`, "i"))
+    .map((text, i) => (i % 2 ? { text, hit: true as const } : { text })).filter((p) => p.text);
 }
