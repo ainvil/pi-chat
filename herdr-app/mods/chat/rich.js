@@ -8,6 +8,7 @@ import { div, image } from "gpui-kit";
 import { appHome } from "herdr";
 import { v_flex, h_flex, TextView } from "gpui-base";
 import { alpha, codeLine, homeRel, icon, plural, spinner } from "./util.js";
+import { FENCE, REFDEF, closesFence, linkPaths } from "./paths.js";
 import { SPACE } from "./space.js";
 import { boxPx, codeLineH, outLineH, textPx } from "./sizes.js";
 
@@ -26,10 +27,8 @@ export function prose(id, text, onLink) {
 // fences, and not inside a list (a loose list stays one chunk, its item
 // spacing the renderer's). Reference-style link definitions need the whole
 // text: then one chunk.
-const FENCE = /^\s*(`{3,}|~{3,})/;
 const HEADING = /^ {0,3}#{1,6}(\s|$)/;
 const LIST = /^ {0,3}([-*+]|\d{1,9}[.)])(\s|$)/;
-const REFDEF = /^ {0,3}\[[^\]]+\]:\s/m;
 export function mdChunks(text) {
   if (REFDEF.test(text)) return [{ text, heading: false }];
   const out = [];
@@ -38,8 +37,7 @@ export function mdChunks(text) {
   for (const line of text.split("\n")) {
     if (fence) {
       cur.push(line);
-      const f = FENCE.exec(line);
-      if (f && f[1][0] === fence[0] && f[1].length >= fence.length && !line.trim().slice(f[1].length).trim()) fence = null;
+      if (closesFence(line, fence)) fence = null;
       continue;
     }
     if (!line.trim()) { blank = cur.length > 0; continue; }
@@ -86,7 +84,7 @@ export function blocks(it, c) {
     let el;
     if (b.type === "code") el = (!b.open && c.codeView?.(key)) || codeCard(key, b.lang, b.code ?? "", b.lines, b.open, c);
     else if (b.type === "mermaid") el = mermaid(key, b, c);
-    else el = c.codeView?.(key) || markdown(`md-${it.id}-${i}`, b.text, c.openLink);
+    else el = c.codeView?.(key) || markdown(`md-${it.id}-${i}`, linkPaths(b.text ?? ""), c.openLink);
     return div().pt(gap).child(el);
   }));
 }
