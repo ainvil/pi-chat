@@ -6,6 +6,7 @@
 // The tests look for the two packages where `npm install --global` puts them, or in the folders that the variables
 // PI_SUBAGENTS and PI_PROCESSES name. The tests start pi as real-pi.ts describes.
 import { test, type TestContext } from "node:test";
+import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -64,6 +65,29 @@ test("a subagent that waits for a free slot and then fails stays listed until th
   await sleep(1500); // its report starts a turn of its own, and that isn't a message from the person
   await settled();
   await shows({ subagents: ["Plan · Plan the fix · failed: No API key"] });
+  await send(bash("true"));
+  await shows({});
+});
+
+test("a failed subagent stays listed when the host sends a follow-up that the person queued before it failed, or another sender's message", opts, async (t) => {
+  const { c, send, settled, shows } = await chat(t, [SUBAGENTS]);
+  const failed = { subagents: ["Plan · Plan the fix · failed: No API key"] };
+  const delivered = (text: string) => c.waitFor((x: any) => x.items.some((i: any) => i.kind === "user" && i.text === text), 30_000, text);
+  await send(agent("Plan", "Plan the fix", [bash("sleep 2"), { tool: "fail", args: { error: "No API key", times: 9 } }]), bash("sleep 4"));
+  await shows({ subagents: ["Plan · Plan the fix"] });
+  const queued = run(bash("sleep 1; true queued"));
+  assert.equal((await c.req("send", { text: queued, mode: "followUp" })).disposition, "queued");
+  await shows(failed);
+  assert.equal(c.state.queue.followUp.length, 1, "the subagent failed while the host held the follow-up");
+  await delivered(queued);
+  await sleep(500); // Pi has the message, and the list that the extension asked for has come
+  await shows(failed);
+  await settled();
+  const other = run(bash("true other"));
+  await c.req("send", { text: other, from: "t7 review" });
+  await delivered(other);
+  await settled();
+  await shows(failed);
   await send(bash("true"));
   await shows({});
 });

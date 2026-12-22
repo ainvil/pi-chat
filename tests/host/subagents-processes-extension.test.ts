@@ -7,13 +7,17 @@ import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once, type EventEmitter } from "node:events";
-import { loadExtension } from "./harness.ts";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { writeRegistry } from "../../host/registry.ts";
+import { loadExtension, type ExtensionEnv } from "./harness.ts";
 
 const EXT = "pi-chat-subagents-processes.ts";
 
 /** Loads the extension as in a chat host's own Pi, and records the widgets that the chat shows. */
-async function load(t: TestContext) {
-  const { handlers, events } = await loadExtension(t, EXT, { HERDR_CHAT_HOST: "1" });
+async function load(t: TestContext, env: ExtensionEnv = {}) {
+  const { handlers, events } = await loadExtension(t, EXT, { HERDR_CHAT_HOST: "1", ...env });
   const widgets: Record<string, string[]> = {};
   // This keeps widgets as the host does: a widget stays until its extension clears it.
   const ui = { setWidget: (key: string, lines?: string[]) => void (lines ? (widgets[key] = lines) : delete widgets[key]) };
@@ -149,6 +153,26 @@ test("subagents-processes extension: the chat lists failed subagents first, with
   t.mock.timers.tick(1);
   subagent(explore, "error", "failed"); // with no error
   await shows({ subagents: ["Explore · Find the session lock · failed"] });
+});
+
+test("subagents-processes extension: a failed subagent stays in the list while Pi gets a message, until the host says that the person sent one", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
+  const stateDir = mkdtempSync(join(tmpdir(), "pi-chat-registry-"));
+  t.after(() => rmSync(stateDir, { recursive: true }));
+  const personSentAt = (lastMessageAt: number) => writeRegistry(stateDir, {
+    v: 1, chat: "c-a", pid: null, port: null, wsPort: null, token: "", cwd: stateDir, sessionFile: null, terminal: null, agentVersion: null, lastMessageAt,
+  });
+  const { events, start, message, shows } = await load(t, { PI_CHAT_ID: "c-a", PI_CHAT_STATE_DIR: stateDir });
+  const { subagent } = fakePiSubagents(events);
+  start();
+  personSentAt(900); // a follow-up, which the host holds
+  subagent(explore, "error", "failed");
+  t.mock.timers.tick(100);
+  message("rpc"); // the host sends the follow-up
+  await shows({ subagents: ["Explore · Find the session lock · failed"] });
+  personSentAt(1200); // another follow-up, which the host holds too
+  t.mock.timers.tick(30_000);
+  await shows({});
 });
 
 test("subagents-processes extension: the chat drops a failed subagent once pi-subagents has dropped its record", async (t) => {
