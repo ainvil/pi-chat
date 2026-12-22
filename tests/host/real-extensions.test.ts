@@ -1,4 +1,4 @@
-// The lists of running subagents, workflows and processes that a chat shows, with the real pi and the real extensions
+// The lists of subagents, workflows and processes that a chat shows, with the real pi and the real extensions
 // that the lists come from: pi-subagents and pi-processes.
 // The tests in subagents-processes-extension.test.ts use stand-ins for both, so they still pass if a new version of
 // one of them sends other events or answers the request for its list differently. These tests fail then.
@@ -31,8 +31,8 @@ const workflow = (name: string, description: string, ...prompts: string[]): Call
   ({ tool: "SubagentWorkflow", args: { script: `export const meta = ${JSON.stringify({ name, description })}\n${prompts.map((p) => `await agent(${JSON.stringify(p)})`).join("\n")}` } });
 
 /** A chat whose pi has our extension and these packages. */
-async function chat(t: TestContext, packages = [SUBAGENTS, PROCESSES]) {
-  const h = await start("extensions", { "settings.json": JSON.stringify({ packages }) }, {
+async function chat(t: TestContext, packages = [SUBAGENTS, PROCESSES], files: Record<string, string> = {}) {
+  const h = await start("extensions", { "settings.json": JSON.stringify({ packages }), ...files }, {
     piArgs: [...PI_ARGS, ...extension("extension", "pi-chat-subagents-processes.ts"), "--thinking", "off"],
   });
   t.after(() => h.stop());
@@ -53,6 +53,18 @@ test("a subagent and a process: each line goes when its subagent or process ends
   await send(agent("Explore", "Find the lock", [bash("sleep 3")]), startProcess("demo", "sleep 6"));
   await shows({ subagents: ["Explore · Find the lock"], processes: ["demo · running"] });
   await shows({ processes: ["demo · running"] });
+  await shows({});
+});
+
+test("a subagent that waits for a free slot and then fails stays listed until the person sends a message", opts, async (t) => {
+  const { send, settled, shows } = await chat(t, [SUBAGENTS], { "subagents.json": JSON.stringify({ maxConcurrent: 1 }) });
+  await send(agent("Explore", "Find the lock", [bash("sleep 3")]), agent("Plan", "Plan the fix", [{ tool: "fail", args: { error: "No API key", times: 9 } }]));
+  await shows({ subagents: ["Plan · Plan the fix · waiting", "Explore · Find the lock"] });
+  await shows({ subagents: ["Plan · Plan the fix · failed: No API key"] });
+  await sleep(1500); // its report starts a turn of its own, and that isn't a message from the person
+  await settled();
+  await shows({ subagents: ["Plan · Plan the fix · failed: No API key"] });
+  await send(bash("true"));
   await shows({});
 });
 
