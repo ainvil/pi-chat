@@ -369,7 +369,7 @@ function group(r, c) {
     .text_size(textPx(12.5)).text_color(t.muted).hover((x) => x.bg(t.hover).text_color(t.foreground))
     .on_click((_e, cx) => c.toggle(r.id, cx))
     .child(icon(open ? "chevron-down" : "chevron-right", 12).text_color(t.dim))
-    .child(div().flex_none().max_w_full().truncate().child(s.text))
+    .child(div().min_w(0).truncate().child(s.text))
     .when(s.ms != null && s.ms >= 1000 && !s.running, (e) => e.child(div().flex_none().text_size(textPx(11.5)).text_color(t.dim).child(duration(s.ms))))
     .child(statusIcon(s.failed ? "error" : s.running ? "running" : "done", t, 12));
   // Opening and closing animate the cards' height (main.js `groupAnim`):

@@ -31,6 +31,21 @@ test("tools: a group of thoughts alone says that Pi thought", async () => {
   assert.match(chat.text, /go Thought 1\.2s Yes\./);
 });
 
+test("tools: a group names the tools that Pi doesn't bring itself", async () => {
+  const other = (name: string, server?: string) => tool(name, { name, detail: { type: "generic", tool: name, ...(server ? { server } : {}) } });
+  const says = async (...calls: ReturnType<typeof tool>[]) => {
+    const chat = await openChat({ items: [user("go"), thinking("hm"), ...calls, answer("Done.")] });
+    return /go (.*) 1\.2s Done\./.exec(chat.text)?.[1];
+  };
+  assert.equal(await says(other("todo")), "Used todo");
+  assert.equal(await says(other("web_fetch"), other("search", "github"), tool("ls"), other("web_fetch")),
+    "Ran 1 command · used web_fetch 2 times · used github search");
+  assert.equal(await says(other("search"), other("search", "github"), other("search", "gitlab")),
+    "Used search · used github search · used gitlab search", "the same tool name on another server is another tool");
+  assert.equal(await says(...["a", "b", "c", "a", "d", "c", "e", "f"].map((name) => other(name))),
+    "Used a 2 times · used b · used 4 other tools", "the rest is a number of tools, not of calls");
+});
+
 test("tools: an open card shows the command and its output, and Show all fetches the rest", async () => {
   const chat = await openChat({ items: [user("go"), tool("seq 1000", { output: "999\n1000\n", outputTruncated: true })], answers: { tool_output: { text: "1\n2\n999\n1000\n" } } });
   const { id } = chat.host.items[1]!;
