@@ -61,6 +61,7 @@ import { MOD, alpha, baseName, hcOutput, homeRel, icon, message, monoFont, plura
 
 const TIMELINE_MIN = 120; // px of chat a tall dialog card leaves on screen (its list scrolls instead)
 const FAST_MS = 10_000; // how long a new chat or host is polled fast (100 ms) for its place and its host's hiding
+const BACKGROUND_HOST_MS = 60_000; // how long a chat tries to start the host of a chat that it opened in the background, as the new chat's host may take (host/firstmessage.ts)
 const APP_READ_AFTER_ECHO = 380; // ms from seeing a label echo to just before the app's next read (beforeAppRead)
 let VIEWS = 0;
 
@@ -910,7 +911,7 @@ export default class HerdrChat extends View {
       // Without the original space, tab.new could open the folder on another machine.
       const until = Date.now() + FAST_MS;
       const open = (cx) => {
-        if (this.findPlace()?.space) return this.newChat(cx, { cwd: rec.cwd, chat: rec.chat });
+        if (this.findPlace()?.space) return this.newChat(cx, { cwd: rec.cwd, chat: rec.chat, background: rec.background === true });
         if (Date.now() >= until) return this.flash("Couldn't find this chat's space to open a new tab.", cx);
         this.lookupPlace(cx);
         cx.timer.after(120, open);
@@ -1363,13 +1364,42 @@ export default class HerdrChat extends View {
   }
 
   // A new chat tab beside this one: this folder, or `cwd` on `session` (/resume, another folder's).
-  newChat(cx, { cwd = this.cwd, session = null, chat = `c-${randomBytes(4).toString("hex")}` } = {}) {
+  // With `background`, the person stays in this chat.
+  newChat(cx, { cwd = this.cwd, session = null, background = false, chat = `c-${randomBytes(4).toString("hex")}` } = {}) {
     const place = this.findPlace();
     const hostEnv = props()?.hostEnv; // (E2E: the fake pi's scenario)
     this.lastNewChat = chat;
-    run("tab.new", { name: "pi", ...(place?.space ? { space: place.space } : {}), mod: MOD,
+    run("tab.new", { name: "pi", ...(place?.space ? { space: place.space } : {}), ...(background ? { focus: false } : {}), mod: MOD,
       props: { chat, ...(cwd ? { cwd } : {}), ...(session ? { session } : {}), ...(hostEnv ? { hostEnv } : {}) } });
+    if (background) this.startHostOf({ chat, cwd, hostEnv: hostEnv ?? null }, cx);
     this.debug.mark();
+  }
+
+  // Herdr runs a chat's mod only once its tab is shown. So this chat starts the host of a tab that it opened in the
+  // background, as that tab's own chat would, and lets go of it once it answers. The new chat hides and labels it when it shows.
+  startHostOf({ chat, cwd, hostEnv }, cx) {
+    let place = null;
+    const conn = new Connection({
+      chat, cwd, hostEnv, session: null, place: () => place, onRecord: () => {}, log: (m) => this.log(`${chat}: ${m}`),
+      onChange: (cx) => {
+        if (conn.status === "failed") this.flash(`The new chat has no host yet: ${conn.error}`, cx);
+        if (conn.status === "connected" || conn.status === "failed") conn.close();
+      },
+    });
+    conn.start(cx);
+    cx.spawn(async (cx) => {
+      const until = Date.now() + BACKGROUND_HOST_MS;
+      while (!conn.closed && Date.now() < until) {
+        // The new tab reaches the layout document a moment late.
+        if (!place) {
+          const { docs } = await readDocs();
+          place = docs.flatMap(({ machine, doc }) => modPanes(doc, MOD, machine)).find((x) => x.props?.chat === chat) ?? null;
+        }
+        await cx.sleep(place ? 1000 : 120);
+      }
+      if (!conn.closed) this.log(`${chat}: gave up on its host (${conn.error ?? conn.status}${place ? "" : ", no tab"})`);
+      conn.close();
+    });
   }
 
   openModelPicker(cx) {
@@ -1777,6 +1807,7 @@ export default class HerdrChat extends View {
   // The click handlers' code, by name (also `pi-chat.click:<name>`).
   control(name, cx) {
     const what = name;
+    if (what.startsWith("proposal:")) return this.proposalControl(what, cx);
     switch (what) {
       case "chip:model": return this.openModelPicker(cx);
       case "chip:thinking": return this.openThinkingPicker(cx);
@@ -2128,6 +2159,16 @@ export default class HerdrChat extends View {
     cx.notify();
   }
 
+  // A proposed chat's card (cards.js): `proposal:<start|dismiss|go>:<item>`.
+  proposalControl(what, cx) {
+    const [, act, item] = what.split(":");
+    if (act === "start") return this.fire("start_proposal", { item }, cx);
+    if (act === "dismiss") return this.fire("dismiss_proposal", { item }, cx);
+    const d = this.store.items.find((x) => x.id === item)?.detail;
+    // A chat whose tab was closed opens again, on the session that it had.
+    if (d?.chat) this.goToChat(d.chat, cx, (cx) => this.newChat(cx, { cwd: d.folder, chat: d.chat }));
+  }
+
   // The conflict banner's Go to that chat: its own pane (the layout document), else its host's terminal.
   // Its Go to that terminal: the terminal where Pi has the session open.
   goToConflict(cx) {
@@ -2139,15 +2180,22 @@ export default class HerdrChat extends View {
       this.debug.mark();
       return cx.notify();
     }
+    this.goToChat(c.chat, cx, (cx) => {
+      if (terminal) run("agent.focus", { terminal });
+      else this.flash("The other chat isn't open in this window", cx);
+    });
+  }
+
+  // Shows the tab of another chat. `closed`: what to do if no tab has it.
+  goToChat(chat, cx, closed) {
     cx.spawn(async (cx) => {
       const { docs } = await readDocs();
       if (docs.length) this.docPanes = docs.flatMap(({ machine, doc }) => modPanes(doc, MOD, machine));
-      const other = this.docPanes?.find((x) => x.props?.chat === c.chat && panes().some((p) => p.pane === x.pane));
+      const other = this.docPanes?.find((x) => x.props?.chat === chat && panes().some((p) => p.pane === x.pane));
       if (other) {
         run("tab.select", { id: other.tab });
         run("pane.focus", { pane: other.pane });
-      } else if (terminal) run("agent.focus", { terminal });
-      else this.flash("The other chat isn't open in this window", cx);
+      } else closed(cx);
       this.debug.mark();
       cx.notify();
     });
@@ -2344,7 +2392,7 @@ export default class HerdrChat extends View {
       t, mono: monoFont(), expanded: this.expanded, full: this.full, cwd: this.cwd, colW: this.colW(), now: Date.now(),
       codeBg: t.background, line: alpha(t.border, 0.7), hover: this.hover, activity: this.activity(),
       codeView: (key) => this.codeViews.get(key)?.entity ?? null, outputView: (id) => this.outputViews.get(id)?.entity ?? null,
-      toggle: (id, cx) => this.toggle(id, cx), more: (id, cx) => this.more(id, cx),
+      toggle: (id, cx) => this.toggle(id, cx), more: (id, cx) => this.more(id, cx), control: (name, cx) => this.control(name, cx),
       copy: (id, text, cx) => this.copy(id, text, cx), copied: (id) => this.copiedAt.has(id),
       enlarge: (p, size, cx) => this.enlarge(p, size, cx), svgSize: (p) => this.svgSize(p), copies: this.copies, traceThumb: (p, w, h) => this.thumbsSeen?.add(p, w, h),
       traceActions: (id, list) => { this.hoverActions = { id, list }; },

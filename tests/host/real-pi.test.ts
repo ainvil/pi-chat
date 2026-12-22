@@ -366,6 +366,21 @@ test("real pi: open_chat needs a view and sends the skill once through the new h
   assert.match(sentToModel(child)[0]!, /Write a haiku\.[\s\S]*Use rhymes\.[\s\S]*about lakes/);
 });
 
+test("real pi: propose_chat puts up a card at once, with the whole first message, and checks the folder and the message", real, async (t) => {
+  const h = await start("propose-chat");
+  t.after(() => h.stop());
+  const message = `/skill:fix 167 ${"x".repeat(5_000)}`;
+  const args = { title: "Fix 167", reason: "It is filed.", folder: h.cwd, message };
+  await ask(h, [step("propose_chat", args), step("propose_chat", { ...args, folder: "here" }), step("propose_chat", { ...args, message: " " })].join("\n"));
+  const [made, folder, empty] = h.items("tool");
+  const { id, ...detail } = made.detail;
+  assert.match(id, /^[0-9a-f-]{36}$/);
+  assert.deepEqual(detail, { type: "proposal", state: "open", ...args });
+  assert.deepEqual([made.status, folder.status, empty.status], ["done", "error", "error"]);
+  assert.match(folder.output, /absolute folder path/);
+  assert.match(empty.output, /needs a first message/);
+});
+
 test("real pi: skills reach the model with their text, also two in one message, and the chat shows their names", real, async () => {
   const names = ["haiku", "limerick"];
   const h = await start("skills", Object.fromEntries(names.map((name) => [`skills/${name}/SKILL.md`, `---\nname: ${name}\ndescription: Writes a ${name}\n---\n\nWrite a ${name}.\n`])));

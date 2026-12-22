@@ -1,6 +1,7 @@
 // Timeline items → the rows the timeline draws (visual-v2.md §5, §6):
 // - consecutive tool and thinking items of one response fold into a work
-//   group (`g-<first id>`); a lone one stays a row of its own;
+//   group (`g-<first id>`); a lone one stays a row of its own, and so does
+//   each chat that the agent proposed, which waits for a click;
 // - assistant messages that only carried tool calls (no text) are hidden,
 //   and so are info notifies (the toast says it);
 // - the last assistant row of a finished run carries the run's footer
@@ -18,7 +19,7 @@ export function visible(it) {
   return true;
 }
 
-const WORK = new Set(["tool", "thinking"]);
+const isWork = (it) => it.kind === "thinking" || (it.kind === "tool" && it.detail?.type !== "proposal");
 
 // A work group's open state when the person hasn't chosen: open when a step
 // failed (the cards say what), else closed.
@@ -73,7 +74,7 @@ export function buildRows(items, state) {
     }
     if (it.kind === "assistant") (run ??= { assistants: [] }).assistants.push(it);
     if (!visible(it)) continue;
-    if (WORK.has(it.kind)) {
+    if (isWork(it)) {
       (group ??= []).push(it);
       continue;
     }
