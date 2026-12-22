@@ -73,7 +73,7 @@ async function serve(a: Args): Promise<void> {
   if (claimed.tookOver) log(`took over the claim of a host that died (pid ${claimed.tookOver.pid})`);
   const command = a.flags.get("pi")?.[0] || process.env.HERDR_CHAT_PI || "pi";
   const token = randomBytes(32).toString("hex");
-  const adapter = new PiAdapter({ cwd, command, args: a.after });
+  const adapter = new PiAdapter({ cwd, command, args: a.after, registry: { chat: chatId, stateDir } });
   log(`serve chat=${chatId} cwd=${cwd} session=${session ?? "-"} cmd=${command} pid=${process.pid}`);
 
   // Images saved by an earlier run of this chat belong to items that no longer exist.
@@ -204,17 +204,7 @@ async function withClient<T>(a: Args, fn: (c: ChatClient) => Promise<T>): Promis
   const stateDir = resolve(a.flags.get("state-dir")?.[0] ?? defaultStateDir());
   // The host may still be starting: wait for its registry entry and a welcome.
   const timeoutMs = Number(a.flags.get("timeout")?.[0] ?? "10") * 1000;
-  const t0 = Date.now();
-  let c: ChatClient;
-  for (;;) {
-    try {
-      c = await ChatClient.fromRegistry(stateDir, chatId, "cli");
-      break;
-    } catch (e) {
-      if (Date.now() - t0 > timeoutMs) throw e;
-      await new Promise((r) => setTimeout(r, 100));
-    }
-  }
+  const c = await ChatClient.waitForHost(stateDir, chatId, timeoutMs);
   try {
     return await fn(c);
   } finally {

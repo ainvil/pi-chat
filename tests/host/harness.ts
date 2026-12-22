@@ -155,7 +155,7 @@ export class Host {
     }
   }
 
-  async connect(kind = "test", o: { deltas?: boolean; view?: string } = {}): Promise<ChatClient> {
+  async connect(kind = "test", o: { deltas?: boolean; view?: string; openChat?: boolean } = {}): Promise<ChatClient> {
     const reg = readRegistry(this.stateDir, this.chat)!;
     const c = await ChatClient.connect(reg.port!, reg.token, kind, 10_000, o);
     this.clients.push(c);

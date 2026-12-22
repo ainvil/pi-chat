@@ -346,7 +346,7 @@ export class Connection {
     }
     this.link = link;
     try {
-      await link.send({ t: "hello", v: PROTOCOL, token: entry.token, client: "mod", deltas: true, view: this.view });
+      await link.send({ t: "hello", v: PROTOCOL, token: entry.token, client: "mod", deltas: true, openChat: true, view: this.view });
       let welcomed = false;
       let gap = null; // the host's protocol is too far from this chat's: it refused the chat, or the chat refuses it
       for (let texts; (texts = await link.next()) !== null; ) {

@@ -118,7 +118,7 @@ test("a confirmation that arrives together with new text: the host sends the new
   const cwd = tempDir("pich-ack-");
   const chat = new Chat({
     chat: "c-a", cwd, session: null, log: () => {},
-    adapter: new PiAdapter({ cwd, command: FAKE_PI, args: [] }), attachments: new Attachments(cwd),
+    adapter: new PiAdapter({ cwd, command: FAKE_PI, args: [], registry: { chat: "c-a", stateDir: cwd } }), attachments: new Attachments(cwd),
   });
   const sent: (string | null)[] = [];
   chat.sinks.push({ patch: () => sent.push(chat.editorTextFor("mac-a")), snapshot() {}, toast() {}, bye() {} });

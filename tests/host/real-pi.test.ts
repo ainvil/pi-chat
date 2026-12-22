@@ -336,6 +336,36 @@ test("real pi: a compaction, the user's or pi's own, shows while it runs and rep
   }
 });
 
+test("real pi: open_chat needs a view and sends the skill once through the new host", real, async (t) => {
+  const h = await start("open-chat", {
+    "skills/haiku/SKILL.md": "---\nname: haiku\ndescription: Writes a haiku\n---\n\nWrite a haiku.\n",
+    "skills/rhyme/SKILL.md": "---\nname: rhyme\ndescription: Rhymes\n---\n\nUse rhymes.\n",
+  });
+  t.after(() => h.stop());
+  const cwd = join(h.dir, "home");
+  const call = step("open_chat", { folder: cwd, message: "/skill:haiku /skill:rhyme about lakes" });
+  await ask(h, call);
+  assert.equal(h.items("tool")[0].status, "error");
+  assert.match(h.items("tool")[0].output, /no chat view is connected/i);
+
+  const a = await h.connect("mod", { openChat: true });
+  const b = await h.connect("mod", { openChat: true });
+  const result = ask(h, call);
+  const requests = () => [...a.records, ...b.records].filter((r) => r.t === "open_chat");
+  await a.waitFor(() => requests().length, 10_000, "the new tab");
+  const [tab] = requests();
+  assert.equal(tab.cwd, cwd);
+  assert.notEqual(tab.chat, h.chat);
+  const child = await start("child", {}, { dir: h.dir, chat: tab.chat, cwd });
+  t.after(() => child.stop());
+  await result;
+  assert.equal(h.items("tool")[1].status, "done", h.items("tool")[1].output);
+  await child.client.waitFor((c) => idle(c) && child.items("assistant").length, 20_000);
+  assert.equal(requests().length, 1);
+  assert.equal(child.items("user").length, 1);
+  assert.match(sentToModel(child)[0]!, /Write a haiku\.[\s\S]*Use rhymes\.[\s\S]*about lakes/);
+});
+
 test("real pi: skills reach the model with their text, also two in one message, and the chat shows their names", real, async () => {
   const names = ["haiku", "limerick"];
   const h = await start("skills", Object.fromEntries(names.map((name) => [`skills/${name}/SKILL.md`, `---\nname: ${name}\ndescription: Writes a ${name}\n---\n\nWrite a ${name}.\n`])));
