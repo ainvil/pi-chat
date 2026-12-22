@@ -3,12 +3,15 @@
 // core's commands. The settle fallback (a `get_state` probe after a quiet
 // spell) lives here because it is Pi's.
 import { execFile } from "node:child_process";
-import { basename, dirname } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
+import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import lockfile from "proper-lockfile";
+import { Minimatch } from "minimatch";
 import { PiProcess } from "./rpc.ts";
 import { withEnv } from "../../process.ts";
 import type { PiRecord, Oversized } from "./rpc.ts";
 import { contentText, echoText, countImages, imageBlocks, resultText, resultImages } from "./content.ts";
-import { describeSession, sessionDirs, readSettings } from "./sessions.ts";
+import { agentDir, describeSession, sessionDirs, tilde } from "./sessions.ts";
 import { jsonlFiles } from "../../jsonl.ts";
 import { newId } from "../../timeline.ts";
 import { EXTENSION_SENDER } from "../../sender.ts";
@@ -28,6 +31,9 @@ const typed = (text: string) => {
 
 type Rec = Record<string, any>;
 
+/** The key of the status that carries the next prompt that extension/pi-chat-suggestions.ts suggests (its SUGGESTION_KEY). */
+const SUGGESTION_KEY = "pi-chat-suggestion";
+
 /**
  * What extensions have set, asked or shown during one session change, each with the id of the session that Pi was on
  * right after that (undefined until Pi has answered). `set`: statuses, widgets, titles and questions, which the chat shows
@@ -36,7 +42,7 @@ type Rec = Record<string, any>;
  * on only once. An extension's command, which may change the session too, has no `held`: it can run for a long time,
  * and its notices show at once.
  */
-type SetUi = { ev: EventOf<"status" | "widget" | "title" | "ask">; session?: string };
+type SetUi = { ev: EventOf<"status" | "suggestion" | "widget" | "title" | "ask">; session?: string };
 type HeldUi = { ev: EventOf<"notice" | "editor_text">; session?: string; sent?: boolean };
 type ExtensionUi = { set: SetUi[]; held: HeldUi[] | null };
 
@@ -49,6 +55,8 @@ function uiKey(ev: SetUi["ev"]): string {
       return `widget:${ev.key}`;
     case "title":
       return "title";
+    case "suggestion":
+      return "suggestion";
     case "ask":
       return `ask:${ev.ask.id}`;
   }
@@ -73,22 +81,87 @@ export function mapModel(m: Rec | undefined | null): ModelInfo | null {
   };
 }
 
-/** Whether `provider/id` matches Pi's `enabledModels` patterns (globs, `:level` suffixes). */
-export function modelEnabled(patterns: unknown, provider: string, id: string): boolean {
-  if (!Array.isArray(patterns)) return false;
-  const full = `${provider}/${id}`;
-  for (const raw of patterns) {
-    if (typeof raw !== "string") continue;
-    const candidates = [raw, raw.replace(/:(off|minimal|low|medium|high|xhigh|max)$/, "")];
-    for (const p of candidates) {
-      if (p === full || p === id) return true;
-      if (p.includes("*")) {
-        const re = new RegExp("^" + p.split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$");
-        if (re.test(full) || re.test(id)) return true;
-      }
-    }
+const levelSuffix = /:(off|minimal|low|medium|high|xhigh|max)$/;
+
+type Favorite = { provider: string; modelId: string; favorite: boolean };
+
+// Unlike a settings lookup, a failed read must never become an empty file on save.
+function settingsForEdit(path: string) {
+  let settings;
+  try {
+    settings = JSON.parse(readFileSync(path, "utf8"));
+  } catch (e: any) {
+    if (e.code === "ENOENT") return {};
+    throw e;
   }
-  return false;
+  if (!settings || typeof settings !== "object" || Array.isArray(settings)) throw new Error(`Invalid settings in ${path}`);
+  return settings;
+}
+
+function modelSettings(cwd: string, args: string[]): string {
+  const flags = args.includes("--") ? args.slice(0, args.indexOf("--")) : args;
+  const trust = flags.findLast(a => ["--no-approve", "-na", "--approve", "-a"].includes(a));
+  if (trust !== "--no-approve" && trust !== "-na") {
+    const project = join(cwd, ".pi", "settings.json");
+    if (Object.hasOwn(settingsForEdit(project), "enabledModels")) return project;
+  }
+  const i = flags.lastIndexOf("--agent-dir");
+  return resolve(cwd, tilde(i < 0 ? agentDir() : flags[i + 1]!), "settings.json");
+}
+
+async function saveFavorite(path: string, models: AgentModel[], change: Favorite) {
+  mkdirSync(dirname(path), { recursive: true });
+  const release = await lockfile.lock(path, { realpath: false, retries: { retries: 4, minTimeout: 30 } });
+  try {
+    if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error(`Cannot edit linked settings: ${path}`);
+    const settings = settingsForEdit(path);
+    const patterns = editPatterns(settings.enabledModels, models, change);
+    if (patterns !== settings.enabledModels) {
+      settings.enabledModels = patterns;
+      const tmp = `${path}.${newId()}.tmp`;
+      try {
+        writeFileSync(tmp, JSON.stringify(settings, null, 2) + "\n", { flag: "wx", mode: 0o600 });
+        renameSync(tmp, path);
+      } finally { rmSync(tmp, { force: true }); }
+    }
+    return patterns;
+  } finally { await release(); }
+}
+
+const modelKey = (m: AgentModel) => `${m.provider}/${m.id}`;
+
+// Resolve a qualified reference before considering bare ids: another provider
+// can offer a model whose id is itself "openai/gpt-5".
+function scopeMatches(models: AgentModel[], patterns: string[] = []) {
+  if (!Array.isArray(patterns) || patterns.some(p => typeof p !== "string")) throw new Error("Expected enabledModels to be a list of model patterns");
+  const full = new Map(models.map(m => [modelKey(m), m]));
+  const bare = new Map<string, AgentModel[]>();
+  for (const m of models) {
+    const group = bare.get(m.id);
+    if (group) group.push(m);
+    else bare.set(m.id, [m]);
+  }
+  return patterns.map(pattern => {
+    const level = pattern.match(levelSuffix)?.[0] ?? "";
+    const base = pattern.slice(0, pattern.length - level.length);
+    const exact = full.get(pattern) ?? full.get(base);
+    let matches = exact ? [exact] : bare.get(pattern) ?? bare.get(base);
+    if (!matches && /[*?\[]/.test(base)) {
+      const glob = new Minimatch(base, { nocase: true });
+      matches = models.filter(m => glob.match(modelKey(m)) || glob.match(m.id));
+    }
+    return { pattern, level, matches: matches ?? [] };
+  });
+}
+
+function editPatterns(patterns: string[] = [], models: AgentModel[], { provider, modelId, favorite }: Favorite) {
+  const target = models.find(m => m.provider === provider && m.id === modelId);
+  if (!target) throw new Error("Model not found");
+  const entries = scopeMatches(models, patterns);
+  if (entries.some(e => e.matches.includes(target)) === favorite) return patterns;
+  if (favorite) return [...patterns, modelKey(target)];
+  return entries.flatMap(({ pattern, level, matches }) => matches.includes(target)
+    ? matches.filter(m => m !== target).map(m => modelKey(m) + level) : [pattern]);
 }
 
 /** Pi message usage in protocol form (`cost` is Pi's `cost.total`). */
@@ -498,6 +571,11 @@ export class PiAdapter {
         return;
       }
       case "setStatus":
+        // Our extension pi-chat-suggestions.ts sends the next prompt that it suggests as a status with this key.
+        if (ev.statusKey === SUGGESTION_KEY) {
+          this.emitExtensionUi({ type: "suggestion", text: typeof ev.statusText === "string" && ev.statusText.trim() ? ev.statusText.trim() : null });
+          return;
+        }
         this.emitExtensionUi({ type: "status", key: String(ev.statusKey ?? ""), text: typeof ev.statusText === "string" && ev.statusText.length ? ev.statusText : null });
         return;
       case "setWidget":
@@ -761,14 +839,25 @@ export class PiAdapter {
     describe: describeSession,
   };
 
-  async listModels(): Promise<AgentModel[]> {
+  listModels() { return this.modelsWithFavorites(); }
+
+  setFavorite(change: Favorite) { return this.modelsWithFavorites(change); }
+
+  private async modelsWithFavorites(change?: Favorite): Promise<AgentModel[]> {
     const d = (await this.require().request("get_available_models", {}, 30_000)) as Rec;
-    const enabled = readSettings(this.opts.cwd).enabledModels;
     const list = Array.isArray(d?.models) ? d.models : [];
-    return list.map((m: Rec) => ({
-      provider: String(m.provider), id: String(m.id), name: String(m.name ?? m.id), reasoning: m.reasoning === true,
-      enabled: modelEnabled(enabled, String(m.provider), String(m.id)),
+    const models: AgentModel[] = list.map((m: Rec) => ({
+      provider: String(m.provider), id: String(m.id), name: String(m.name ?? m.id), reasoning: m.reasoning === true, enabled: false,
     }));
+    try {
+      const path = modelSettings(this.opts.cwd, this.opts.args);
+      const patterns = change ? await saveFavorite(path, models, change) : settingsForEdit(path).enabledModels;
+      for (const { matches } of scopeMatches(models, patterns)) for (const m of matches) m.enabled = true;
+    } catch (e) {
+      // A broken settings file must not prevent picking a model, but never overwrite it.
+      if (change) throw e;
+    }
+    return models;
   }
 
   /** Read at start and on a session change. */

@@ -23,7 +23,7 @@
 //   enlarge:chip:<i>, chip-x:<i> (a composer image chip's thumbnail and ✕),
 //   widget:<key>, status:hide|show:<key>, queue:edit|move|remove:<message id> (a queued row),
 //   status:toggle-hidden, statuses (the +N popover),
-//   handoff:return|show|close|cancel (the hand-off banner), conflict:go|take
+//   handoff:return|show|close|cancel (the hand-off banner), busy:open|restart|cancel (a terminal still open), conflict:go|take
 
 import { View, div } from "gpui-kit";
 import { fps_monitor } from "gpui-fps";
@@ -35,12 +35,13 @@ import { bare, machineOf, qualify } from "./machine.js";
 import { getDoc, hideHost, locate } from "./hostpane.js";
 import { SHORTCUTS, actionName, chordOf, errors as keyErrors, keyHint, loadShortcuts, shortcuts, withKey } from "./shortcuts.js";
 import { keepKeys } from "./keymap.js";
-import { Connection, NotTaken, protocolGap, readConfig, readRegistry, registeredHost, runsHost, serverState } from "./connection.js";
+import { Connection, NotTaken, loadSizes, protocolGap, readConfig, readRegistry, registeredHost, runsHost, serverState } from "./connection.js";
 import { Store } from "./store.js";
 import { Timeline } from "./timeline.js";
 import { lineOf, row, toolOutput } from "./cards.js";
 import { buildRows, defaultOpen, groupCards } from "./rows.js";
 import { space } from "./space.js";
+import { boxPx, sizes, textPx } from "./sizes.js";
 import { branchChip, emptyState, footerControls, queueChips, queueLabels, widgetTray } from "./chrome.js";
 import { openFile } from "./files.js";
 import { linkTarget } from "./links.js";
@@ -57,7 +58,6 @@ import { Copies, sweepCopies } from "./copies.js";
 import { putClipboardImage, putFile } from "./uploads.js";
 import { MOD, alpha, baseName, hcOutput, homeRel, icon, message, monoFont, plural, relTime, spansText, skillsOf, uiScale, spinner, tildePath, typedText } from "./util.js";
 
-const COL_MAX = 800;
 const TIMELINE_MIN = 120; // px of chat a tall dialog card leaves on screen (its list scrolls instead)
 const FAST_MS = 10_000; // how long a new chat or host is polled fast (100 ms) for its place and its host's hiding
 const APP_READ_AFTER_ECHO = 380; // ms from seeing a label echo to just before the app's next read (beforeAppRead)
@@ -73,6 +73,7 @@ const modelTab = (p) => p.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCa
 export default class HerdrChat extends View {
   init(_props, cx) {
     const p = props() ?? {};
+    this.readSizes(cx);
     if (p.viewer) {
       // An enlarged image or diagram, opened by a chat as an overlay (viewer.js: zoom and pan).
       this.viewer = new Viewer(p.viewer, cx);
@@ -92,6 +93,7 @@ export default class HerdrChat extends View {
     this.dialog = new DialogCard((cx) => { this.debug?.mark(); cx?.notify(); }, () => this.composer.focus());
     this.picker = null;
     this.handoff = null;
+    this.busyTui = null;
     this.transcript = false;
     this.flashText = null;
     this.ops = [];
@@ -107,6 +109,7 @@ export default class HerdrChat extends View {
     this.outputViews = new Map(); // tool item id → {entity, src}: an open tool card's output (codeview.js OutputView)
     this.codeSel = new Map(); // view key ("<item>:<block>", "out:<tool id>") → its LineSelect (selection.js): the E2E's pi-chat.codesel
     this.uid = `v${++VIEWS}`;
+    this.sizes = sizes(); // those that its retained views were last drawn with (takeSizes)
     owners.set(this.uid, this);
     this.copies = new Copies({ chat: this.chat, log: (m) => this.log(m), onChange: (cx) => { this.debug.mark(); cx.notify(); } });
     this.uploading = new Set(); // the dropped files on their way to the chat's server whose path the message gets: {name}
@@ -176,6 +179,26 @@ export default class HerdrChat extends View {
     });
     this.composer.focus();
     cx.timer.after(400, () => this.composer.focus());
+  }
+
+  // The sizes from settings.json, read when the chat opens and on each welcome, like the updater's config.
+  readSizes(cx) {
+    cx.spawn(async (cx) => {
+      const ignored = await loadSizes();
+      if (!this.chat) return cx.notify(); // the viewer, or the bar over Pi's terminal
+      for (const key of ignored) this.log(`settings.json: can't use ${key}`);
+      this.takeSizes(cx);
+    });
+  }
+
+  // Every chat takes the sizes that one of them read: its finished code and output, which redraw
+  // only when told, with the rest.
+  takeSizes(cx) {
+    if (this.sizes === sizes()) return;
+    this.sizes = sizes();
+    for (const { entity } of [...this.codeViews.values(), ...this.outputViews.values()]) cx.notify(entity);
+    this.debug.mark();
+    cx.notify();
   }
 
   log(m) {
@@ -354,6 +377,7 @@ export default class HerdrChat extends View {
   }
 
   tick(cx) {
+    this.takeSizes(cx);
     if (!this.findPlace()) this.lookupPlace(cx);
     this.applyZoom();
     if (this.store.loaded) this.renameTab();
@@ -850,6 +874,7 @@ export default class HerdrChat extends View {
 
   onRecord(rec, cx) {
     if (rec.t === "welcome") {
+      this.readSizes(cx);
       cx.spawn(async (cx) => {
         const note = await this.updater.onWelcome(rec, this.healing?.oldPid);
         if (note) this.flash(note, cx);
@@ -892,6 +917,8 @@ export default class HerdrChat extends View {
     const s = this.store.state;
     this.dialog.sync(s.dialog);
     this.composer.dialogKeys = s.dialog?.method === "select" || s.dialog?.method === "confirm";
+    // The host drops a suggestion when a run starts: the next one shows, even with the same text as one typed over.
+    if (!s.suggestion) this.composer.dropped = null;
     if (s.editorText != null && s.editorText !== this.editorAcked) {
       // The host piles up text until it is acknowledged: only what this view hasn't added yet goes in.
       const added = this.editorAcked && s.editorText.startsWith(`${this.editorAcked}\n\n`) ? s.editorText.slice(this.editorAcked.length + 2) : s.editorText;
@@ -1335,26 +1362,48 @@ export default class HerdrChat extends View {
   openModelPicker(cx) {
     cx.spawn(async (cx) => {
       try {
-        const d = await this.req("models", {}, cx);
-        const cur = this.store.state.model;
-        const models = [...(d?.models ?? [])].sort((a, b) => Number(Boolean(b.enabled)) - Number(Boolean(a.enabled)));
-        const rows = (provider) => models.filter((m) => !provider || m.provider === provider)
-          .map((m) => ({ value: `${m.provider}/${m.id}`, label: m.name || m.id, detail: `${m.provider}/${m.id}${m.enabled ? "" : " · not enabled"}`, current: cur && cur.provider === m.provider && cur.id === m.id, m }));
-        // One tab per provider, after All, so a model is picked from one account at a
-        // time. In id order: the agent lists its models in no order the tabs can keep.
-        const providers = [...new Set(models.map((m) => m.provider))].sort();
-        const tabs = [{ label: "All", provider: null }, ...providers.map((p) => ({ label: modelTab(p), provider: p }))];
-        const picker = new Picker("model", "Model", rows(null), (it, cx) => {
+        const { models } = await this.req("models", {}, cx);
+        const picker = new Picker("model", "Model", [], (it, cx) => {
           this.closePicker(cx);
           this.fire("set_model", { provider: it.m.provider, modelId: it.m.id }, cx);
-        }, {
-          hint: keyHint("model"),
-          scopes: providers.length < 2 ? null
-            : {
-              labels: tabs.map((x) => x.label), index: 0,
-              onChange: (i, cx) => { picker.setItems(rows(tabs[i].provider), {}, cx); this.debug.mark(); },
-            },
-        });
+        }, { hint: keyHint("model") });
+        // Keep the current tab when the first or last star changes the tab order.
+        let scope = models.some(m => m.enabled) ? "" : null; // "" favorites, null all, otherwise provider id
+        const refresh = (models, cx) => {
+          const cur = this.store.state.model;
+          models = [...models].sort((a, b) => Number(Boolean(b.enabled)) - Number(Boolean(a.enabled)));
+          const providers = [...new Set(models.map(m => m.provider))].sort();
+          const tabs = [null, ...(providers.length > 1 ? providers : [])];
+          if (models.some(m => m.enabled)) tabs.unshift("");
+          if (!tabs.includes(scope)) scope = null;
+          const show = (i, cx) => {
+            scope = tabs[i];
+            const rows = models.filter(m => scope === "" ? m.enabled : !scope || m.provider === scope)
+              .map(m => ({ value: `${m.provider}/${m.id}`, label: m.name || m.id, detail: `${m.enabled ? "★ " : ""}${m.provider}/${m.id}`, current: cur?.provider === m.provider && cur.id === m.id, m }));
+            picker.setItems(rows, {}, cx);
+            this.debug.mark();
+          };
+          picker.scopes = tabs.length === 1 ? null : {
+            labels: tabs.map(p => p === "" ? "Favorites" : p ? modelTab(p) : "All"), index: tabs.indexOf(scope), onChange: show,
+          };
+          show(tabs.indexOf(scope), cx);
+        };
+        refresh(models, cx);
+        let saving = false;
+        picker.onFavorite = (cx) => {
+          const m = picker.items()[picker.sel]?.m;
+          if (!m) return;
+          if (saving) return this.flash("Still saving the last favorite. Try again shortly.", cx);
+          saving = true;
+          cx.spawn(async cx => {
+            try {
+              const d = await this.req("set_favorite", { provider: m.provider, modelId: m.id, favorite: !m.enabled }, cx);
+              if (this.picker === picker) { refresh(d.models, cx); cx.notify(); }
+            } catch (e) {
+              this.flash(`favorite: ${message(e)}`, cx);
+            } finally { saving = false; }
+          });
+        };
         this.openPicker(picker, cx);
       } catch (e) {
         this.flash(`models: ${message(e)}`, cx);
@@ -1479,6 +1528,7 @@ export default class HerdrChat extends View {
     else if (a === "pichat_down" && m) this.composer.moveSel(1);
     else if (a === "pichat_enter" && m) return this.pickMenu(null, cx);
     else if (a === "pichat_tab" && m) return this.pickMenu(null, cx, { complete: true });
+    else if (a === "pichat_tab") this.composer.takeSuggestion();
     else if (a === "pichat_up") this.composer.recall(this.store.sentPrompts(), -1);
     else if (a === "pichat_down") this.composer.recall(this.store.sentPrompts(), 1);
     else if (a === "pichat_enter") this.send(cx);
@@ -1721,6 +1771,9 @@ export default class HerdrChat extends View {
       case "handoff:show": return this.showHandoff(cx);
       case "handoff:close": return this.closeTui(cx);
       case "handoff:cancel": this.confirmClose = null; break;
+      case "busy:open": return this.openBusyTui(cx);
+      case "busy:restart": return this.restartBusyTui(cx);
+      case "busy:cancel": this.busyTui = null; break;
       case "conflict:go": return this.goToConflict(cx);
       case "conflict:take": return this.fire("take_over", {}, cx);
       case "statuses": return this.setStatusesOpen(!this.statusesOpen, cx);
@@ -1889,6 +1942,16 @@ export default class HerdrChat extends View {
     this.debug.mark();
     cx.spawn(async (cx) => {
       try {
+        // The terminal's name is taken while it runs, as when another computer opened it: the person opens or ends it.
+        const busy = await this.busyTerminal(machine);
+        if (busy) {
+          this.handoff = null;
+          this.busyTui = { terminal: busy.address, name: busy.labels?.["pi-chat.tui.command"] ?? null, retry: [mode, name, utilityArgv, input] };
+          this.log(`/${name}: ${busy.address} still runs`);
+          this.debug.mark();
+          cx.notify();
+          return;
+        }
         const cfg = await readConfig(machine);
         // The TUI's command: the adapter's (`pi --session <file>`). The
         // person's settings `pi.tui` replaces the program, keeping its arguments.
@@ -1901,7 +1964,7 @@ export default class HerdrChat extends View {
         } else argv = prog ? withProgram(utilityArgv, prog) : [...utilityArgv];
         // No herdr.space/tab labels: no pane, so the layout and the chat's tab stay as they are.
         const out = await hcOutput("run", ...(machine ? ["--on", machine] : []), "--bg", "--json", "--no-parent", "--name", `chat-tui-${this.chat}`, "--cwd", this.cwd ?? this.store.state.cwd ?? "/",
-          "--label", `pi-chat.tui=${this.chat}`, "--", ...argv);
+          "--label", `pi-chat.tui=${this.chat}`, "--label", `pi-chat.tui.command=${name}`, "--", ...argv);
         this.handoff.terminal = JSON.parse(out).address;
         this.handoff.argv = argv;
         this.log(`handoff ${name}: ${argv.join(" ")} in ${this.handoff.terminal}`);
@@ -1921,6 +1984,51 @@ export default class HerdrChat extends View {
     });
   }
 
+  // The live terminal named chat-tui-<chat> on the chat's machine, as hc says, or null. If hc can't tell, `hc run` says what is wrong.
+  async busyTerminal(machine) {
+    try {
+      const t = JSON.parse(await hcOutput("get", qualify(machine, `chat-tui-${this.chat}`), "--json"));
+      return t.state === "live" ? { ...t, address: qualify(machine, t.address) } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // A terminal still open: Open it shows it here, as if this computer had started it.
+  openBusyTui(cx) {
+    const h = this.busyTui;
+    this.busyTui = null;
+    if (!h || this.handoff) return;
+    // The host's hand-off goes on without this computer; it resumes by itself when the terminal ends.
+    const reported = h.terminal === this.reportedTerminal();
+    const name = h.name ?? (reported ? "tui" : null);
+    this.handoff = { mode: reported ? "session" : "utility", name, terminal: h.terminal, at: Date.now(), overlay: null, reported };
+    this.log(`handoff ${name ?? "?"}: opened ${h.terminal}`);
+    this.openTermDialog();
+    this.debug.mark();
+    cx.notify();
+  }
+
+  // A terminal still open: End it and start again ends it, then starts what the person asked for.
+  restartBusyTui(cx) {
+    const h = this.busyTui;
+    this.busyTui = null;
+    if (!h) return;
+    this.debug.mark();
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        // The command `hc kill` returns once the terminal has ended, so its name is free again.
+        await hcOutput("kill", h.terminal, "--json");
+      } catch (e) {
+        if (e.kind !== "not_found") return this.flash(`/${h.retry[1]}: ${message(e)}`, cx);
+      }
+      this.log(`ended ${h.terminal}`);
+      const [mode, name, argv, input] = h.retry;
+      this.startHandoff(mode, name, cx, argv, input);
+    });
+  }
+
   // The terminal that the host says the hand-off is in, as this computer names it: the host leaves its server's name out.
   reportedTerminal() {
     return qualify(this.conn.machine, this.store.state.handoff?.terminal) ?? null;
@@ -1937,9 +2045,9 @@ export default class HerdrChat extends View {
     const reported = this.reportedTerminal();
     const h = this.handoff ?? (reported ? { mode: "session", name: "tui", terminal: reported } : null);
     if (!h?.terminal) return;
-    const termbar = { terminal: h.terminal, mode: h.mode, title: h.name === "tui" ? "Pi · terminal UI" : `Pi · /${h.name}` };
+    const termbar = { terminal: h.terminal, mode: h.mode, title: h.name === "tui" ? "Pi · terminal UI" : h.name ? `Pi · /${h.name}` : "Pi · terminal" };
     h.overlay = openOverlay({ kind: "dialog", modal: true, width: 0.86, height: 0.86, layout: { type: "column", children: [
-      { type: "block", size: { px: 40 }, content: { mod: MOD, props: { termbar } } },
+      { type: "block", size: { px: boxPx(40) }, content: { mod: MOD, props: { termbar } } },
       { type: "block", content: { terminal: h.terminal } },
     ] } });
     if (!this.handoff) this.handoff = { ...h, at: Date.now(), seen: true, reported: true };
@@ -2070,13 +2178,13 @@ export default class HerdrChat extends View {
         ...(it.kind === "notice" ? { level: it.level, text: (it.text ?? "").slice(0, 200), source: it.source ?? null } : {}) })),
       hasOlder: this.store.hasOlder, held: this.store.held, loadingOlder: this.loadingOlder || Boolean(this.olderWanted),
       expanded: [...this.expanded], full: [...this.full.keys()],
-      sticky: this.timeline.sticky, top: Math.round(this.timeline.top), viewH: this.timeline.viewH, scale: uiScale(), rowsAt: this.timeline.rowsAt(), shown: this.timeline.shown,
-      composer: { text: this.composer.value, pills: this.composer.tokens().map((x) => ({ ...x.range, id: x.token.id, label: x.token.label ?? null })), cursor: this.composer.cursor, message: this.composer.message(), chips: this.composer.chips.map((c) => c.path), pending: this.composer.chips.filter((c) => c.pending).length, chipImages: this.composer.chips.map((c) => homeRel(c.path, appHome())), chipSizes: this.composer.chips.map((c) => c.size), chipsDrawn: this.composer.drawn, focused: this.composer.focused, context: this.composer.context(), history: this.composer.history ? this.composer.history.i : null },
+      sticky: this.timeline.sticky, top: Math.round(this.timeline.top), viewH: this.timeline.viewH, scale: uiScale(), sizes: sizes(), rowsAt: this.timeline.rowsAt(), shown: this.timeline.shown,
+      composer: { text: this.composer.value, pills: this.composer.tokens().map((x) => ({ ...x.range, id: x.token.id, label: x.token.label ?? null })), cursor: this.composer.cursor, message: this.composer.message(), chips: this.composer.chips.map((c) => c.path), pending: this.composer.chips.filter((c) => c.pending).length, chipImages: this.composer.chips.map((c) => homeRel(c.path, appHome())), chipSizes: this.composer.chips.map((c) => c.size), chipsDrawn: this.composer.drawn, focused: this.composer.focused, context: this.composer.context(), suggestion: this.composer.shownSuggestion(), history: this.composer.history ? this.composer.history.i : null },
       menu: m ? { kind: m.kind, query: m.query, start: m.start ?? null, sel: m.sel, top: m.top ?? 0, count: m.items.length,
         items: m.items.slice(0, 12).map((x) => (typeof x === "string" ? x : x.name)) } : null,
       picker: this.picker ? pickerDump(this.picker) : null,
       closedBy: this.closedBy ?? null, footerTier: this.footerTier, footerStatuses: this.footerStatuses, bottomH: this.bottomH ?? null, queueLabels: queueLabels(s).map((x) => x[0]), byeAt: this.byeAt ?? null,
-      handoff: this.handoff, transcript: this.transcript, hostHandoff: s.handoff ?? null, conflict: s.conflict ?? null,
+      handoff: this.handoff, busyTui: this.busyTui, transcript: this.transcript, hostHandoff: s.handoff ?? null, conflict: s.conflict ?? null,
       confirmClose: Boolean(this.confirmClose),
       placeFrom: this.placeFrom, placeError: this.placeError ?? null, healed: this.healed ?? 0,
       hostHidden: this.hide?.hidden ?? null, hostNodePane: this.hide?.pane ?? null, hostNodeTab: this.hide?.tab ?? null, hideWrites: this.hide?.writes.length ?? 0, hideWaits: this.hide?.waits ?? 0, hidePhased: this.phased ?? 0, hideUnphased: this.unphased ?? 0,
@@ -2098,7 +2206,7 @@ export default class HerdrChat extends View {
       rows: space(rows).map((r) => ({ id: r.id, kind: r.kind, gap: r.gap, slot: r.slot, ...(r.kind === "group" ? group(r) : {}),
         ...(r.footer ? { footer: r.footer } : {}), ...(r.kind === "item" ? { item: r.item.kind } : {}) })),
       activity: this.activity(), lastCopy: this.lastCopy ?? null,
-      codeViews: [...this.codeViews.keys()], codeBlocks: [...this.codeSel].map(([key, v]) => ({ key, linesW: Math.round(v.linesW), viewW: Math.round(v.viewW), sel: v.sel, focused: Boolean(v.focus?.is_focused?.()) })), lastOpen: this.lastOpen ?? null, editorTerm: this.editorTerm ?? null,
+      codeViews: [...this.codeViews.keys()], codeBlocks: [...this.codeSel].map(([key, v]) => ({ key, linesW: Math.round(v.linesW), lineH: v.lineH, viewW: Math.round(v.viewW), sel: v.sel, focused: Boolean(v.focus?.is_focused?.()) })), lastOpen: this.lastOpen ?? null, editorTerm: this.editorTerm ?? null,
       statusesShown: this.visibleStatuses().map((x) => x.key), statusesHidden: this.prefs.hiddenStatuses, footerChips: this.footerChips, branch: this.branchShown,
       update: { ...this.updater.dump(this.conn.welcome), healing: this.healing ?? null },
       widgetsOpen: this.prefs.widgetsOpen, themeSent: Boolean(this.themeSent), themeOk: this.themeOk ?? null,
@@ -2124,11 +2232,11 @@ export default class HerdrChat extends View {
     // buttons: [[id, label, control]] (the first is the main one). A long text scrolls, so
     // the composer stays on screen in a chat that is at least about 490 px high.
     const row = (color, iconEl, text, buttons = []) => h_flex().w_full().px(12).py(8).gap(10).items_center().rounded(10).border_1()
-      .border_color(alpha(color, 0.35)).bg(alpha(color, 0.08)).text_size(12.5).text_color(t.foreground)
+      .border_color(alpha(color, 0.35)).bg(alpha(color, 0.08)).text_size(textPx(12.5)).text_color(t.foreground)
       .child(iconEl.text_color(color)).child(div().id("banner-text").flex_1().min_w(0).max_h(240).overflow_y_scroll().child(text))
-      .children(buttons.map(([id, label, what], i) => h_flex().id(id).flex_none().h(26).px(10).items_center().rounded(6).cursor_pointer()
+      .children(buttons.map(([id, label, what], i) => h_flex().id(id).flex_none().h(boxPx(26)).px(10).items_center().rounded(6).cursor_pointer()
         .bg(i === 0 ? t.solid : t.raised).text_color(i === 0 ? t.solid_foreground : t.foreground)
-        .border_1().border_color(i === 0 ? t.solid : t.input).text_size(12).hover((x) => x.opacity(0.85))
+        .border_1().border_color(i === 0 ? t.solid : t.input).text_size(textPx(12)).hover((x) => x.opacity(0.85))
         .on_click((_e, cx) => this.control(what, cx)).child(label)));
     const restart = (label) => [["banner-btn", label, "restart"]];
     if (c.status === "stopped" && this.byeAt) return row(t.muted, icon("info", 13), "This chat was closed: its session moved to another chat (Take over there).", restart("Reopen here"));
@@ -2144,6 +2252,11 @@ export default class HerdrChat extends View {
     if (c.status === "connecting" && !this.store.loaded) return row(t.muted, spinner(12), c.error ? `Connecting… (${c.error})` : "Connecting…");
     if (c.status === "reconnecting" || c.status === "connecting") return row(t.blocked, spinner(12), "Reconnecting…");
     if (s.phase === "exited" || s.phase === "error") return row(t.ansi1, icon("alert", 13), s.error ?? "Pi exited", restart("Restart Pi"));
+    if (this.busyTui) {
+      const what = this.busyTui.name === "tui" ? "Pi's terminal UI" : this.busyTui.name ? `Pi's /${this.busyTui.name}` : "Pi's terminal";
+      return row(t.blocked, icon("terminal", 13), `${what} is still open, maybe from another computer. /${this.busyTui.retry[1]} can start once it ends.`,
+        [["busy-open", "Open it", "busy:open"], ["busy-restart", "End it and start again", "busy:restart"], ["busy-cancel", "Cancel", "busy:cancel"]]);
+    }
     if (s.phase === "handoff") {
       if (this.confirmClose) return row(t.blocked, icon("terminal", 13), "Close Pi's terminal UI? What it's doing there stops.",
         [["handoff-close", "Close it", "handoff:close"], ["handoff-cancel", "Cancel", "handoff:cancel"]]);
@@ -2188,9 +2301,9 @@ export default class HerdrChat extends View {
     return { text: "Working", since: null };
   }
 
-  // The one column everything shares: ≤ 800 px, centered, 24 px padding (12 below 600 px).
+  // The one column everything shares: at most sizes.js columnWidth, centered, 24 px padding (12 below 600 px).
   column(el) {
-    return div().w_full().flex().justify_center().child(el.w_full().max_w(COL_MAX).px(this.pad()));
+    return div().w_full().flex().justify_center().child(el.w_full().max_w(sizes().columnWidth).px(this.pad()));
   }
 
   // The widths the chat was laid out at, newest last (the E2E counts a split's reflows).
@@ -2210,7 +2323,7 @@ export default class HerdrChat extends View {
   }
 
   colW() {
-    return Math.min(COL_MAX, this.width || COL_MAX) - 2 * this.pad();
+    return Math.min(sizes().columnWidth, this.width || sizes().columnWidth) - 2 * this.pad();
   }
 
   ctx(t) {
@@ -2274,13 +2387,15 @@ export default class HerdrChat extends View {
       : menuView(this.composer.menu, t, { onPick: (i, cx) => this.pickMenu(i, cx), onWheel: (dy, cx) => this.wheel(dy, cx),
         onOutside: (cx) => this.outside(cx), keys: (name) => this.slashKey(name) });
     const working = this.store.working();
+    // A suggestion for the next prompt waits while a run works: the host drops it when the next run starts.
+    this.composer.suggestion = working ? null : s.suggestion ?? null;
     const footer = footerControls(this, t, { width: this.colW() - 50 });
     const keyName = (a, plain) => (chordOf(a) === "enter" ? plain : keyHint(a));
     const sendKey = keyName("steer", "Enter");
     const followKey = keyName("followUp", null);
     const hintText = this.flashText?.text ?? (s.dialog ? "Answer above · Esc cancels" : working
       ? [sendKey && `${sendKey} steers`, followKey && `${followKey} after this run`, "Esc stops"].filter(Boolean).join(" · ")
-      : this.composer.focused && !this.composer.value ? [sendKey && `${sendKey} sends`, "Shift+Enter new line", "/ commands", "@ files"].filter(Boolean).join(" · ") : null);
+      : this.composer.focused && !this.composer.value ? [this.composer.shownSuggestion() && "Tab takes the suggestion", sendKey && `${sendKey} sends`, "Shift+Enter new line", "/ commands", "@ files"].filter(Boolean).join(" · ") : null);
     const composer = Popup.new("composer-anchor", this.composer.view(t, { ...c, working, footer, action: (a, cx) => this.action(a, cx) }))
       .anchor("bottom_left").w_full()
       .when(Boolean(menu), (e) => e.content(div().w(this.colW()).pb(8).child(menu)));
@@ -2292,10 +2407,10 @@ export default class HerdrChat extends View {
       .child(composer)
       .children([widgetTray(this, below, t)].filter(Boolean))
       // The hint line, and the branch at its right end.
-      .child(h_flex().h(16).px(6).gap(10).items_center()
-        .child(div().flex_1().min_w(0).text_size(11).truncate().text_color(this.flashText ? t.blocked : t.dim).child(hintText ?? ""))
+      .child(h_flex().h(boxPx(16)).px(6).gap(10).items_center()
+        .child(div().flex_1().min_w(0).text_size(textPx(11)).truncate().text_color(this.flashText ? t.blocked : t.dim).child(hintText ?? ""))
         .children([branchChip(this, t, { width: this.colW() })].filter(Boolean)));
-    let root = v_flex().id("herdr-chat").key_context("PiChat").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
+    let root = v_flex().id("herdr-chat").key_context("PiChat").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(textPx(13))
       .on_size_change((sz, cx) => { if (Math.abs(sz.width - this.widthPt) > 0.5) { this.widthPt = sz.width; this.sized(this.width); cx.notify(); } })
       .on_drop((e, cx) => this.drop(e.paths ?? [], cx))
       .children(banner ? [div().flex_none().pt(10).child(this.column(div().child(banner)))] : []);
@@ -2312,7 +2427,7 @@ export default class HerdrChat extends View {
     }
     const timeline = this.timeline.view(rows, (r) => this.column(row(r, c)), {
       onNearTop: () => this.wantOlder(),
-      thumb: alpha(t.muted, 0.35),
+      thumb: alpha(t.muted, 0.35), sizes: sizes(),
     });
     return this.hud(root
       // min_h: a dialog card taller than the chat gives way first (its list scrolls), and the chat keeps
@@ -2320,15 +2435,15 @@ export default class HerdrChat extends View {
       .child(div().relative().flex_1().min_h(TIMELINE_MIN).flex().flex_col()
         .child(timeline)
         // Scrolled up: a band of background at the bottom edge, so ↓ Latest sits on it, never on text.
-        .when(!this.timeline.sticky, (e) => e.child(div().absolute().bottom(0).left(0).right(0).h(16).bg(alpha(t.background, 0.92)))))
+        .when(!this.timeline.sticky, (e) => e.child(div().absolute().bottom(0).left(0).right(0).h(boxPx(16)).bg(alpha(t.background, 0.92)))))
       // ↓ Latest sits on the timeline's bottom edge, over the gap above the composer, not the text.
       // pt: room between the last output and the composer (feedback row 5)
       // It shrinks to the chat's height when a dialog card is taller than that (many or long
       // options): the card's list scrolls (dialogs.js), and the composer stays on screen.
       .child(div().relative().flex_shrink_1().min_h(0).flex().flex_col().pt(20).pb(6).child(this.column(bottom).min_h(0))
         .when(!this.timeline.sticky, (e) => e.child(div().absolute().top(-14).left(0).right(0).flex().justify_center()
-          .child(h_flex().id("latest").h(26).px(11).gap(6).items_center()
-            .rounded(13).bg(t.popover).border_1().border_color(t.input).text_size(12).text_color(t.foreground).cursor_pointer().shadow_md()
+          .child(h_flex().id("latest").h(boxPx(26)).px(11).gap(6).items_center()
+            .rounded(13).bg(t.popover).border_1().border_color(t.input).text_size(textPx(12)).text_color(t.foreground).cursor_pointer().shadow_md()
             .hover((x) => x.bg(t.hover)).on_click((_e, cx) => this.control("latest", cx))
             .child(icon("arrow-down", 12)).child("Latest"))))));
   }

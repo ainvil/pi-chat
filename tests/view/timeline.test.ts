@@ -17,8 +17,12 @@ class Pane {
   width = 700;
   height = 600;
   zoom = 1;
+  /** The size of the text: only the rows with an odd number of lines are text. */
+  sizes = { textSize: 15 };
   private drawnWidth = 0;
   private ids = 0;
+  /** The size that each row on the screen last reported: as in Herdr, it reports only another one. */
+  private reported = new Map<string, string>();
   private roll: (n: number) => number;
   readonly timeline = new Timeline("timeline", () => this.zoom);
 
@@ -32,20 +36,23 @@ class Pane {
   }
 
   heightOf(row: Row): number {
-    return 20 * Math.max(row.lines, Math.ceil((row.chars * 7) / this.width));
+    const k = row.lines % 2 ? this.sizes.textSize / 15 : 1;
+    return 20 * k * Math.max(row.lines, Math.ceil((row.chars * 7 * k) / this.width));
   }
 
   /** Draws until nothing changes any more, and returns the rows as a person then sees them. */
   draw(): Place[] {
     for (let frame = 0; frame < 50; frame++) {
       const redraws = app.redraws;
-      const screen = new Screen(this.timeline.view(this.rows, () => element("row")));
+      const screen = new Screen(this.timeline.view(this.rows, () => element("row"), { sizes: this.sizes }));
       const size = (height: number) => ({ width: this.width * this.zoom, height: height * this.zoom });
       screen.all((el) => el.props.id === "timeline")[0]!.el.handlers.on_size_change!(size(this.height), cx);
       if (this.drawnWidth !== this.width) cx.notify(); // the chat around it does that (main.js)
       this.drawnWidth = this.width;
       const drawn = screen.all((el) => /^row-/.test(String(el.props.id))).map(({ el, around }) => ({ el, column: around.at(-1)!, row: this.byId(String(el.props.id).slice(4)) }));
-      for (const { el, row } of drawn) el.handlers.on_size_change!(size(this.heightOf(row)), cx);
+      const before = this.reported;
+      this.reported = new Map(drawn.map(({ row }) => [row.id, JSON.stringify(size(this.heightOf(row)))]));
+      for (const { el, row } of drawn) if (before.get(row.id) !== this.reported.get(row.id)) el.handlers.on_size_change!(size(this.heightOf(row)), cx);
       if (app.redraws !== redraws) continue;
       const { top, bottom } = drawn[0]!.column.props as { top?: number; bottom?: number };
       let edge = top ?? this.height - bottom! - drawn.reduce((sum, { row }) => sum + this.heightOf(row), 0);
@@ -121,5 +128,32 @@ test("the rows drawn fill the pane, wherever a person scrolls", () => {
     if (pane.total < pane.height) continue;
     assert.ok(places[0]!.top <= 1 && places.at(-1)!.bottom >= pane.height - 1, `${name}: rows from ${places[0]!.top} to ${places.at(-1)!.bottom}`);
     places.slice(1).forEach((place, i) => assert.equal(place.top, places[i]!.bottom, name));
+  }
+});
+
+test("another text size: the newest stays in view at the bottom, and scrolled up, what a person reads stays where it is", () => {
+  for (let seed = 1; seed <= 400; seed++) {
+    const roll = dice(seed);
+    const pane = new Pane(roll);
+    pane.rows = Array.from({ length: 1 + roll(80) }, () => pane.row());
+    pane.draw();
+    for (let step = 1; step <= 10; step++) {
+      const name = `run ${seed}, step ${step}`;
+      if (roll(4)) pane.timeline.scrollBy(roll(3_000) - 1_000);
+      const before = pane.draw();
+      const atBottom = pane.timeline.sticky;
+      pane.sizes = { textSize: 10 + roll(15) };
+      const after = pane.draw();
+      if (pane.total >= pane.height) assert.ok(after[0]!.top <= 1 && after.at(-1)!.bottom >= pane.height - 1, `${name}: rows from ${after[0]!.top} to ${after.at(-1)!.bottom}`);
+      if (atBottom) {
+        assert.equal(after.at(-1)!.id, pane.rows.at(-1)!.id, name);
+        continue;
+      }
+      // Not where one long message covers most of the pane: as it shrinks, rows above it come into view, and shrink too.
+      const read = before.find((x) => x.top >= 0 && x.top < pane.height / 2);
+      const now = after.find((x) => x.id === read?.id);
+      const atAnEnd = pane.timeline.sticky || pane.timeline.top === 0 || pane.timeline.top >= pane.timeline.total - pane.height - 2;
+      if (read && !atAnEnd) assert.ok(now && Math.abs(now.top - read.top) <= 1, `${name}: ${read.id} moved from ${read.top} to ${now?.top}`);
+    }
   }
 });

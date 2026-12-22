@@ -9,6 +9,8 @@
 //   PiChatEmpty    nothing typed (or a recalled prompt): ↑ ↓ walk history
 //   PiChatComposer text typed: Enter sends (steers while working), Alt+Enter
 //                  queues a follow-up, Shift+Enter is a newline
+// Around them, PiChatSuggestion while the empty composer shows a suggestion
+// for the next prompt: Tab puts it in.
 // Esc is ours in all of them.
 
 import { div } from "gpui-kit";
@@ -17,6 +19,7 @@ import { alpha, baseName, fileChip, icon, spinner, thumbnail } from "./util.js";
 import { follow } from "./menus.js";
 import { keyHint } from "./shortcuts.js";
 import { PLATFORM } from "./platform.js";
+import { boxPx, textPx } from "./sizes.js";
 
 const CONTEXTS = ["PiChatMenu", "PiChatEmpty", "PiChatComposer"];
 export const ACTIONS = ["pichat_enter", "pichat_up", "pichat_down", "pichat_tab", "pichat_escape"];
@@ -39,6 +42,8 @@ export function bindComposerKeys(cx) {
     b.push({ keystroke: "down", action: "pichat_down", context: `${ctx} > Input` });
   }
   b.push({ keystroke: "tab", action: "pichat_tab", context: "PiChatMenu" });
+  b.push({ keystroke: "tab", action: "pichat_tab", context: "PiChatSuggestion > Input" });
+  b.push({ keystroke: "ctrl-s", action: "pichat_favorite", context: "PiChatMenu > Input" });
   // The dialog card: Enter submits an input; Esc cancels (an editor keeps Enter).
   b.push({ keystroke: "enter", action: "pichat_dialog_enter", context: "PiChatDialog > Input" });
   b.push({ keystroke: "escape", action: "pichat_dialog_escape", context: "PiChatDialog" });
@@ -71,7 +76,12 @@ export class Composer {
   // `skills()`: the chat's skill commands, [{command, name}] (main.js).
   // `onRemoveChip(chip)`: an image chip's ✕.
   constructor(cx, { onChange, onPasteOther, onRemoveChip, placeholder, skills }) {
-    this.ta = TextareaState.new({ placeholder: placeholder ?? "Message…" });
+    // The field can't change its placeholder once the field exists, so the composer draws the placeholder itself (view).
+    // A suggestion for the next prompt then stands in the placeholder's place.
+    this.ta = TextareaState.new({ placeholder: "" });
+    this.placeholder = placeholder ?? "Message…";
+    this.suggestion = null; // the next prompt that the chat suggests (main.js), or null
+    this.dropped = null; // the suggestion that the person typed over or took: it doesn't come back until the host drops it (main.js)
     this.ta.set_auto_grow(1, 10);
     this.skills = skills ?? (() => []);
     this.onRemoveChip = onRemoveChip;
@@ -88,6 +98,7 @@ export class Composer {
       this.value = this.ta.value();
       this.cursor = editEnd(before, this.value);
       if (this.history && this.value !== this.history.text) this.history = null;
+      if (this.value) this.dropped = this.suggestion;
       this.pillTyped(before);
       onChange?.(cx);
     });
@@ -212,6 +223,20 @@ export class Composer {
     return "PiChatComposer";
   }
 
+  // The suggestion for the next prompt, while the empty composer shows it.
+  shownSuggestion() {
+    return this.suggestion && this.suggestion !== this.dropped && !this.value && !this.chips.length ? this.suggestion : null;
+  }
+
+  // Tab: the suggestion goes into the composer. False if none shows.
+  takeSuggestion() {
+    const text = this.shownSuggestion();
+    if (!text) return false;
+    this.dropped = text;
+    this.set(text);
+    return true;
+  }
+
   // Up/Down through the prompts sent before (newest first).
   recall(list, dir) {
     if (!list.length) return false;
@@ -288,14 +313,22 @@ export class Composer {
     let wrap = div().id("composer-box").w_full().min_w(0).key_context(this.context());
     for (const a of ACTIONS) wrap = wrap.on_action(a, (_e, cx) => c.action(a, cx));
     if (PLATFORM.pasteChords.length) wrap = wrap.on_action("pichat_paste", (_e, cx) => this.pasteKey(cx));
-    wrap = wrap.child(Textarea.new(this.ta).w_full().px(14).pt(12).pb(4).text_size(14).text_color(t.foreground).bg(alpha(t.background, 0))
+    wrap = wrap.child(Textarea.new(this.ta).w_full().px(14).pt(12).pb(4).text_size(textPx(14)).text_color(t.foreground).bg(alpha(t.background, 0))
       .token((tok, _cx) => skillPillEl(tok, t)));
+    // The placeholder, or the suggestion in its place: on the field's first line, where the text starts.
+    const suggestion = this.shownSuggestion();
+    if (!this.value) {
+      wrap = wrap.relative().child(div().absolute().top(12).left(14).right(14)
+        .text_size(textPx(14)).text_color(t.muted).truncate().child(suggestion ?? this.placeholder));
+    }
+    // Tab takes the suggestion (bindComposerKeys).
+    if (suggestion) wrap = div().w_full().min_w(0).key_context("PiChatSuggestion").child(wrap);
     const working = c.working;
     const typed = Boolean(this.value.trim() || this.chips.length);
     const stop = working && !typed;
     // The composer has the keyboard here: a stop key the field keeps (Ctrl+C off macOS) wouldn't stop.
     const stopKey = keyHint("stop", { inFields: true });
-    const btn = h_flex().id(stop ? "stop" : "send").flex_none().w(30).h(30).rounded(10).items_center().justify_center().cursor_pointer()
+    const btn = h_flex().id(stop ? "stop" : "send").flex_none().w(boxPx(30)).h(boxPx(30)).rounded(10).items_center().justify_center().cursor_pointer()
       .bg(stop ? t.foreground : typed ? t.solid : t.raised)
       .text_color(stop ? t.background : typed ? t.solid_foreground : t.dim)
       .hover((s) => s.opacity(0.85))
@@ -306,7 +339,7 @@ export class Composer {
       .when(this.focused, (e) => e.shadow_sm())
       .child(wrap)
       .when(chips.length > 0, (e) => e.child(h_flex().px(12).pb(6).gap(6).flex_wrap().children(chips)))
-      .child(h_flex().h(42).pl(8).pr(6).gap(4).items_center()
+      .child(h_flex().h(boxPx(42)).pl(8).pr(6).gap(4).items_center()
         .child(h_flex().flex_1().min_w(0).gap(2).items_center().overflow_hidden().child(c.footer ?? div())) // clips, never under the button
         .child(btn));
   }
@@ -315,8 +348,8 @@ export class Composer {
 // The pill a skill token draws in the text (cards.js draws the same in a sent message).
 function skillPillEl(tok, t) {
   if (!tok.token.id.startsWith("skill:")) return null;
-  const h = Math.max(18, Math.min(22, Math.round(tok.line_height) - 2));
-  return h_flex().h(h).px(6).gap(4).items_center().rounded(5).text_size(12.5).font_medium()
+  const h = Math.max(boxPx(18), Math.min(boxPx(22), Math.round(tok.line_height) - 2));
+  return h_flex().h(h).px(6).gap(4).items_center().rounded(5).text_size(textPx(12.5)).font_medium()
     .bg(alpha(t.accent, tok.selected ? 0.3 : 0.14)).text_color(t.accent)
     .child(icon("book", 11.5)).child(tok.token.label ?? tok.token.text);
 }

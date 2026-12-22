@@ -8,6 +8,7 @@ import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui
 import * as base from "gpui-base"; // ScrollHandle: Herdr 0.1.15+, so looked up, not imported
 import { icon } from "./util.js";
 import { prose } from "./rich.js";
+import { boxPx, textPx } from "./sizes.js";
 
 export class DialogCard {
   constructor(onChange, focusComposer) {
@@ -54,28 +55,28 @@ export class DialogCard {
 
   // answer(kind, value, cx): kind "option" (value: its id) | "confirm" | "cancel" | "submit"
   view(d, pending, t, answer, c) {
-    const btn = (id, label, primary, fn) => h_flex().id(id).h(28).px(12).items_center().rounded(7).cursor_pointer()
+    const btn = (id, label, primary, fn) => h_flex().id(id).h(boxPx(28)).px(12).items_center().rounded(7).cursor_pointer()
       .border_1().border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.raised)
-      .text_color(primary ? t.solid_foreground : t.foreground).text_size(12.5).font_medium()
+      .text_color(primary ? t.solid_foreground : t.foreground).text_size(textPx(12.5)).font_medium()
       .hover((s) => s.opacity(0.88)).on_click(fn).child(label);
     let body;
     if (d.method === "select") {
       // The options scroll when they don't fit the chat; the hint stays under them.
-      const options = v_flex().id(`dlg-options-${d.id}`).min_h(0).overflow_y_scroll().when(Boolean(this.scroll), (e) => e.track_scroll(this.scroll)).gap(4).children((d.options ?? []).map((o, i) => h_flex().id(`dlg-opt-${i}`).flex_none().min_h(30).px(10).py(5).gap(8).items_center()
+      const options = v_flex().id(`dlg-options-${d.id}`).min_h(0).overflow_y_scroll().when(Boolean(this.scroll), (e) => e.track_scroll(this.scroll)).gap(4).children((d.options ?? []).map((o, i) => h_flex().id(`dlg-opt-${i}`).flex_none().min_h(boxPx(30)).px(10).py(5).gap(8).items_center()
         .rounded(7).border_1().border_color(i === this.sel ? t.accent : t.border).bg(t.background).cursor_pointer()
         .hover((s) => s.bg(t.hover)).on_click((_e, cx) => answer("option", o.id, cx))
-        .child(div().flex_none().w(16).text_size(11).text_color(t.dim).child(i < 9 ? String(i + 1) : ""))
-        .child(div().flex_1().min_w(0).text_size(12.5).text_color(t.foreground).child(o.text))));
+        .child(div().flex_none().w(boxPx(16)).text_size(textPx(11)).text_color(t.dim).child(i < 9 ? String(i + 1) : ""))
+        .child(div().flex_1().min_w(0).text_size(textPx(12.5)).text_color(t.foreground).child(o.text))));
       body = v_flex().min_h(0).gap(4).child(options)
-        .child(div().flex_none().text_size(11).text_color(t.dim).child("↑↓ choose · Enter pick (with the composer empty)"));
+        .child(div().flex_none().text_size(textPx(11)).text_color(t.dim).child("↑↓ choose · Enter pick (with the composer empty)"));
     } else if (d.method === "confirm") {
       body = h_flex().gap(8).child(btn("dlg-yes", "Yes", this.sel === 0, (_e, cx) => answer("confirm", true, cx)))
         .child(btn("dlg-no", "No", this.sel === 1, (_e, cx) => answer("confirm", false, cx)))
-        .child(div().text_size(11).text_color(t.dim).child("↑↓ Enter"));
+        .child(div().text_size(textPx(11)).text_color(t.dim).child("↑↓ Enter"));
     } else {
       const field = d.method === "editor"
-        ? Textarea.new(/** @type {TextareaState} */ (this.field)).w_full().px(8).py(6).rounded(7).border_1().border_color(t.input).bg(t.background).text_size(12.5)
-        : Input.new(/** @type {InputState} */ (this.field)).h(30).px(8).rounded(7).border_1().border_color(t.input).bg(t.background).text_size(12.5);
+        ? Textarea.new(/** @type {TextareaState} */ (this.field)).w_full().px(8).py(6).rounded(7).border_1().border_color(t.input).bg(t.background).text_size(textPx(12.5))
+        : Input.new(/** @type {InputState} */ (this.field)).h(boxPx(30)).px(8).rounded(7).border_1().border_color(t.input).bg(t.background).text_size(textPx(12.5));
       const wrap = div().id("dlg-field").key_context(d.method === "editor" ? "PiChatEditor" : "PiChatDialog")
         .on_action("pichat_dialog_enter", (_e, cx) => answer("submit", null, cx))
         .on_action("pichat_dialog_escape", (_e, cx) => answer("cancel", null, cx))
@@ -93,14 +94,14 @@ export class DialogCard {
     return v_flex().min_h(0).gap(8).p(12).rounded(10).border_1().border_color(t.blocked).bg(t.popover)
       .child(h_flex().flex_none().gap(8).items_center()
         .child(icon("alert", 13).text_color(t.blocked))
-        .child(div().flex_1().min_w(0).text_size(13).font_semibold().text_color(t.foreground).truncate().child(head))
-        .when(pending > 1, (e) => e.child(div().text_size(11).text_color(t.dim).child(`${pending - 1} more waiting`)))
-        .when(left != null, (e) => e.child(div().text_size(11).text_color(t.dim).child(`answers itself in ${left}s`)))
-        .child(div().id("dlg-cancel").cursor_pointer().text_size(11).text_color(t.dim).hover((s) => s.text_color(t.foreground))
+        .child(div().flex_1().min_w(0).text_size(textPx(13)).font_semibold().text_color(t.foreground).truncate().child(head))
+        .when(pending > 1, (e) => e.child(div().text_size(textPx(11)).text_color(t.dim).child(`${pending - 1} more waiting`)))
+        .when(left != null, (e) => e.child(div().text_size(textPx(11)).text_color(t.dim).child(`answers itself in ${left}s`)))
+        .child(div().id("dlg-cancel").cursor_pointer().text_size(textPx(11)).text_color(t.dim).hover((s) => s.text_color(t.foreground))
           .on_click((_e, cx) => answer("cancel", null, cx)).child("Esc")))
       .when(Boolean(more), (e) => e.child(div().id(`dlg-more-${d.id}`).max_h(240).overflow_y_scroll().px(10).py(6).rounded(8).bg(t.background)
-        .font_family(c.mono).text_size(11.5).text_color(t.muted).child(more)))
-      .when(Boolean(d.message), (e) => e.child(div().id(`dlg-message-${d.id}`).max_h(160).overflow_y_scroll().text_size(12.5).text_color(t.muted).child(prose(`dlg-message-md-${d.id}`, d.message, c.openLink))))
+        .font_family(c.mono).text_size(textPx(11.5)).text_color(t.muted).child(more)))
+      .when(Boolean(d.message), (e) => e.child(div().id(`dlg-message-${d.id}`).max_h(160).overflow_y_scroll().text_size(textPx(12.5)).text_color(t.muted).child(prose(`dlg-message-md-${d.id}`, d.message, c.openLink))))
       .child(body);
   }
 }

@@ -15,7 +15,11 @@ const session = (path: string, more: Partial<ListedSession> = {}): ListedSession
 test("models: the chip lists them, a tab per provider, and Enter sets the chosen one", async () => {
   const chat = await openChat({ answers: { models: { models: MODELS } } });
   await chat.click("Claude Haiku");
-  assert.match(chat.text, /Model .*All Anthropic Openai .*GPT-5 openai\/gpt-5 .*Claude Opus anthropic\/claude-opus · not enabled/);
+  assert.match(chat.text, /Model .*Favorites All Anthropic Openai .*GPT-5 ★ openai\/gpt-5/);
+  assert.doesNotMatch(chat.text, /Claude Opus/);
+  await chat.click("All");
+  assert.match(chat.text, /Claude Haiku ★ anthropic\/claude-haiku .*Claude Opus anthropic\/claude-opus/);
+  assert.doesNotMatch(chat.text, /not enabled/);
   await chat.click("Anthropic");
   assert.doesNotMatch(chat.text, /GPT-5/);
   await chat.type("opus");
@@ -31,13 +35,32 @@ test("models: the list opens on the model in use, and its key closes it again", 
   await chat.press("enter");
   assert.deepEqual(chat.host.requests("set_model"), [{ provider: "anthropic", modelId: "claude-haiku" }]);
   await chat.press("ctrl-shift-m");
-  assert.match(chat.text, /not enabled/);
+  assert.match(chat.text, /Favorites/);
   await chat.press("ctrl-shift-m");
-  assert.doesNotMatch(chat.text, /not enabled/);
+  assert.doesNotMatch(chat.text, /Favorites/);
+});
+
+test("models: Ctrl+S stars a filtered row without picking it and removing the last star returns to All", async () => {
+  const models = MODELS.map(m => ({ ...m, enabled: false }));
+  const chat = await openChat({ answers: {
+    models: { models },
+    set_favorite: ({ favorite }: { favorite: boolean }) => ({ models: models.map(m => ({ ...m, enabled: favorite && m.id === "claude-opus" })) }),
+  } });
+  await chat.press("ctrl-shift-m");
+  assert.doesNotMatch(chat.text, /Favorites|★|not enabled/);
+  await chat.type("opus");
+  await chat.press("ctrl-s");
+  assert.deepEqual(chat.host.requests("set_favorite"), [{ provider: "anthropic", modelId: "claude-opus", favorite: true }]);
+  assert.match(chat.text, /Favorites All .*Claude Opus ★/);
+  await chat.click("Favorites");
+  await chat.press("ctrl-s");
+  assert.doesNotMatch(chat.text, /Favorites|★/);
+  assert.match(chat.text, /Claude Opus anthropic/);
+  assert.deepEqual(chat.host.requests("set_model"), []);
 });
 
 test("models: a long list says which part of it is in view, and moves with the keys", async () => {
-  const models = Array.from({ length: 25 }, (_, i) => ({ provider: "acme", id: `m${i}`, name: `Model ${i}`, enabled: true }));
+  const models = Array.from({ length: 25 }, (_, i) => ({ provider: "acme", id: `m${i}`, name: `Model ${i}`, enabled: false }));
   const chat = await openChat({ answers: { models: { models } } });
   const chosen = () => chat.screen.all((el) => el.props.bg === app.theme.selected).map(({ el }) => chat.screen.read(el));
   await chat.click("Claude Haiku");

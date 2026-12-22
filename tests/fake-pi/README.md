@@ -84,6 +84,7 @@ Behaviour that mirrors Pi 1.5:
   "sessionShutdown": [Step, ...],           // what the old session's extensions do as new_session, switch_session or fork ends them
   "sessionStart": [Step, ...],              // what the new session's extensions do as they start, before the reply to that command
   "sessionStarted": [Step, ...],            // what the new session's extensions do after the reply, as with work that their handler doesn't wait for
+  "settled": [Step, ...],                   // what extensions do after a run that wasn't aborted has settled, as with work that their agent_settled handler doesn't wait for
   "prompts": [{"match": "regex", "once": true, "steps": [Step, ...]}],  // the first unused match runs
   "default": [Step, ...],                   // when no prompt matches
   "extensionCommands": {"name": [Step, ...]},  // "/name args" → disposition handled; "{args}" is replaced by args
@@ -149,6 +150,7 @@ Behaviour that mirrors Pi 1.5:
 | `scenarios/startup-dialog-timeout.json` | The same with a 12 s timeout: Pi resolves it itself, then works |
 | `scenarios/rich.json` | v2 rich content: streamed prose with a `ts` block, a mermaid flowchart and a `~~~sh` fence inside a list item; a bash with ANSI colours (exit 1), a read of a `.ts` file, an edit with a patch (+2 −1), then a closing answer |
 | `scenarios/spacing.json` | The timeline's spacing (flow `spacing`): an answer with headings, paragraphs, a list and a code block (`answer`); prose, three tools, prose (`tools`); one-line answers (`first`, `second`); an answer then a warning notify (`warn`) |
+| `scenarios/suggestion.json` | A suggestion for the next prompt (flow `suggestion`). Each answer ends on a question. Once the run has settled, a status with the key `pi-chat-suggestion` follows, as our extension `pi-chat-suggestions.ts` sends it |
 
 ## Replay mode
 

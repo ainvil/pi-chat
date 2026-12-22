@@ -212,3 +212,59 @@ test("the bar: Open as tab keeps Pi's interface, in a tab of its own", async () 
   assert.deepEqual(app.ran.at(-1), ["terminal.keep", { terminal: "t2", place: "tab" }]);
   assert.deepEqual([app.terminals.length, app.overlays.length], [1, 0]);
 });
+
+// ---- a terminal that another computer opened: its name is taken while it runs ----------
+
+const otherComputers = (server = "") => app.terminals.push({ address: `${server}t9`, name: "chat-tui-c-1", state: "live", argv: ["pi", "--no-session"],
+  labels: { "pi-chat.tui": "c-1", "pi-chat.tui.command": "settings" } });
+
+test("/login while another computer's /settings still runs: the chat asks, and Open it shows that terminal here", async () => {
+  const chat = await openChat();
+  otherComputers();
+  await chat.command("/login");
+  assert.equal(terminals().length, 0);
+  assert.match(chat.text, /Pi's \/settings is still open, maybe from another computer\. \/login can start once it ends\./);
+  await chat.click("Open it");
+  const [bar, body] = app.overlays[0]!.spec.layout.children;
+  assert.deepEqual(bar.content.props.termbar, { terminal: "t9", mode: "utility", title: "Pi · /settings" });
+  assert.equal(body.content.terminal, "t9");
+  await pass(1_000);
+  await tuiEnds();
+  assert.equal(app.overlays.length, 0);
+  assert.equal(chat.host.requests("resume").length, 1, "the chat's Pi reads what the terminal changed");
+});
+
+test("/login while another computer's terminal still runs: End it and start again ends it, then opens /login", async () => {
+  const chat = await openChat();
+  otherComputers();
+  await chat.command("/login");
+  await chat.click("End it and start again");
+  await settle();
+  assert.equal(app.terminals.some((t) => t.address === "t9"), false);
+  assert.deepEqual(terminals(), [["pi", "--no-session"]]);
+  const tui = app.terminals.at(-1)!;
+  assert.equal(tui.labels["pi-chat.tui.command"], "login");
+  assert.equal(app.overlays[0]!.spec.layout.children[1].content.terminal, tui.address);
+});
+
+test("/tui while another computer's terminal still runs: Cancel leaves it, and the session stays with the chat", async () => {
+  const chat = await openChat({ answers: TUI });
+  otherComputers();
+  await chat.command("/tui");
+  assert.equal(chat.host.requests("handoff").length, 0, "Pi keeps the session while the chat asks");
+  await chat.click("Cancel");
+  assert.doesNotMatch(chat.text, /still open/);
+  assert.equal(terminals().length, 0);
+  assert.equal(app.terminals.some((t) => t.address === "t9"), true);
+});
+
+test("on a server, /login while another computer's terminal still runs there: the chat finds it by its name there", async () => {
+  const chat = await openChat({ server: "box" });
+  otherComputers("box/");
+  await chat.command("/login");
+  assert.ok(app.hc.some((args) => args[0] === "get" && args[1] === "box/chat-tui-c-1"));
+  await chat.click("Open it");
+  assert.equal(app.overlays[0]!.spec.layout.children[1].content.terminal, "box/t9");
+  await chat.command("/login");
+  assert.match(chat.text, /Pi's terminal is already open/);
+});

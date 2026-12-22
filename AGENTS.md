@@ -16,7 +16,8 @@ The [README](README.md) says what the code can do and how to install it.
 - `install.sh`: downloads a release and runs its `bin/install`.
   The script `bin/pack` makes the files that it downloads.
 - `extension/`: our extensions for pi.
-  They make pi's terminal UI respect a chat's lock on a session, list running subagents, workflows and processes in a chat, and let the model ask you to choose from a list.
+  One makes pi's terminal UI respect a chat's lock on a session.
+  The others list running subagents, workflows and processes, suggest the next prompt and let the model ask you to choose from a list.
 - `tests/host/`: `npm test`, the real host with a fake pi (`tests/fake-pi/`) and recorded sessions (`tests/fixtures/`).
   If pi is installed, `real-pi.test.ts` also runs the host with the real pi and a scripted model (`tests/real-pi/`).
   If pi-subagents and pi-processes are installed too, `real-extensions.test.ts` checks a chat's lists of what runs with them.

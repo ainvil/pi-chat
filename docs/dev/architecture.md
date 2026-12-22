@@ -65,7 +65,7 @@ Inside the mod, every address and id has the prefix: `machine.js` adds it to wha
 
 For a chat on a server, the mod does these things on the server:
 
-- It reads the host's registry, `config.json` and `settings.json` in `~/.local/state/pi-chat` there (`connection.js`).
+- It reads the host's registry, `config.json` and `settings.json` in `~/.local/state/pi-chat` there (`connection.js`). Only the text size, line height and column width come from the Mac's `settings.json` (`loadSizes()`).
   The path is relative, because `readTextFile()` doesn't expand `~`, and a relative path starts in the server's home folder.
 - It starts the host with `hc run --on <server>`, without the Mac's folders (`--state-dir`, `--app-home`).
   The host then uses its default state folder.
@@ -180,6 +180,8 @@ It runs on the Mac, from a checkout or from the archive of a release, and does t
    For the subagents and workflows, the extension needs pi-subagents 0.26.2 or later.
    It asks pi-subagents for the two lists, and older versions don't answer.
    If neither pi-subagents nor pi-processes is installed, the extension shows nothing, so the script always copies it.
+   It also copies `extension/pi-chat-suggestions.ts` there.
+   That extension suggests the next prompt in a chat, but only once the chat's settings name a model for it (README "Configuration").
    It also copies `extension/pi-chat-ask-user.ts` there.
    In a chat or in Pi's terminal, this extension registers `ask_user` unless another extension already provides it.
    The tool calls `ctx.ui.select()` for the choices and `ctx.ui.input()` if the person picks “Other…”.

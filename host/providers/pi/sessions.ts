@@ -29,7 +29,7 @@ export function sessionDirs(cwd: string, args: string[], scope: SessionScope): s
   return [join(root, `--${realDir(resolve(cwd)).replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`)];
 }
 
-const tilde = (p: string) => p.replace(/^~(?=\/|$)/, homedir());
+export const tilde = (p: string) => p.replace(/^~(?=\/|$)/, homedir());
 
 export function readSettings(cwd: string): Record<string, any> {
   let merged: Record<string, any> = {};

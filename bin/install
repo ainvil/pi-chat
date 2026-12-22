@@ -197,7 +197,7 @@ export PATH="\$(dirname "\$node"):\$PATH"
   "installs/$STAMP" "\$base/.current.new" "\$base/current" </dev/null
 
 mkdir -p "\$HOME/.pi/agent/extensions"
-for file in pi-chat-subagents-processes.ts pi-chat-ask-user.ts; do
+for file in pi-chat-subagents-processes.ts pi-chat-suggestions.ts pi-chat-ask-user.ts; do
   cp "\$new/extension/\$file" "\$HOME/.pi/agent/extensions/.\$file.new"
   mv "\$HOME/.pi/agent/extensions/.\$file.new" "\$HOME/.pi/agent/extensions/\$file"
 done

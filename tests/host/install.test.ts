@@ -35,7 +35,10 @@ before(async () => {
   releases = `http://127.0.0.1:${(web.address() as AddressInfo).port}`;
 
   const tree = at("archive", NAME);
-  for (const part of ["bin", "host", "extension", "herdr-app/mods", "package.json", "node_modules/ws", "node_modules/highlight.js", "node_modules/beautiful-mermaid"])
+  // Like bin/pack's npm ci --omit=dev, include indirect dependencies too.
+  const { packages } = JSON.parse(readFileSync(join(REPO, "package-lock.json"), "utf8"));
+  const deps = Object.keys(packages).filter(path => path.startsWith("node_modules/") && !packages[path].dev);
+  for (const part of ["bin", "host", "extension", "herdr-app/mods", "package.json", ...deps])
     cpSync(join(REPO, part), join(tree, part), { recursive: true });
   writeFileSync(join(tree, "VERSION"), `${VERSION}\n`);
   execFileSync("tar", ["-C", at("archive"), "-czf", at("archive.tar.gz"), NAME]);
@@ -90,6 +93,7 @@ test("installs the newest release on the server and in the app, without git or n
   assert.equal(JSON.parse(execFileSync(config().host, ["build"], { encoding: "utf8", env: { ...process.env, HERDR_CHAT_NODE: process.execPath } })).build, config().build);
   assert.deepEqual(readdirSync(at("app/mods")).sort(), ["new-pi-chat", "pi-chat"]);
   assert.ok(existsSync(at("server/.pi/agent/extensions/pi-chat-subagents-processes.ts")));
+  assert.ok(existsSync(at("server/.pi/agent/extensions/pi-chat-suggestions.ts")));
   assert.ok(existsSync(at("server/.pi/agent/extensions/pi-chat-ask-user.ts")));
   assert.match(readFileSync(at("pi.log"), "utf8"), /^install .*herdr-chat-lock\.ts$/m);
   assert.ok(!existsSync(at("tools.log")), "the install ran git or npm");

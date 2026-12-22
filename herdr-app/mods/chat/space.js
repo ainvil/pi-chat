@@ -1,20 +1,23 @@
-// The timeline's spacing, on one scale (4, 6, 8, 12, 16, 20, 28): the gaps
+import { boxPx, gapPx, sizes } from "./sizes.js";
+
+// The timeline's spacing, on one scale (4, 6, 8, 12, 16, 20, 28), which grows
+// and shrinks with the line height (as written: a 22 px line): the gaps
 // between rows (turns, prose, work) and inside an answer (blocks, headings).
 // cards.js and rich.js read these; nothing else spells them out.
 
 export const SPACE = {
-  first: 8, // above the timeline's first row
-  turn: 28, // above a user message (from an answer, a notice, a footer, anything)
-  reply: 16, // a user message → what follows it
-  block: 12, // an answer's paragraphs, lists, code, tables, diagrams
-  headingAbove: 20, // above a heading that isn't first
-  headingBelow: 6,
-  work: 8, // tool rows, work groups and notices ↔ the prose around them
-  card: 6, // between the cards of a group
-  slot: 20, // the row under a turn's answer: hover actions and the run's footer
-  slotGap: 4, // the answer → that row
-  lineH: 22, // prose line height at 14 px
-  bubble: { x: 16, y: 10, r: 16 }, // the user's bubble
+  get first() { return gapPx(8); }, // above the timeline's first row
+  get turn() { return gapPx(28); }, // above a user message (from an answer, a notice, a footer, anything)
+  get reply() { return gapPx(16); }, // a user message → what follows it
+  get block() { return gapPx(12); }, // an answer's paragraphs, lists, code, tables, diagrams
+  get headingAbove() { return gapPx(20); }, // above a heading that isn't first
+  get headingBelow() { return gapPx(6); },
+  get work() { return gapPx(8); }, // tool rows, work groups and notices ↔ the prose around them
+  get card() { return gapPx(6); }, // between the cards of a group
+  get slot() { return Math.max(gapPx(20), boxPx(20)); }, // the row under a turn's answer: hover actions and the run's footer, so never too low for them
+  get slotGap() { return gapPx(4); }, // the answer → that row
+  get lineH() { return sizes().lineHeight; }, // prose
+  get bubble() { return { x: gapPx(16), y: gapPx(10), r: 16 }; }, // the user's bubble
 };
 
 // What a row's own bottom holds below its content: the slot (actions and
