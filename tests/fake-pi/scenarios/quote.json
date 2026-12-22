@@ -1,0 +1,17 @@
+{
+ "description": "An answer to quote from: paragraphs with code, bold text and a link, a list and a code block.",
+ "prompts": [
+  {
+   "match": "answer",
+   "steps": [
+    {
+     "assistant": {
+      "text": "Run `npm test` before **every push**\n\nThe reducer is pure, see [its notes](https://example.com/notes) for the reasons.\n\n- the tokenizer keeps **no state**\n- both report the line number\n\n```ts\nexport const a = 1;\n```\n\nThat is all.",
+      "chunk": 40,
+      "every": 5
+     }
+    }
+   ]
+  }
+ ]
+}
