@@ -21,6 +21,7 @@
 //   controls: chip:model|thinking, latest, send, stop, restart,
 //   dialog:submit|cancel|value:<text> (the text of an input or editor dialog),
 //   picker:<n>, picker:scope:<n> (its scope tabs: /resume's folder/all, /model's accounts), copy:<itemId>, edit:<itemId>, open:<itemId>, enlarge:<itemId>:<k> (the viewer: viewer.js, its own viewer:… commands),
+//   answer:<i> (a button of the agent's closing question),
 //   enlarge:chip:<i>, chip-x:<i> (a composer image chip's thumbnail and ✕),
 //   widget:<key>, status:hide|show:<key>, queue:edit|move|remove:<message id> (a queued row),
 //   status:toggle-hidden, statuses (the +N popover),
@@ -44,7 +45,7 @@ import { lineOf, row, toolOutput } from "./cards.js";
 import { buildRows, defaultOpen, groupCards } from "./rows.js";
 import { space } from "./space.js";
 import { boxPx, sizes, textPx } from "./sizes.js";
-import { branchChip, emptyState, footerControls, queueChips, queueLabels, widgetTray } from "./chrome.js";
+import { branchChip, closingQuestionView, emptyState, footerControls, queueChips, queueLabels, widgetTray } from "./chrome.js";
 import { openFile } from "./files.js";
 import { linkTarget } from "./links.js";
 import { Composer } from "./composer.js";
@@ -64,7 +65,10 @@ import { MOD, alpha, baseName, hcOutput, homeRel, icon, message, monoFont, plura
 const TIMELINE_MIN = 120; // px of chat a tall dialog card leaves on screen (its list scrolls instead)
 const FAST_MS = 10_000; // how long a new chat or host is polled fast (100 ms) for its place and its host's hiding
 const APP_READ_AFTER_ECHO = 380; // ms from seeing a label echo to just before the app's next read (beforeAppRead)
+const SEND_TIMEOUT_MS = 90_000; // past the host's wait for a starting agent (2 × 30 s) and its 1.5 s for the reply
 let VIEWS = 0;
+
+const sendError = (e) => `send: ${message(e)}${e instanceof NotTaken ? "" : " (it may have been sent)"}`;
 
 const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
 
@@ -91,6 +95,7 @@ export default class HerdrChat extends View {
     this.cwd = p.cwd || null;
     this.store = new Store();
     this.timeline = new Timeline("herdr-chat-timeline", uiScale);
+    this.answering = false; // a click on an answer to the closing question is being sent
     this.expanded = new Set();
     this.full = new Map();
     this.dialog = new DialogCard((cx) => { this.debug?.mark(); cx?.notify(); }, () => this.composer.focus());
@@ -1041,14 +1046,35 @@ export default class HerdrChat extends View {
     // A failed send's draft goes back to the composer (a rejection after the host answered `pending`
     // comes back as `editorText` instead). A send that timed out or lost the link may have gone through
     // all the same: the draft comes back, with a warning.
-    const sendTimeout = 90_000; // past the host's wait for a starting agent (2 × 30 s) and its 1.5 s for the reply
     cx.spawn(async (cx) => {
       try {
-        await this.req("send", { text, ...(images.length ? { images } : {}), mode }, cx, { timeout: sendTimeout });
+        await this.req("send", { text, ...(images.length ? { images } : {}), mode }, cx, { timeout: SEND_TIMEOUT_MS });
       } catch (e) {
         this.toComposer(draft.text, draft.images);
         this.editingQueued ??= editing;
-        this.flash(`send: ${message(e)}${e instanceof NotTaken ? "" : " (it may have been sent)"}`, cx);
+        this.flash(sendError(e), cx);
+      }
+      cx.notify();
+    });
+  }
+
+  // The question that the agent ended its work with, if its buttons show: once no run works, and not after a click.
+  closingQuestion() {
+    const s = this.store.state;
+    return s.phase === "idle" && !s.dialog && !this.answering ? s.closingQuestion ?? null : null;
+  }
+
+  // A click on an answer sends it as the person's message. What is typed in the composer stays there.
+  answerClosing(text, cx) {
+    this.answering = true; // a second click must not send it twice
+    this.timeline.toBottom();
+    cx.spawn(async (cx) => {
+      try {
+        await this.req("send", { text, mode: "auto" }, cx, { timeout: SEND_TIMEOUT_MS });
+      } catch (e) {
+        this.flash(sendError(e), cx);
+      } finally {
+        this.answering = false;
       }
       cx.notify();
     });
@@ -1894,6 +1920,11 @@ export default class HerdrChat extends View {
           if (d?.path) this.openFile(d.path, lineOf(d), cx);
           break;
         }
+        if (what.startsWith("answer:")) {
+          const text = this.closingQuestion()?.answers[Number(what.slice(7))];
+          if (text) this.answerClosing(text, cx);
+          break;
+        }
         if (what.startsWith("queue:")) {
           const [, op, id] = what.split(":");
           return this.queueRow(op, id, cx);
@@ -2232,7 +2263,7 @@ export default class HerdrChat extends View {
         ...(it.kind === "tool" ? { name: it.name, title: it.title, images: it.images ?? [] } : {}),
         ...(it.kind === "assistant" ? { len: it.text.length, stopReason: it.stopReason ?? null } : {}),
         ...(it.kind === "notice" ? { level: it.level, text: (it.text ?? "").slice(0, 200), source: it.source ?? null } : {}) })),
-      hasOlder: this.store.hasOlder, held: this.store.held, loadingOlder: this.loadingOlder || Boolean(this.olderWanted),
+      closingQuestion: this.closingQuestion(), hasOlder: this.store.hasOlder, held: this.store.held, loadingOlder: this.loadingOlder || Boolean(this.olderWanted),
       expanded: [...this.expanded], full: [...this.full.keys()],
       sticky: this.timeline.sticky, top: Math.round(this.timeline.top), viewH: this.timeline.viewH, scale: uiScale(), sizes: sizes(), rowsAt: this.timeline.rowsAt(), shown: this.timeline.shown,
       composer: { text: this.composer.value, pills: this.composer.tokens().map((x) => ({ ...x.range, id: x.token.id, label: x.token.label ?? null })), cursor: this.composer.cursor, message: this.composer.message(), chips: this.composer.chips.map((c) => c.path), pending: this.composer.chips.filter((c) => c.pending).length, chipImages: this.composer.chips.map((c) => homeRel(c.path, appHome())), chipSizes: this.composer.chips.map((c) => c.size), chipsDrawn: this.composer.drawn, focused: this.composer.focused, context: this.composer.context(), suggestion: this.composer.shownSuggestion(), history: this.composer.history ? this.composer.history.i : null },
@@ -2444,8 +2475,10 @@ export default class HerdrChat extends View {
       : menuView(this.composer.menu, t, { onPick: (i, cx) => this.pickMenu(i, cx), onWheel: (dy, cx) => this.wheel(dy, cx),
         onOutside: (cx) => this.outside(cx), keys: (name) => this.slashKey(name) });
     const working = this.store.working();
+    const closing = this.closingQuestion();
     // A suggestion for the next prompt waits while a run works: the host drops it when the next run starts.
-    this.composer.suggestion = working ? null : s.suggestion ?? null;
+    // The answers to a closing question take its place.
+    this.composer.suggestion = working || closing ? null : s.suggestion ?? null;
     const footer = footerControls(this, t, { width: this.colW() - 50 });
     const keyName = (a, plain) => (chordOf(a) === "enter" ? plain : keyHint(a));
     const sendKey = keyName("steer", "Enter");
@@ -2460,7 +2493,7 @@ export default class HerdrChat extends View {
     const bottom = v_flex().id("chat-bottom").w_full().gap(8)
       .on_size_change((sz, cx) => { if (sz.height !== this.bottomH) { this.bottomH = sz.height; this.debug.mark(); } })
       .when(Boolean(s.dialog), (e) => e.child(this.dialog.view(s.dialog, s.dialogsPending, t, (k, v, cx) => this.answer(k, v, cx), c)))
-      .children([widgetTray(this, above, t), queueChips(this, s, t)].filter(Boolean))
+      .children([widgetTray(this, above, t), queueChips(this, s, t), closingQuestionView(this, closing, t)].filter(Boolean))
       .child(composer)
       .children([widgetTray(this, below, t)].filter(Boolean))
       // The hint line, and the branch at its right end.

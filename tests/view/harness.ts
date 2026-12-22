@@ -63,7 +63,7 @@ const IDLE: ClientState = {
   phase: "idle", error: null, cwd: "/work", sessionFile: "/sessions/s1.jsonl", sessionName: null, agentVersion: "1.10.0",
   model: { provider: "anthropic", id: "claude-haiku", name: "Claude Haiku", reasoning: true, contextWindow: 200_000, input: ["text"] },
   thinking: "medium", thinkingLevels: ["off", "medium", "high"], usage: null, queue: { steering: [], followUp: [] }, dialog: null, dialogsPending: 0,
-  statuses: [], suggestion: null, widgets: [], title: null, editorText: null, commands: COMMANDS, handoff: null, conflict: null, git: null, historyPending: false,
+  statuses: [], suggestion: null, closingQuestion: null, widgets: [], title: null, editorText: null, commands: COMMANDS, handoff: null, conflict: null, git: null, historyPending: false,
 };
 
 // ---- the host --------------------------------------------------------------------

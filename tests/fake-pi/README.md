@@ -150,6 +150,7 @@ Behaviour that mirrors Pi 1.5:
 | `scenarios/startup-dialog-timeout.json` | The same with a 12 s timeout: Pi resolves it itself, then works |
 | `scenarios/rich.json` | v2 rich content: streamed prose with a `ts` block, a mermaid flowchart and a `~~~sh` fence inside a list item; a bash with ANSI colours (exit 1), a read of a `.ts` file, an edit with a patch (+2 −1), then a closing answer |
 | `scenarios/spacing.json` | The timeline's spacing (flow `spacing`): an answer with headings, paragraphs, a list and a code block (`answer`); prose, three tools, prose (`tools`); one-line answers (`first`, `second`); an answer then a warning notify (`warn`) |
+| `scenarios/closing-question.json` | A run that ends with a closing question (flow `closing-question`): a call of `ask_closing_question` with the result that our extension `ask-closing-question.ts` gives, then the last message a few seconds later |
 | `scenarios/suggestion.json` | A suggestion for the next prompt (flow `suggestion`). Each answer ends on a question. Once the run has settled, a status with the key `pi-chat-suggestion` follows, as our extension `pi-chat-suggestions.ts` sends it |
 
 ## Replay mode

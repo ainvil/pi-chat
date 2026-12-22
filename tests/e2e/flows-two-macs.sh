@@ -55,6 +55,13 @@ quiet_layout() {
   done
   fail "the server's layout document keeps changing"
 }
+# Closes the tab of this Mac's chat soon after the chat opened. A new chat's mod writes the layout document once, to hide
+# its host's pane. If the app closes a tab between that write and its next read of the document, the close is lost.
+close_new_chat() {
+  until_ '[ "$(d "d[\"hostHidden\"]")" = true ]' 20 || fail "the host's pane isn't hidden, so its write may still come"
+  quiet_layout
+  do_ tab.close --id "$(d 'd["place"]["tab"]')"
+}
 # Opens a chat in the server's space from this Mac ($1: the tab's name, $2: a session file or nothing), and sets CHAT and TAB.
 open_on_server() {
   quiet_layout
@@ -207,13 +214,13 @@ PY
   say "hello"
   expect '[ "$(phase)" = idle ] && [ "$(count_kind assistant)" = 1 ]' "pi answers, so its session has a file" 15
   S=$(d 'd["sessionFile"]'); THIRD=$CHAT
-  do_ tab.close --id "$(d 'd["place"]["tab"]')"
+  close_new_chat
   expect '[ "$(srv_hosts "$THIRD")" = 0 ]' "the third chat is closed" 20
   PI_T=$(srv hc run --bg --json --cwd "$PROJ" -- env FAKE_PI_MODE=tui "$NODE" "$FAKE/fake-pi.mjs" --mode rpc --session "$S" -e "$REPO/extension/herdr-chat-lock.ts" 2>>"$LOG" | tee -a "$LOG" | python3 -c 'import json,sys; print(json.load(sys.stdin)["address"])') || fail "hc run pi"
   expect '[ -e "$S.herdr-chat.lock" ]' "pi in terminal $PI_T has the session open" 10
   mac a; open_on_server fourth "$S"
   expect '[ "$(phase)" = conflict ] && [ "$(d "d[\"conflict\"][\"terminal\"]")" = "$PI_T" ]' "a chat on that session doesn't open it, and names pi's terminal" 40
-  do_ tab.close --id "$(d 'd["place"]["tab"]')"
+  close_new_chat
   srv hc kill "$PI_T" >>"$LOG" 2>&1
 
   step "two-macs: two chats use one session, and the server restarts: one of them opens it again"

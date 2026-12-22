@@ -238,6 +238,7 @@ type ChatState = {
   dialogsPending: number;        // open dialogs, including `dialog`
   statuses: { key: string; spans: Span[] }[];             // extension setStatus, key order
   suggestion: string | null;     // v3.14: the next prompt that an extension suggests; a run that starts drops it
+  closingQuestion: { question: string; answers: string[] } | null; // v3.15: the question that the agent ended its work with
   widgets: { key: string; placement: "aboveEditor" | "belowEditor"; lines: Span[][] }[];
   title: string | null;          // extension setTitle (ANSI stripped)
   editorText: string | null;     // text for this client's composer (v3.13: which client gets it; extension set_editor_text; unsent text the host returns); client adds it after any typed text (only the part after what it already added: the host piles text up until acknowledged), then calls ack_editor_text
@@ -729,3 +730,19 @@ So `state.editorText` differs per client: the host (`host/editortext.ts`) gives 
   Tab puts it into the composer.
   Once the person has typed into the composer, the suggestion doesn't show again in that chat view.
   An older host has no `suggestion`, and the composer shows its placeholder as before.
+
+## v3.15: a closing question (additive)
+
+- **The state.** The field `closingQuestion` holds the question that the agent ended its work with and its likely answers, or null.
+  The first answer is the one that the agent recommends.
+  The agent asks with the tool `ask_closing_question` (providers.md), which returns at once.
+  The host reads the question from the tool's result, and sets the field once the last message of the run has followed it.
+  A run that was stopped or failed leaves no question.
+- **When it goes.** The host drops the question when a run starts, and when the agent takes in a message while it works, since that message may be the answer.
+  The question belongs to the conversation.
+  So the host reads it again from the session's history when it loads one: after a restart, `/reload`, `/resume` or a fork.
+- **The mod.** While the phase is `idle` and no dialog is open, the chat shows the question above the composer, with a button for each answer.
+  A click sends the answer with `send`, as a typed message, and leaves the composer's text as it is.
+  While the buttons show, the composer doesn't show the `suggestion`.
+  The extension `pi-chat-suggestions.ts` asks for none after such a run.
+  An older host has no `closingQuestion`, and the chat shows no buttons.

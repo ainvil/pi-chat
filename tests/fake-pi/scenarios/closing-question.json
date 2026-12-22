@@ -1,0 +1,12 @@
+{
+  "description": "A run that ends with a closing question: a call of ask_closing_question, whose result our extension ask-closing-question.ts gives, then the last message a few seconds later.",
+  "prompts": [
+    { "match": "^look", "steps": [
+      { "assistant": { "tools": [{ "name": "ask_closing_question", "args": { "question": "Should I file this issue?", "answers": ["File it", "Show me the text first", "Not now"] } }] } },
+      { "tool": { "output": "The chat shows the question.", "details": { "question": "Should I file this issue?", "answers": ["File it", "Show me the text first", "Not now"] } } },
+      { "wait": 8000 },
+      { "assistant": { "text": "The parser drops the last line of a file without a newline." } }
+    ] }
+  ],
+  "default": [{ "assistant": { "text": "Filed it as issue 12." } }]
+}

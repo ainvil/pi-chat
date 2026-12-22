@@ -11,7 +11,7 @@ const MODEL = "openai/gpt-6.1-terra";
 /** What the stand-in's model says about the call it answered. */
 const CALL = { provider: "openai", model: "gpt-6.1-terra", usage: { input: 120, output: 6, cost: { total: 0.0001 } } };
 
-type Entry = { id: string; type: string; message?: { role: string; content: unknown; stopReason?: string } };
+type Entry = { id: string; type: string; message?: { role: string; content: unknown; stopReason?: string; toolName?: string } };
 type Request = { model: unknown; context: { systemPrompt?: string; messages: { content: { text: string }[] }[] }; signal: AbortSignal; answer(text: string, stopReason?: string): void };
 
 /** Loads the extension as in a chat host's own Pi, with a session whose entries the test adds. */
@@ -33,11 +33,11 @@ async function load(t: TestContext, env: ExtensionEnv = { HERDR_CHAT_HOST: "1", 
       }),
     },
   };
-  const add = (role: string, content: unknown, stopReason?: string) => branch.push({ id: `e${++n}`, type: "message", message: { role, content, stopReason } });
+  const add = (role: string, content: unknown, stopReason?: string, toolName?: string) => branch.push({ id: `e${++n}`, type: "message", message: { role, content, stopReason, toolName } });
   return {
     handlers, statuses, notices, requests, usage,
     /** A run: the person's message, then the entries that the run adds, then the run settles. */
-    async run(user: string | null, replies: [role: string, content: unknown, stopReason?: string][], aborted = false) {
+    async run(user: string | null, replies: [role: string, content: unknown, stopReason?: string, toolName?: string][], aborted = false) {
       await handlers.agent_start?.({}, ctx);
       if (user !== null) add("user", [{ type: "text", text: user }]);
       for (const r of replies) add(...r);
@@ -101,6 +101,19 @@ test("suggestions: no call for an aborted run, a failed reply, or a run without 
   x.requests[0]!.answer("no");
   await x.run(null, [["assistant", text("The nightly build failed. Shall I look?")]]);
   assert.equal(x.requests.length, 1);
+});
+
+test("suggestions: no call for a run that ends with a closing question, whose answers the chat shows", async (t) => {
+  const x = await load(t);
+  await x.run("Look at it", [
+    ["assistant", [{ type: "toolCall", name: "ask_closing_question" }], "toolUse"],
+    ["toolResult", text("ok"), undefined, "ask_closing_question"],
+    ["assistant", text("Found a bug.")],
+  ]);
+  assert.equal(x.requests.length, 0);
+  await x.run("File it", [["assistant", text("Filed. Fix it?")]]);
+  assert.equal(x.requests.length, 1, "the next run gets a suggestion");
+  x.requests[0]!.answer("fix it");
 });
 
 test("suggestions: a run that starts cancels the request, and its answer doesn't show", async (t) => {
