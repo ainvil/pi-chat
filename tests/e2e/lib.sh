@@ -297,6 +297,7 @@ install_mods() {
   local extra="${1:-}"
   [ -n "$extra" ] || extra='{}'
   "$REPO/bin/copy-mods" "$REPO" "$HERDR_APP_HOME"
+  [ -f "$HERDR_APP_HOME/programs.json" ] || "$NODE" "$REPO/bin/add-programs.mjs" </dev/null >"$HERDR_APP_HOME/programs.json"
   if [ -d "$HERDR_APP_HOME/mods/pi-chat" ]; then
     mkdir -p "$STATE"
     python3 - "$HERDR_APP_HOME/mods/pi-chat/config.json" "$STATE/settings.json" "$REPO/bin/herdr-chat-host" "$NODE" "$extra" <<'EOF'
