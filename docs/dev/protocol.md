@@ -234,6 +234,7 @@ type ChatState = {
   dialog: Dialog | null;         // the oldest open extension dialog; answer it to see the next
   dialogsPending: number;        // open dialogs, including `dialog`
   statuses: { key: string; spans: Span[] }[];             // extension setStatus, key order
+  suggestion: string | null;     // v3.14: the next prompt that an extension suggests; a run that starts drops it
   widgets: { key: string; placement: "aboveEditor" | "belowEditor"; lines: Span[][] }[];
   title: string | null;          // extension setTitle (ANSI stripped)
   editorText: string | null;     // text for this client's composer (v3.13: which client gets it; extension set_editor_text; unsent text the host returns); client adds it after any typed text (only the part after what it already added: the host piles text up until acknowledged), then calls ack_editor_text
@@ -634,6 +635,16 @@ from the agent's bash or another terminal shows without a turn. Read-only:
 no op switches branches. The mod shows it at the right end of the hint line
 under the composer; a click copies it.
 
+The folder is the one that the host's process is in (`host/workdir.ts`).
+It starts as the chat's folder.
+When the agent's `edit` or `write` succeeds on a file in a repo, the host moves its process to the top of that repo.
+Herdr reports that folder as the chat terminal's `foreground.cwd`, so herdr-gitview shows the repo that the session works in.
+A file outside any repo leaves the host where it is.
+When the folder is gone, as a removed worktree is, the host goes back to the chat's folder: it looks when a run ends and when the branch watch finds no repo.
+A session that the chat opens, at start or by a switch, puts the host in the repo of its last such write that still exists.
+A session without one, such as a new session or one whose writes went with a compaction, leaves the host where it is.
+Pi keeps the chat's folder, and the host reads a relative path in a tool call against it.
+
 ## v3.5: updates (additive)
 
 - **The host's build.** `welcome.host` is `{pid, version, build, startedAt}`: `version` from package.json, `build` a hash of the host's own code (`host/build.ts`), `startedAt` the process start (ms). The host computes `build` as it starts. So after an install has replaced the files, `build` still names the code that the host runs. The command `herdr-chat-host build` prints `{version, build}`; an install writes them into `config.json` with `installedAt` (ms): `bin/install` into the server's `~/.local/state/pi-chat/config.json`, and the app tests into `mods/pi-chat/config.json`.
@@ -701,3 +712,16 @@ So `state.editorText` differs per client: the host (`host/editortext.ts`) gives 
   After a reconnect, the mod confirms again a text that it already has.
 - **`abort`.** Its `restored` holds the queued texts that go to the view which asked, by the same rule.
   The others go to the `editorText` of their own views.
+
+## v3.14: a suggestion for the next prompt (additive)
+
+- **The state.** The field `suggestion` holds the prompt that the person is likely to send next, or null.
+  Once a run has ended with a reply, our extension `extension/pi-chat-suggestions.ts` asks a model for the next prompt (providers.md).
+  Pi's adapter sets the field from the extension's answer.
+  The host drops it when a run starts, when the agent exits and when the session changes, as it drops the statuses.
+  A suggestion can come before Pi says that its run has ended, so the host keeps one that comes while the chat works.
+  The extension adds each call to the session's usage, and the host reads the session's cost again when a suggestion comes.
+- **The mod.** While nothing is typed and no run works, the composer shows the suggestion in grey, in place of its placeholder.
+  Tab puts it into the composer.
+  Once the person has typed into the composer, the suggestion doesn't show again in that chat view.
+  An older host has no `suggestion`, and the composer shows its placeholder as before.

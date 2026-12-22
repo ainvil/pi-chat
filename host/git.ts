@@ -1,4 +1,4 @@
-// The branch of the chat's folder (ChatState.git), shown under the composer.
+// The branch of the folder that the host is in (workdir.ts), shown under the composer.
 // Read when the agent starts, when a run settles (a repo it made), and when
 // the repo's HEAD changes (a switch from the agent's bash or another
 // terminal). A folder that isn't a repo is looked at again on each ask.
@@ -17,7 +17,7 @@ const DEBOUNCE_MS = 100;
 /** A watch that fails is tried again at most this often. */
 const RETRY_MS = 1_000;
 
-function git(cwd: string, args: string[]): Promise<string | null> {
+export function git(cwd: string, args: string[]): Promise<string | null> {
   return new Promise((done) => {
     execFile("git", args, { cwd, timeout: TIMEOUT_MS }, (err, stdout) => done(err ? null : stdout.trim()));
   });
@@ -38,6 +38,13 @@ export class GitWatch {
     this.cwd = cwd;
     this.onChange = onChange;
     this.log = log;
+  }
+
+  /** Reads the branch of `cwd` from now on (workdir.ts: the repo that the agent works in). */
+  setCwd(cwd: string): void {
+    if (cwd === this.cwd) return;
+    this.cwd = cwd;
+    this.refresh();
   }
 
   /** Looks again now. Calls while one runs coalesce into one more. */

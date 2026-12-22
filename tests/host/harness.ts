@@ -348,16 +348,16 @@ export function piSession(path: string, cwd: string, t: string, messages: object
 export const text = (role: string, t: string) => ({ role, content: [{ type: "text", text: t }], timestamp: 1 });
 
 /** The variables that our Pi extensions read. */
-export type ExtensionEnv = { HERDR_CHAT_HOST?: string; HERDR_CHAT_HANDOFF?: string; HC_TERMINAL_ID?: string };
+export type ExtensionEnv = { HERDR_CHAT_HOST?: string; HERDR_CHAT_HANDOFF?: string; HC_TERMINAL_ID?: string; PI_CHAT_SUGGESTIONS?: string };
 type Handler = (event: unknown, ctx: unknown) => unknown;
 
 /**
  * Loads one of our Pi extensions with a stand-in for Pi's ExtensionAPI.
- * Returns the extension's handlers, and the stand-in's event bus.
+ * Returns the extension's handlers, the stand-in's event bus, and the usage that the extension added to the session.
  * The environment stays set until the test ends.
  */
-export async function loadExtension(t: TestContext, file: string, env: ExtensionEnv = {}): Promise<{ handlers: Record<string, Handler>; events: EventEmitter }> {
-  for (const k of ["HERDR_CHAT_HOST", "HERDR_CHAT_HANDOFF", "HC_TERMINAL_ID"] as const) {
+export async function loadExtension(t: TestContext, file: string, env: ExtensionEnv = {}): Promise<{ handlers: Record<string, Handler>; events: EventEmitter; usage: unknown[] }> {
+  for (const k of ["HERDR_CHAT_HOST", "HERDR_CHAT_HANDOFF", "HC_TERMINAL_ID", "PI_CHAT_SUGGESTIONS"] as const) {
     const was = process.env[k];
     const set = (v: string | undefined) => void (v === undefined ? delete process.env[k] : (process.env[k] = v));
     set(env[k]);
@@ -367,6 +367,7 @@ export async function loadExtension(t: TestContext, file: string, env: Extension
   const events = new EventEmitter();
   // A variable path: tsc doesn't resolve the extension's Pi type imports (Pi isn't a dependency here).
   const mod = await import(join(ROOT, "extension", file));
-  mod.default({ on: (name: string, fn: Handler) => (handlers[name] = fn), events });
-  return { handlers, events };
+  const usage: unknown[] = [];
+  mod.default({ on: (name: string, fn: Handler) => (handlers[name] = fn), events, appendUsage: (record: unknown) => usage.push(record) });
+  return { handlers, events, usage };
 }

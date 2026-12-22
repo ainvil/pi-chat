@@ -199,6 +199,8 @@ export PATH="\$(dirname "\$node"):\$PATH"
 mkdir -p "\$HOME/.pi/agent/extensions"
 cp "\$new/extension/pi-chat-subagents-processes.ts" "\$HOME/.pi/agent/extensions/.pi-chat-subagents-processes.ts.new"
 mv "\$HOME/.pi/agent/extensions/.pi-chat-subagents-processes.ts.new" "\$HOME/.pi/agent/extensions/pi-chat-subagents-processes.ts"
+cp "\$new/extension/pi-chat-suggestions.ts" "\$HOME/.pi/agent/extensions/.pi-chat-suggestions.ts.new"
+mv "\$HOME/.pi/agent/extensions/.pi-chat-suggestions.ts.new" "\$HOME/.pi/agent/extensions/pi-chat-suggestions.ts"
 "\$pi" install "\$base/current/extension/herdr-chat-lock.ts" </dev/null >/dev/null
 
 # The file config.json holds the build of the host as it runs here, and the time on this computer.

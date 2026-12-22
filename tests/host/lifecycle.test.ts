@@ -764,3 +764,34 @@ test("/tui at the same moment as /new hands off the new session", async () => {
     await h.stop();
   }
 });
+
+test("a suggestion for the next prompt is not a status, and goes when a run starts or the session changes", async () => {
+  // Our extension pi-chat-suggestions.ts sends the suggestion as a status with this key, once a run has settled.
+  // Pi says that a run has ended only once every extension's agent_settled handler has ended, so the suggestion can come first.
+  // Here it comes at the end of the run (the flow `suggestion` in tests/e2e has it come after).
+  const suggest = (text: string) => status("pi-chat-suggestion", text);
+  const h = await startHost({ name: "ext-suggestion", scenario: {
+    prompts: [
+      { match: "^hello$", steps: [{ assistant: { text: "Done. Commit it?" } }, suggest("commit it")] },
+      { match: "^next$", steps: [{ wait: 300 }, { assistant: { text: "Done. Push it?" } }, suggest("push it")] },
+    ],
+  } });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    await c.req("send", { text: "hello" });
+    await c.waitFor((x) => idle(x) && x.state.suggestion === "commit it", 5000, "the suggestion after the run");
+    assert.deepEqual(extensionUi(c).statuses, []);
+
+    await c.req("send", { text: "next" });
+    // The chat works from the moment it sends the message; the run that Pi then starts drops the suggestion.
+    await c.waitFor((x) => x.state.phase === "working" && x.state.suggestion === null, 5000, "a run that starts drops it");
+    await c.waitFor(idle, 5000, "the run's end");
+    assert.equal(c.state.suggestion, "push it", "the next run's suggestion");
+
+    await c.req("new_session");
+    assert.equal(c.state.suggestion, null, "a new session drops it");
+  } finally {
+    await h.stop();
+  }
+});

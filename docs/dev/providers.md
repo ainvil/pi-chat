@@ -54,4 +54,7 @@ The table `PI_TOOLS` in `host/providers/pi/tools.ts` maps the names of Pi's tool
   The extension `@tintinweb/pi-subagents` adds subagents and workflows, and `@aliou/pi-processes` adds background processes.
   Both have panels for them in Pi's TUI.
   In RPC mode, Pi drops such panels.
-  So the extension `extension/pi-chat-subagents-processes.ts` asks these two extensions for their lists, and sends the chat what is running, as plain text.
+  So the extension `extension/pi-chat-subagents-processes.ts` asks these two extensions for their lists, and sends the chat what is running, and which subagents wait or failed, as plain text.
+- **The next prompt:** Pi doesn't suggest one.
+  The extension `extension/pi-chat-suggestions.ts` asks a model for it after a run, and sends it with `setStatus`, under the key `pi-chat-suggestion`.
+  The adapter passes a status with that key on as a `suggestion` event, and not as a status.

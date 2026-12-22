@@ -23,6 +23,7 @@ import type { Returned } from "./editortext.ts";
 import { FileIndex } from "./files.ts";
 import { GitWatch } from "./git.ts";
 import type { GitState } from "./git.ts";
+import { WorkDir } from "./workdir.ts";
 import { SessionCatalog } from "./sessions.ts";
 import type { SessionList } from "./sessions.ts";
 import { loadImages } from "./clipboard.ts";
@@ -76,6 +77,8 @@ export type ChatState = {
   dialog: Dialog | null;
   dialogsPending: number;
   statuses: { key: string; spans: Span[] }[];
+  /** The prompt that the person is likely to send next, which an extension suggests once a run has ended. The host drops it when a run starts. */
+  suggestion: string | null;
   widgets: { key: string; placement: "aboveEditor" | "belowEditor"; lines: Span[][] }[];
   title: string | null;
   commands: Command[];
@@ -162,6 +165,12 @@ function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
+/** The file that a tool item wrote or edited, as the agent named it: only a call that succeeded. */
+function writtenPath(it: Item | undefined): string | null {
+  if (it?.kind !== "tool" || it.status !== "done") return null;
+  return it.detail.type === "edit" || it.detail.type === "write" ? it.detail.path || null : null;
+}
+
 export class Chat {
   opts: ChatOptions;
   adapter: PiAdapter;
@@ -219,6 +228,7 @@ export class Chat {
   private lockedFile: string | null = null;
   private files: FileIndex;
   private git: GitWatch;
+  private workDir: WorkDir;
   private catalog: SessionCatalog;
   /** Goes up each time the host starts or stops the agent. An event or a wait that began with a lower number is out of date. */
   private generation = 0;
@@ -233,12 +243,19 @@ export class Chat {
     this.state = {
       phase: "starting", error: null, cwd: opts.cwd, sessionFile: opts.session, sessionName: null, agentVersion: null,
       model: null, thinking: null, thinkingLevels: [], usage: null, queue: { steering: [], followUp: [] }, dialog: null, dialogsPending: 0,
-      statuses: [], widgets: [], title: null, commands: [],
+      statuses: [], suggestion: null, widgets: [], title: null, commands: [],
       // Until start() knows the session: a client may connect before it runs (main.ts listens first).
       handoff: null, conflict: null, git: null, historyPending: true,
     };
     this.state.commands = this.menu();
-    this.git = new GitWatch(opts.cwd, (git) => this.set({ git }), opts.log);
+    this.git = new GitWatch(opts.cwd, (git) => {
+      if (!git) this.workDir.check(); // a worktree removed while the chat is idle
+      this.set({ git });
+    }, opts.log);
+    this.workDir = new WorkDir(opts.cwd, (dir) => {
+      opts.log(`following the repo ${dir}`);
+      this.git.setCwd(dir);
+    }, opts.log);
   }
 
   /** The agent's own commands, from the last `commands()`. */
@@ -364,6 +381,7 @@ export class Chat {
     const files = (it: Item) => (it.kind === "tool" || it.kind === "user" ? it.imageFiles ?? [] : []).map((f) => f.path);
     const keep = new Set(t.items.flatMap(files));
     for (const p of old.items.flatMap(files)) if (!keep.has(p)) rmSync(p, { force: true });
+    if (t !== old) void this.workDir.followLast(t.items.flatMap((it) => writtenPath(it) ?? []));
   }
 
   private toast(level: "info" | "warning" | "error", text: string): void {
@@ -621,11 +639,11 @@ export class Chat {
   }
 
   /**
-   * The extensions ended, with the agent or with their session, so their statuses, widgets and title go.
+   * The extensions ended, with the agent or with their session, so their statuses, suggestion, widgets and title go.
    * The extensions that start next don't know of them, so they would never clear them.
    */
   private clearExtensionUi(): void {
-    this.set({ statuses: [], widgets: [], title: null });
+    this.set({ statuses: [], suggestion: null, widgets: [], title: null });
   }
 
   private onExit(ev: EventOf<"exited">): void {
@@ -780,6 +798,12 @@ export class Chat {
         this.set({ statuses: [...statuses.values()] });
         return;
       }
+      case "suggestion":
+        // A suggestion can come before Pi says that the run has ended, as when another extension's agent_settled handler is slow.
+        // The chat view shows the suggestion only once no run works.
+        this.set({ suggestion: ev.text });
+        this.refreshStats(); // the extension has added the call to the session's cost
+        return;
       case "widget": {
         const widgets = new Map(this.state.widgets.map((w) => [w.key, w]));
         if (ev.lines) widgets.set(ev.key, { key: ev.key, placement: ev.placement, lines: toSpanLines(ev.lines.slice(0, 200)) });
@@ -825,6 +849,10 @@ export class Chat {
     }
     if (this.timeline.apply(ev)) {
       if (ev.type === "assistant_end" && ev.stopReason === "error") this.lastRunError = ev.error ?? "error";
+      if (ev.type === "tool_ended") {
+        const path = writtenPath(this.timeline.items.findLast((it) => it.kind === "tool" && it.toolCallId === ev.callId));
+        if (path) void this.workDir.follow(path);
+      }
       this.schedule();
     }
   }
@@ -1006,7 +1034,7 @@ export class Chat {
       this.autonomousCause = null;
       this.autonomousNotice = this.timeline.addNotice("info", "host", "Pi started a run on its own.").id;
     }
-    this.set({ phase: "working" });
+    this.set({ phase: "working", suggestion: null });
     this.terminalState("working");
   }
 
@@ -1060,6 +1088,7 @@ export class Chat {
     if (this.state.phase === "working" || this.state.phase === "starting") this.set({ phase: "idle" });
     this.clearCommandHint();
     this.refreshStats();
+    this.workDir.check(); // a worktree removed during the run
     this.git.refresh(); // a repo the run made, or a switch the watcher missed
     this.schedule();
     // Stopped (from elsewhere: our own abort took them already) or failed: the follow-ups wait in the composer.
