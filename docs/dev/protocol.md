@@ -396,7 +396,7 @@ type ToolDetail =
 | `attach_image` | `path` | `{path, size}` | a copy of an image file (a drop) as an attachment, `<ms>-<hex>-<name>` (a name over 200 bytes is shortened, its extension kept). It checks the file as `send` does and fails with the same messages (type, unreadable or over 64 MiB, not a valid PNG/JPEG/GIF/WebP). `size` (v3.7): its pixel size `{w, h}`, or null |
 | `detach_image` | `path` | `{}` | the chip's ✕: removes an attachment, unless a held or queued message lists it. Any path outside the chat's attachments is left alone |
 | `sweep_attachments` | `open: string[]` | `{removed: string[]}` | `open`: the chats with a pane in the app's layout. Removes the attachments of other chats that have no pane and no live host, once two calls in a row agree (see "Attachments") |
-| `history` | one of `before`, `after`, `around` (an item id), `limit?` (100, at most 500) | `{items, hasOlder, hasNewer}` | The items just before or after that one, or a page with it (v3.16). Oldest first, and fewer than `limit` if they would not fit in a record |
+| `history` | one of `before`, `after`, `around` (an item id), `limit?` (100, at most 500) | `{items, hasOlder}` | The items just before or after that one, or a page with it (v3.16). Oldest first, and fewer than `limit` if they would not fit in a record |
 | `turns` | | `{turns: {id, prompt, reply?}[]}` | every turn of the conversation, oldest first (v3.16) |
 | `tool_output` | `item` | `{text}` | full output, up to 1 MiB |
 | `handoff` | | `{sessionFile}` | stops Pi (aborts first if working), releases the lock, phase → `handoff` |
@@ -760,7 +760,7 @@ So `state.editorText` differs per client: the host (`host/editortext.ts`) gives 
   The `prompt` is the message as typed, or `"2 images"` for one without text.
   The `reply` is the last answer in the turn that is finished and was neither aborted nor ended by an error.
   It is absent if there is none.
-  Both are previews: on one line, with their Markdown as written.
+  Both are previews of plain text on one line. The reply loses its Markdown markup.
 - **When to ask again.** The list isn't in the snapshot, and the host doesn't push it.
   It changes with a snapshot, a `remove`, a new user item, and an assistant item that is no longer `streaming`.
   The mod notes that its list is out of date and asks again the next time it needs it (`main.js` `listTurns`).

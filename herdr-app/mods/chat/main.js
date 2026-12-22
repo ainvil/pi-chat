@@ -114,6 +114,7 @@ export default class HerdrChat extends View {
     this.turnsRev = 0; // grows when that list changes
     this.reading = cx.focus_handle(); // the conversation's: it has the keyboard after a press in it
     this.pressedAt = null; // where the left button went down in the conversation, until its release
+    this.moves = 0; // grows when the view goes elsewhere other than by a step: steps asked for before that are dropped
     this.stepping = Promise.resolve(); // the last step from turn to turn: the next one starts from where it leads
     this.editorAcked = null;
     this.hover = null; // the message under the pointer (its action row shows)
@@ -951,7 +952,7 @@ export default class HerdrChat extends View {
       const paged = Boolean(this.store.page);
       const same = this.store.snapshot(rec, pid ? `${pid}:${startedAt}` : null);
       this.turnsRev++;
-      this.jump = null;
+      this.moved();
       if (!same) this.timeline.pin = null;
       if (!same && paged) this.timeline.toBottom(); // what they read is gone
       this.loadedAt = Date.now();
@@ -1057,6 +1058,17 @@ export default class HerdrChat extends View {
 
   // Scrolls to the end of the conversation. As with the wheel (renderChat), the Quote button goes.
   toLatest(cx) {
+    this.moved();
+    this.showEnd(cx);
+  }
+
+  // The person or the host moved the view: a jump or a step that still waits for the host must not move it again.
+  moved() {
+    this.moves++;
+    this.jump = null;
+  }
+
+  showEnd(cx) {
     this.jump = null;
     this.timeline.toBottom();
     this.quote.clear();
@@ -1083,8 +1095,9 @@ export default class HerdrChat extends View {
 
   // From turn to turn (dir: -1 to the one before, 1 to the next). Steps that come faster than the host answers add up.
   stepTurn(dir, cx) {
+    const { moves } = this;
     cx.spawn(async (cx) => {
-      this.stepping = this.stepping.then(() => this.stepFrom(dir, cx)).catch((e) => this.flash(`Couldn't find the turn: ${message(e)}`, cx));
+      this.stepping = this.stepping.then(() => this.stepFrom(dir, moves, cx)).catch((e) => this.flash(`Couldn't find the turn: ${message(e)}`, cx));
       await this.stepping;
       this.debug.mark();
       cx.notify();
@@ -1092,26 +1105,32 @@ export default class HerdrChat extends View {
   }
 
   // From the prompt jumped to last, else from what is at the top of the view. Past the newest turn is the end of the conversation.
-  async stepFrom(dir, cx) {
+  async stepFrom(dir, moves, cx) {
+    if (moves !== this.moves) return;
     if (dir > 0 && this.timeline.sticky && !this.jump) return; // at the end already
-    const { shown, snapshots } = this.store;
+    const { shown } = this.store;
     const loaded = shown.items.filter((it) => it.kind === "user").map((it) => it.id);
     const at = this.jump?.id ?? this.timeline.pin;
     const from = at ?? (dir < 0 ? loaded[0] : loaded.at(-1));
     let to = at === null ? this.timeline.promptFrom(dir) : loaded.includes(at) ? loaded[loaded.indexOf(at) + dir] : null;
     if (!to && (this.jump || (dir < 0 ? shown.hasOlder : this.store.page))) {
       const turns = await this.listTurns(cx);
-      if (snapshots !== this.store.snapshots) return;
+      if (moves !== this.moves) return;
       const i = turns.findIndex((x) => x.id === from);
       // No prompt is loaded: the last turn is a long one, and its prompt is further up.
       to = i >= 0 ? turns[i + dir]?.id : from === undefined && dir < 0 ? turns.at(-1)?.id : null;
     }
-    if (to && !(dir > 0 && this.timeline.nearEnd(to))) this.jumpTo(to, cx);
-    else if (dir > 0) this.toLatest(cx);
+    if (to && !(dir > 0 && this.timeline.nearEnd(to))) this.goTo(to, cx);
+    else if (dir > 0) this.showEnd(cx);
   }
 
   // Puts a prompt at the top of the view. If it isn't loaded, a page around it comes first, and until then nothing moves.
   jumpTo(id, cx) {
+    this.moved();
+    this.goTo(id, cx);
+  }
+
+  goTo(id, cx) {
     const show = (cx) => {
       this.jump = null;
       this.quote.clear();
@@ -2654,7 +2673,7 @@ export default class HerdrChat extends View {
     const timeline = this.timeline.view(rows, (r) => this.column(row(r, c)), {
       onNearTop: () => this.wantOlder(),
       onNearBottom: () => { this.newerWanted = true; }, more: Boolean(this.store.page),
-      onScroll: () => this.quote.clear(),
+      onScroll: () => { this.moved(); this.quote.clear(); },
       thumb: alpha(t.muted, 0.35), sizes: sizes(),
     });
     this.quote.keep((id) => this.timeline.rowAt(id), this.timeline.viewH);

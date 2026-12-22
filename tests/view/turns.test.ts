@@ -18,7 +18,7 @@ async function longChat(turns = 200, answers: Record<string, Answer> = {}) {
         const at = all.findIndex((x) => x.id === (before ?? after ?? around));
         const from = before ? Math.max(0, at - limit) : after ? at + 1 : Math.max(0, at - limit / 4);
         const items = structuredClone(all.slice(from, before ? at : from + limit));
-        return { items, hasOlder: from > 0, hasNewer: from + items.length < all.length };
+        return { items, hasOlder: from > 0 };
       },
       ...answers,
     },
@@ -242,9 +242,8 @@ test("text selected in an answer is copied, and the conversation has the keyboar
   const chat = await openChat({ items: [user("one"), answer("The **bold** end.")] });
   const conversation = () => chat.screen.all((el) => el.props.key_context === "PiChatConversation")[0]!.el;
   conversation().handlers["on_mouse_down:left"]!({ position: { x: 100, y: 100 } }, cx);
-  // Herdr's own handle for selected text gets the keyboard after the release.
-  chat.view.reading.blur?.();
   conversation().handlers.on_window_mouse_up!({ position: { x: 180, y: 100 }, click_count: 1 }, cx);
+  cx.focus_handle().focus(); // Herdr gives the selected text the keyboard after the release
   const [text] = chat.screen.all((el) => "on_selection_change" in el.handlers);
   text!.el.handlers.on_selection_change!({ text: "bold end", range: { start: 6, end: 16 }, position: { x: 180, y: 100 } }, cx);
   await pass(200);
@@ -261,4 +260,37 @@ test("a paste in the conversation goes into the composer", async () => {
     .handlers.on_key_down!({ key: "v", keystroke: "ctrl-v", modifiers: { control: true } }, cx);
   await pass(100);
   assert.equal(chat.typed, "pasted");
+});
+
+test("a step that waits for the host is dropped once the person goes elsewhere", async () => {
+  const elsewhere: Record<string, (chat: Chat) => void> = {
+    latest: (chat) => chat.view.toLatest(cx),
+    scroll: (chat) => chat.screen.all((el) => el.props.id === TIMELINE.slice(1))[0]!.el.handlers.on_scroll_wheel!({ delta: { x: 0, y: -30 } }, cx),
+  };
+  for (const [name, go] of Object.entries(elsewhere)) {
+    const slow = later();
+    const { chat, all, prompt } = await longChat(200, { turns: slow.reply });
+    await goTo(chat, prompt(150));
+    chat.view.stepTurn(-1, cx);
+    chat.view.stepTurn(-1, cx);
+    await settle();
+    go(chat);
+    slow.give({ turns: all.filter((x) => x.kind === "user").map((x) => ({ id: x.id, prompt: "" })) });
+    await pass(100);
+    assert.equal(chat.view.timeline.pin, null, name);
+    assert.equal(chat.view.jump, null, name);
+  }
+});
+
+test("an update of an earlier message that isn't loaded any more doesn't show it as the newest", async () => {
+  const { chat, all, prompt } = await longChat();
+  await goTo(chat, prompt(10));
+  await chat.click("Latest");
+  const old = all.find((x) => x.id === prompt(10))!;
+  await chat.host.patch({ upsert: [old] }); // as when its diagram is drawn for another theme
+  assert.doesNotMatch(chat.text, /question 10\./);
+  await goTo(chat, prompt(10));
+  assert.equal(y(chat, prompt(10)), 0);
+  await chat.click("Latest");
+  assert.match(chat.text, /answer 199\./);
 });

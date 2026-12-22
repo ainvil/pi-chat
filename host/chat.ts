@@ -38,7 +38,7 @@ export const MAX_SNAPSHOT_ITEMS = 200;
 /** For the items of a snapshot or of a `history` page: a record holds at most 8 MiB. */
 const MAX_PAGE_BYTES = 6 * 1024 * 1024;
 
-type Page = { items: WireItem[]; hasOlder: boolean; hasNewer: boolean };
+type Page = { items: WireItem[]; hasOlder: boolean };
 const SEND_REPLY_WAIT_MS = 1500;
 const STARTUP_DIALOG_HINT_MS = 10_000;
 const STARTUP_TIMEOUT_MS = 45_000;
@@ -372,7 +372,7 @@ export class Chat {
    */
   private page(at: number, { before, after }: { before: number; after: number }): Page {
     const all = this.timeline.items;
-    if (!all[at]) return { items: [], hasOlder: false, hasNewer: false };
+    if (!all[at]) return { items: [], hasOlder: false };
     let bytes = 0;
     const fits = (it: Item): boolean => {
       this.render.prepare(it);
@@ -384,7 +384,7 @@ export class Chat {
     let end = at + 1;
     while (end < all.length && end - at <= after && fits(all[end]!)) end++;
     while (start > 0 && at - start < before && fits(all[start - 1]!)) start--;
-    return { items: all.slice(start, end).map(toWire), hasOlder: start > 0, hasNewer: end < all.length };
+    return { items: all.slice(start, end).map(toWire), hasOlder: start > 0 };
   }
 
   /**

@@ -16,6 +16,9 @@ export const EMPTY_STATE = {
   handoff: null, conflict: null, git: null, historyPending: false,
 };
 
+// Ids are a letter and a number in base 36 that grows with each item of a host (host/timeline.ts `newId`).
+const older = (a, b) => parseInt(a.id.slice(1), 36) < parseInt(b.id.slice(1), 36);
+
 export class Store {
   constructor() {
     this.state = { ...EMPTY_STATE };
@@ -87,6 +90,8 @@ export class Store {
         if (i === undefined) return false; // a delta for an item we lack: resync
         this.items[i] = applyDelta(this.items[i], it);
       } else if (i === undefined) {
+        // An earlier item that isn't loaded, as when the host draws its diagram again: it comes with its page.
+        if (this.items.length && older(it, this.items[0])) continue;
         this.index.set(it.id, this.items.length);
         this.items.push(it);
       } else this.items[i] = it;
@@ -95,6 +100,7 @@ export class Store {
       const gone = new Set(rec.remove);
       this.items = this.items.filter((it) => !gone.has(it.id));
       if (this.page) this.page.items = this.page.items.filter((it) => !gone.has(it.id));
+      if (!this.page?.items.length) this.page = null;
       this.reindex();
     }
     this.version++;

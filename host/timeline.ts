@@ -79,6 +79,19 @@ function preview(text: string): string {
   return line.length > LIMITS.preview ? line.slice(0, LIMITS.preview - 1).join("").trimEnd() + "…" : line.join("");
 }
 
+/** Markdown without its markup: a preview shows it as plain text. */
+function unmarked(md: string): string {
+  const code: string[] = []; // set aside, since what looks like markup in code isn't
+  return md
+    .replace(/^[ \t]*(?:`{3,}|~{3,}).*$/gm, "")
+    .replace(/`+([^`\n]+)`+/g, (_all, text: string) => `\uE000${code.push(text) - 1}\uE001`)
+    .replace(/^[ \t]*(?:(?:>|#{1,6}|[-*+])[ \t]+)+/gm, "")
+    .replace(/!?\[([^[\]\n]*)\]\((?:[^()\n]|\([^()\n]*\))*\)/g, "$1")
+    .replace(/(\*\*|__|~~)(?=\S)(.+?)(?<=\S)\1/g, "$2")
+    .replace(/(?<![\w*])([*_])(?=[^\s*_])([^*_\n]+)(?<=\S)\1(?![\w*])/g, "$2")
+    .replace(/\uE000(\d+)\uE001/g, (_all, i: string) => code[Number(i)] ?? "");
+}
+
 const attached = (images: number): string => (images === 1 ? "1 image" : images ? `${images} images` : "");
 
 export function toWire(item: Item): WireItem {
@@ -545,7 +558,7 @@ export class Timeline {
     for (const it of this.items) {
       if (it.kind === "user") out.push({ id: it.id, prompt: preview(typedText(it.text, it.skills)) || attached(it.images) });
       else if (it.kind === "assistant" && out.length && !it.streaming && it.stopReason !== "aborted" && it.stopReason !== "error") {
-        const reply = preview(it.text);
+        const reply = preview(unmarked(it.text.trimStart().slice(0, LIMITS.preview * 8)));
         if (reply) out.at(-1)!.reply = reply;
       }
     }

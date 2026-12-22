@@ -46,11 +46,11 @@ test("history: a page around the first prompt, and the pages after it lead to th
     const { turns } = await c.req("turns");
     let page = await c.req("history", { around: turns[0].id, limit: 100 });
     assert.equal(page.items[0].id, turns[0].id);
-    assert.deepEqual([page.hasOlder, page.hasNewer], [false, true]);
+    assert.equal(page.hasOlder, false);
     const all = [...page.items];
-    while (page.hasNewer) {
+    while (page.items.length) {
       page = await c.req("history", { after: all.at(-1).id, limit: 100 });
-      assert.ok(page.items.length > 0 && page.items.length <= 100);
+      assert.ok(page.items.length <= 100);
       all.push(...page.items);
     }
     assert.equal(new Set(all.map((x) => x.id)).size, all.length);
@@ -59,7 +59,7 @@ test("history: a page around the first prompt, and the pages after it lead to th
 
     const middle = await c.req("history", { around: turns[90].id, limit: 100 });
     assert.equal(middle.items.length, 100);
-    assert.deepEqual([middle.hasOlder, middle.hasNewer], [true, true]);
+    assert.equal(middle.hasOlder, true);
     assert.ok(middle.items.some((x: any) => x.id === turns[90].id));
     await assert.rejects(c.req("history", { around: "u-gone" }), /no longer in this conversation/);
   } finally {
@@ -89,4 +89,21 @@ test("a turn's previews: one line of at most 160 characters, images named, and o
   assert.equal(long!.reply, "last");
   assert.deepEqual([images!.prompt, "reply" in images!], ["2 images", false]);
   assert.deepEqual([skill!.prompt, "reply" in skill!], ["/skill:review", false]);
+});
+
+test("the preview of a reply is plain text", () => {
+  const t = new Timeline("/work");
+  const replies = {
+    "## Summary\n\n**Done.** See `a.ts` and [the docs](https://example.com/a_(b)).": "Summary Done. See a.ts and the docs.",
+    "- *one*\n- [ ] two\n> three\n\n1. four": "one [ ] two three 1. four",
+    "```js\nconst x = 2 * 3 * 4;\n```": "const x = 2 * 3 * 4;",
+    "The `**kwargs` of snake_case_name, 2 * 3 * 4.": "The **kwargs of snake_case_name, 2 * 3 * 4.",
+    "**Use `npm test` now**": "Use npm test now",
+  };
+  for (const md of Object.keys(replies)) {
+    t.addUser("go", 0, "composer");
+    t.apply({ type: "assistant_start" });
+    t.apply({ type: "assistant_end", content: [{ type: "text", text: md }], stopReason: "stop" });
+  }
+  assert.deepEqual(t.turns().map((x) => x.reply), Object.values(replies));
 });
