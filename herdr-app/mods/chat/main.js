@@ -1763,10 +1763,34 @@ export default class HerdrChat extends View {
       cx.spawn(async (cx) => {
         const why = await readTextFile(this.absPath(to.path), { on: this.place?.machine ?? null }).then((t) => (t === null ? "no such file" : null),
           (e) => (/directory|os error 21\b/i.test(message(e)) ? "it's a folder" : null));
-        if (why) this.flash(`Not opening ${to.path}: ${why}`, cx);
+        if (why === "no such file") await this.openMatch(to.path, to.line, cx);
+        else if (why) this.flash(`Not opening ${to.path}: ${why}`, cx);
         else this.openFile(to.path, to.line, cx);
       });
     } else this.flash(`Not opening ${to.url || "an empty link"}: only web pages and local files open`, cx);
+  }
+
+  // A path that isn't a file as written, such as a file name alone: the host looks for the files that it can
+  // mean (protocol.md `find_file`). One opens; of several, the person picks.
+  async openMatch(path, line, cx) {
+    let files, partial;
+    try {
+      ({ files, partial } = await this.req("find_file", { path }, cx));
+    } catch (e) {
+      return this.flash(`Not opening ${path}: no such file in the chat's folder, and the search failed: ${message(e)}`, cx);
+    }
+    if (!files.length) return this.flash(`Not opening ${path}: ${partial ? "not found, but the folder holds too many files to search them all" : "no such file"}`, cx);
+    if (files.length === 1) return this.openFile(files[0], line, cx);
+    const root = `${this.cwd ?? this.store.state.cwd}/`;
+    const items = files.map((file) => {
+      const shown = file.startsWith(root) ? file.slice(root.length) : file;
+      return { value: file, label: baseName(file), detail: shown.slice(0, -baseName(file).length - 1) };
+    });
+    this.pickerClosed = null; // the click may have closed another path's list, which is no reason to keep this one shut
+    this.openPicker(new Picker("path", `Open ${path}`, items, (it, cx) => {
+      this.closePicker(cx);
+      this.openFile(it.value, line, cx);
+    }), cx);
   }
 
   // Extension statuses: the non-empty ones, minus those hidden from the footer.

@@ -163,7 +163,7 @@ test("messages: one from another agent names it, folds when long, and can't be r
 
 test("links: web pages open in the browser, files in the editor, and anything else is refused aloud", async () => {
   app.files.set("/work/notes.md", "hello");
-  const chat = await openChat({ items: [user("go"), answer("See the [notes](notes.md)")] });
+  const chat = await openChat({ items: [user("go"), answer("See the [notes](notes.md)")], answers: { find_file: { files: [] } } });
   const follow = async (url: string) => {
     chat.screen.followLink(url);
     await pass(50);

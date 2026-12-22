@@ -23,7 +23,7 @@ import type { Returned } from "./editortext.ts";
 import { FileIndex } from "./files.ts";
 import { GitWatch } from "./git.ts";
 import type { GitState } from "./git.ts";
-import { WorkDir } from "./workdir.ts";
+import { WorkDir, agentPath } from "./workdir.ts";
 import { SessionCatalog } from "./sessions.ts";
 import type { SessionList } from "./sessions.ts";
 import { loadImages } from "./clipboard.ts";
@@ -171,6 +171,11 @@ function errText(e: unknown): string {
 function writtenPath(it: Item | undefined): string | null {
   if (it?.kind !== "tool" || it.status !== "done") return null;
   return it.detail.type === "edit" || it.detail.type === "write" ? it.detail.path || null : null;
+}
+
+/** The file that a tool item read, wrote or edited, as the agent named it: only a call that succeeded. */
+function touchedPath(it: Item): string | null {
+  return it.kind === "tool" && it.status === "done" && it.detail.type === "read" ? it.detail.path || null : writtenPath(it);
 }
 
 export class Chat {
@@ -1654,6 +1659,12 @@ export class Chat {
     return { files: await this.files.search(String(query ?? ""), typeof limit === "number" ? limit : 50) };
   }
 
+  /** A click on a path in an answer that isn't a file as written: the files that it can mean. */
+  async findFile(path: string): Promise<{ files: string[]; partial: boolean }> {
+    const touched = this.timeline.items.flatMap((it) => touchedPath(it) ?? []).map((p) => agentPath(this.opts.cwd, p));
+    return this.files.find(path, touched);
+  }
+
   async clipboardImage(): Promise<ImageFile | { path: null }> {
     return (await this.opts.attachments.fromClipboard()) ?? { path: null };
   }
@@ -1965,6 +1976,8 @@ export class Chat {
         return {};
       case "files":
         return this.filesOp(a.query, a.limit);
+      case "find_file":
+        return this.findFile(String(a.path ?? ""));
       case "clipboard_image":
         return this.clipboardImage();
       case "attach_image":
