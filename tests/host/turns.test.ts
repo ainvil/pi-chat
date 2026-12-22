@@ -1,4 +1,4 @@
-// The list of turns, and the pages of history around one of them (protocol.md v3.15).
+// The list of turns, and the pages of history around one of them (protocol.md v3.16).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";

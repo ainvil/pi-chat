@@ -18,13 +18,13 @@ export function linkTarget(url) {
     const m = /^file:(?:\/\/(?:localhost)?)?(\/.*)$/i.exec(path);
     if (!m) return refused;
     path = decode(m[1]);
-  } else if (/^[a-z][a-z0-9+.-]*:(?!\d+(?::\d+)?$)/i.test(path)) {
+  } else if (/^[a-z][a-z0-9+.-]*:(?!\d+(?:[:-]\d+)?$)/i.test(path)) {
     // Another scheme (mailto:, javascript:, vscode:…). Not a scheme: main.js:42 (a line).
     return refused;
   }
   if (!path || path.startsWith("//")) return refused;
-  // A line, compiler style: :12 or :12:3.
-  const at = /:(\d+)(?::\d+)?$/.exec(path);
+  // A line, compiler style: :12, :12:3 or :12-20.
+  const at = /:(\d+)(?:[:-]\d+)?$/.exec(path);
   if (at) {
     line ??= Number(at[1]);
     path = path.slice(0, at.index);
