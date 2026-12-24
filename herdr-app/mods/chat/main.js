@@ -59,6 +59,7 @@ import { TermBar } from "./termbar.js";
 import { hcError } from "./hcerror.js";
 import { Copies, sweepCopies } from "./copies.js";
 import { Quote } from "./quote.js";
+import { Reclose, watchClosed } from "./reclose.js";
 import { putClipboardImage, putFile } from "./uploads.js";
 import { MOD, alpha, baseName, hcOutput, homeRel, icon, message, monoFont, plural, relTime, spansText, skillsOf, uiScale, spinner, tildePath, typedText } from "./util.js";
 
@@ -89,6 +90,11 @@ export default class HerdrChat extends View {
     if (p.termbar) {
       // The bar over Pi's terminal a chat opened in a dialog (termbar.js).
       this.termbar = new TermBar(p.termbar, cx);
+      return;
+    }
+    if (p.closed) {
+      // The window that a closed chat leaves for a few seconds (reclose.js).
+      this.reclose = new Reclose(p.closed, p.overlay, cx);
       return;
     }
     this.chat = p.chat ?? "c-unknown";
@@ -205,7 +211,7 @@ export default class HerdrChat extends View {
   readSizes(cx) {
     cx.spawn(async (cx) => {
       const ignored = await loadSizes();
-      if (!this.chat) return cx.notify(); // the viewer, or the bar over Pi's terminal
+      if (!this.chat) return cx.notify(); // the viewer, the bar over Pi's terminal, or a closed chat's window
       for (const key of ignored) this.log(`settings.json: can't use ${key}`);
       this.takeSizes(cx);
     });
@@ -2227,13 +2233,14 @@ export default class HerdrChat extends View {
     });
   }
 
-  close() {
-    if (this.viewer || this.termbar) return;
+  async close(cx) {
+    if (this.viewer || this.termbar || this.reclose) return;
     owners.delete(this.uid);
     // The chat's pane closed alone leaves the host's hidden pane, a tab that
     // shows nothing. The host watches for that itself (host/panewatch.ts): it
     // closes its pane, and the tab with it.
     this.conn?.close();
+    await watchClosed(this.place, cx);
   }
 
   // ---- what the E2E reads -------------------------------------------------------
@@ -2441,6 +2448,7 @@ export default class HerdrChat extends View {
   render(cx) {
     if (this.viewer) return this.viewer.render(cx);
     if (this.termbar) return this.termbar.render(cx);
+    if (this.reclose) return this.reclose.render();
     // The host's hidden pane took the focus (agent.focus, the agents list, cmd-]): a
     // focus change re-renders, so give it back now, not on the next tick.
     const fp = focused()?.pane;

@@ -9,7 +9,8 @@
 # through right, down and root splits, a restart, Herdr's own focus routes and
 # toasts; closing the chat's pane ends the host), `fallback` (a client
 # that keeps dropping the flag: a 0 px pane), `race` (a tab opened right
-# after a chat writes its host's hidden pane: the app keeps it), `narrow` (the composer footer at
+# after a chat writes its host's hidden pane: the app keeps it), `lost-close` (a chat
+# closed right after a write of the layout document: it stays closed), `narrow` (the composer footer at
 # 240–600 px).
 #
 # Synthetic mouse events posted to the private app aren't taken (spike), so
@@ -459,6 +460,67 @@ if want race; then
   [ ${#LOST[@]} -le 1 ] && ok "the tabs opened 0.15 s after the chat's write are still there (4 rounds, lost: ${LOST[*]:-none})" || fail "tabs lost in rounds ${LOST[*]}"
   note "the chat timed $(d 'd["hidePhased"]') write(s) to the app's read ($(d 'd["hideUnphased"]') without an echo), waited $(d 'd["hideWaits"]') time(s)"
   for T in $MADE_TABS; do "$APP" do tab.close --id "$T" >>"$LOG" 2>&1 || true; done
+  do_ tab.close --id "$TAB"
+fi
+
+if want lost-close; then
+  step "a chat's tab that is closed right after another writer changed the layout document stays closed"
+  # The app's own write of the close then conflicts, and the app takes the other document, in which the tab is still open.
+  # A chat's mod writes the document too, to hide its host's pane, and so does another Mac. Here a script writes it, so
+  # that the app loses the close in every round, not only when it falls into the 0.5 s before the app's next read.
+  # Writes the document as it is, then runs the app's command $1 with the arguments $2 (JSON) at once.
+  write_then() {
+    python3 - "$APP" "$1" "$2" <<'PY' >>"$LOG" 2>&1 || fail "a write of the layout document, then $1"
+import json, subprocess, sys
+app, command, args = sys.argv[1:]
+hc = subprocess.Popen(["hc", "connect"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+def call(id, method, params):
+    hc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": id, "method": method, "params": params}) + "\n"); hc.stdin.flush()
+    while True:
+        reply = json.loads(hc.stdout.readline())
+        if reply.get("id") == id: return reply["result"]
+call(1, "hello", {"generation": 1})
+doc = call(2, "doc.get", {"name": "herdr-app"})
+wrote = call(3, "doc.set", {"name": "herdr-app", "version": doc["version"], "value": doc["value"]})
+print("version", doc["version"], "->", wrote["version"])
+subprocess.run([app, "do", command, args], check=True)
+hc.stdin.close()
+PY
+  }
+  doc_has() { app_doc | grep -q "\"$1\""; }
+  for round in 1 2 3; do
+    CHAT=$(open_chat "lost-$round")
+    ready
+    TAB=$(d 'd["place"]["tab"]')
+    [ $round != 2 ] || { do_ tab.new --space "$SPACE" --name other; sleep 1; } # its tab in the background
+    sleep 1.5
+    write_then tab.close "{\"id\":\"$TAB\"}"
+    sleep 4
+    ! doc_has "$TAB" && ! app_ls | grep -q "\"$TAB\"" && ok "round $round: the tab is closed 4 s later" || fail "round $round: the tab came back"
+    expect '! hosts_of "$CHAT" | grep -q " live$"' "round $round: no host of the chat runs" 15
+  done
+
+  step "a chat's pane that is closed beside another pane stays closed too, and the other pane stays"
+  CHAT=$(open_chat lost-pane)
+  ready
+  TAB=$(d 'd["place"]["tab"]'); ME=$(d 'd["place"]["pane"]')
+  SPLIT=$("$APP" do pane.split "{\"pane\":\"$ME\",\"direction\":\"right\"}" 2>>"$LOG" | python3 -c 'import json,sys; print(json.load(sys.stdin)["terminal"])') || fail "pane.split"
+  sleep 2
+  write_then pane.close "{\"pane\":\"$ME\"}"
+  sleep 4
+  ! doc_has "$ME" && ok "the chat's pane is closed 4 s later" || fail "the chat's pane came back"
+  tab_panes "$TAB" | grep -q " $SPLIT$" && ok "the terminal beside it is still there" || fail "the terminal beside it went: $(tab_panes "$TAB")"
+  do_ tab.close --id "$TAB"
+
+  step "a mod reload closes no tab"
+  CHAT=$(open_chat reload)
+  ready
+  TAB=$(d 'd["place"]["tab"]')
+  echo "// reloaded" >>"$HERDR_APP_HOME/mods/pi-chat/main.js"
+  sleep 4
+  doc_has "$TAB" && connected && ok "the chat is still open and connected" || fail "the chat went with the reload"
+  expect '! overlay_open pi-chat' "nothing of the mod is left over the window" 15
+  expect no_mod_errors "no mod errors" 3
   do_ tab.close --id "$TAB"
 fi
 
