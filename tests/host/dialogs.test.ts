@@ -170,3 +170,18 @@ test("startup dialog with a timeout: Pi resolves it itself, then the chat works"
     await h.stop();
   }
 });
+
+test("a stopped run: Pi hears of the stop before its dialog is cancelled", async () => {
+  const h = await startHost({ name: "dialog-stopped", scenario: "dialogs.json" });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    await c.req("send", { text: "Delete the build folder" });
+    await c.waitFor((x) => x.state.dialog?.method === "select", 5000, "select");
+    await c.req("abort");
+    await c.waitFor((x) => idle(x) && x.state.dialog === null, 10_000, "the end of the run");
+    assert.deepEqual(h.piCommands().map((x) => x.type).filter((t) => t === "abort" || t === "extension_ui_response"), ["abort", "extension_ui_response"]);
+  } finally {
+    await h.stop();
+  }
+});
