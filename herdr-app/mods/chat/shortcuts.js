@@ -24,6 +24,8 @@ export const SHORTCUTS = {
   tui: "Continue in the agent's terminal UI",
   resume: "Resume another session",
   latest: "Scroll to the latest message",
+  prevTurn: "Go to the turn before",
+  nextTurn: "Go to the next turn",
   focusComposer: "Focus the composer",
   newChat: "New chat in this folder",
 };
@@ -36,7 +38,9 @@ const INPUTS = ["PiChatMenu", "PiChatEmpty", "PiChatComposer", "PiChatDialog", "
 // Sending and the cycle (Shift+Tab) work only in the composer, and not while a menu is open:
 // there Enter picks (composer.js).
 const COMPOSER = ["PiChatEmpty > Input", "PiChatComposer > Input"];
-const ONLY = { cycleEffort: COMPOSER, steer: COMPOSER, followUp: COMPOSER };
+// Going from turn to turn works while the conversation has the keyboard (main.js `reading`): plain ↑ and ↓ are the text's in a field.
+const CONVERSATION = ["PiChatConversation"];
+const ONLY = { cycleEffort: COMPOSER, steer: COMPOSER, followUp: COMPOSER, prevTurn: CONVERSATION, nextTurn: CONVERSATION };
 // The composer can't send without these: used when keys.default.json can't be read.
 const FALLBACK = { steer: "enter", followUp: "alt-enter" };
 

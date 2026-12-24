@@ -39,8 +39,16 @@ Konsole's Ctrl+Alt+T).
 | `tui` | ⌥⌘T (`cmd-alt-t`) | Continues the chat in the agent's own terminal UI (`/tui`). |
 | `resume` | ⇧⌘R (`cmd-shift-r`) | Opens the sessions picker (`/resume`). |
 | `latest` | ⇧⌘B (`cmd-shift-b`) | Scrolls to the latest message. |
+| `prevTurn` / `nextTurn` | ↑ / ↓ (`up` / `down`) | Goes to the turn before, or to the next one, and puts its prompt at the top. They work while the conversation has the keyboard: click in it first. |
 | `focusComposer` | ⌘L (`cmd-l`) | Puts the keyboard back in the composer and closes an open picker. |
 | `newChat` | ⇧⌘N (`cmd-shift-n`) | Opens a new chat tab in the same folder. |
+
+After a click in the conversation, it has the keyboard, and the composer's border is dimmed.
+If you then type or paste, the text goes into the composer, which takes the keyboard back.
+Esc gives it back too, if no run works and no question waits for you.
+⌘C (Ctrl+C on Linux) copies the text you selected in an answer.
+Without a selection, Ctrl+C stops the run, as `stop` says.
+In the composer, ↑ and ↓ go through the messages you sent before, as long as you haven't typed anything.
 
 Both `steer` and `followUp` work in the composer only. In a menu Enter picks.
 Shift+Enter is always a new line. If you unbind `steer` (or move it to another

@@ -45,6 +45,8 @@ export function bindComposerKeys(cx) {
   b.push({ keystroke: "tab", action: "pichat_tab", context: "PiChatMenu" });
   b.push({ keystroke: "tab", action: "pichat_tab", context: "PiChatSuggestion > Input" });
   b.push({ keystroke: "ctrl-s", action: "pichat_favorite", context: "PiChatMenu > Input" });
+  b.push({ keystroke: "escape", action: "pichat_conversation_escape", context: "PiChatConversation" });
+  b.push({ keystroke: PLATFORM.mac ? "cmd-c" : "ctrl-c", action: "pichat_conversation_copy", context: "PiChatConversation" });
   // The dialog card: Enter submits an input; Esc cancels (an editor keeps Enter).
   b.push({ keystroke: "enter", action: "pichat_dialog_enter", context: "PiChatDialog > Input" });
   b.push({ keystroke: "escape", action: "pichat_dialog_escape", context: "PiChatDialog" });

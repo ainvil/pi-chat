@@ -35,7 +35,10 @@ import { AgentError } from "./providers/types.ts";
 import type { AdapterHost, NormalizedEvent, EventOf, Ask, AskAnswer, ModelInfo, AgentModel, ForkPoint, ClosingQuestion } from "./providers/types.ts";
 
 export const MAX_SNAPSHOT_ITEMS = 200;
-const MAX_SNAPSHOT_BYTES = 6 * 1024 * 1024;
+/** For the items of a snapshot or of a `history` page: a record holds at most 8 MiB. */
+const MAX_PAGE_BYTES = 6 * 1024 * 1024;
+
+type Page = { items: WireItem[]; hasOlder: boolean };
 const SEND_REPLY_WAIT_MS = 1500;
 const STARTUP_DIALOG_HINT_MS = 10_000;
 const STARTUP_TIMEOUT_MS = 45_000;
@@ -361,20 +364,30 @@ export class Chat {
     for (const s of this.sinks) s.patch(p);
   }
 
-  snapshotData(): { state: ChatState; items: WireItem[]; hasOlder: boolean } {
+  snapshotData(): { state: ChatState } & Page {
+    const last = this.timeline.items.length - 1;
+    return { state: structuredClone(this.state), ...this.page(last, { before: MAX_SNAPSHOT_ITEMS - 1, after: 0 }) };
+  }
+
+  /**
+   * The item at `at` with up to `after` items after it, then up to `before` items before it,
+   * as long as they fit in one record.
+   */
+  private page(at: number, { before, after }: { before: number; after: number }): Page {
     const all = this.timeline.items;
-    let items = all.slice(-MAX_SNAPSHOT_ITEMS);
-    for (const it of items) this.render.prepare(it);
+    if (!all[at]) return { items: [], hasOlder: false };
     let bytes = 0;
-    let start = items.length;
-    while (start > 0) {
-      const b = JSON.stringify(items[start - 1]).length;
-      if (bytes + b > MAX_SNAPSHOT_BYTES && start < items.length) break;
-      bytes += b;
-      start--;
-    }
-    items = items.slice(start);
-    return { state: structuredClone(this.state), items: items.map(toWire), hasOlder: items.length < all.length };
+    const fits = (it: Item): boolean => {
+      this.render.prepare(it);
+      bytes += JSON.stringify(toWire(it)).length;
+      return bytes <= MAX_PAGE_BYTES;
+    };
+    fits(all[at]);
+    let start = at;
+    let end = at + 1;
+    while (end < all.length && end - at <= after && fits(all[end]!)) end++;
+    while (start > 0 && at - start < before && fits(all[start - 1]!)) start--;
+    return { items: all.slice(start, end).map(toWire), hasOlder: start > 0 };
   }
 
   /**
@@ -1698,10 +1711,21 @@ export class Chat {
     return { removed };
   }
 
-  history(before: string, limit?: number): { items: WireItem[]; hasOlder: boolean } {
-    const r = this.timeline.older(String(before ?? ""), typeof limit === "number" && limit > 0 ? Math.min(limit, 500) : 100);
-    for (const it of r.items) this.render.prepare(it);
-    return { items: r.items.map(toWire), hasOlder: r.hasOlder };
+  /** Up to `limit` items next to the item `before` or `after`, or with the item `around` in them. */
+  history(a: Rec): Page {
+    const limit = typeof a.limit === "number" && a.limit > 0 ? Math.min(Math.ceil(a.limit), 500) : 100;
+    const at = (id: unknown): number => this.timeline.items.findIndex((it) => it.id === id);
+    if (a.around !== undefined) {
+      const i = at(a.around);
+      if (i < 0) throw new Error("That message is no longer in this conversation");
+      const before = Math.floor(limit / 4); // mostly what follows: it fills the pane under the message
+      return this.page(i, { before, after: limit - 1 - before });
+    }
+    if (a.after !== undefined) {
+      const i = at(a.after);
+      return this.page(i < 0 ? -1 : i + 1, { before: 0, after: limit - 1 });
+    }
+    return this.page(at(a.before) - 1, { before: limit - 1, after: 0 });
   }
 
   toolOutput(itemId: string): { text: string } {
@@ -1997,7 +2021,9 @@ export class Chat {
       case "sweep_attachments":
         return this.sweepAttachments(a.open);
       case "history":
-        return this.history(a.before, a.limit);
+        return this.history(a);
+      case "turns":
+        return { turns: this.timeline.turns() };
       case "tool_output":
         return this.toolOutput(a.item);
       case "handoff":

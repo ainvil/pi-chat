@@ -35,7 +35,8 @@ export function groupCards(r, open) {
 }
 
 // The timeline's rows for the items and a ChatState: {id, kind: "item"|"group"|"footer"|"activity", ...}.
-export function buildRows(items, state) {
+// `more`: newer items exist that aren't in `items`, so the last run may go on, and the activity isn't here.
+export function buildRows(items, state, more = false) {
   const rows = [];
   let group = null;
   const notified = new Set();
@@ -82,8 +83,8 @@ export function buildRows(items, state) {
   }
   flush();
   const working = state.phase === "working" || state.phase === "compacting";
-  endRun(!working);
-  if (working || state.dialog) rows.push({ id: "activity", kind: "activity" });
+  endRun(!working && !more);
+  if (!more && (working || state.dialog)) rows.push({ id: "activity", kind: "activity" });
   return rows;
 }
 
