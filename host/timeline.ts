@@ -3,6 +3,7 @@
 import { stripAnsi, toSpans } from "./ansi.ts";
 import type { Span } from "./ansi.ts";
 import { presentTool, applyResult, prettyArgs } from "./tools.ts";
+import type { Proposal } from "./proposals.ts";
 import type { NormalizedEvent, EventOf, ImageBlock, AssistantBlock, SkillRef, ClosingQuestion } from "./providers/types.ts";
 import { imageSize, type ImageFile, type ImageSize } from "./imagesize.ts";
 import { senderOf } from "./sender.ts";
@@ -29,7 +30,14 @@ export type ToolDetail =
   | { type: "edit"; path: string; diff: string | null; added?: number; removed?: number; diffLines?: DiffLine[] }
   | { type: "write"; path: string; bytes?: number }
   | { type: "search"; tool: string; query?: string; path?: string }
-  | { type: "generic"; server?: string; tool: string };
+  | { type: "generic"; server?: string; tool: string }
+  | ProposalDetail;
+
+/**
+ * A chat that the agent proposed (proposals.ts). `starting`: the tab is open, and its first message is on the way.
+ * `chat`: the chat that the start opened. `problem`: why the first message may be missing there.
+ */
+export type ProposalDetail = { type: "proposal"; state: "open" | "starting" | "started" | "dismissed"; chat?: string; problem?: string } & Proposal;
 
 /**
  * `skills`: the skills the message invokes, in order, drawn as pills; `text` is then what the person wrote after them.

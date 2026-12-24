@@ -177,13 +177,13 @@ The `terminal` is the process's `$HC_TERMINAL_ID`, or null outside Herdr.
 {"t":"patch","seq":13,"state":{…partial ChatState},"upsert":[Item…],"remove":["id"]}
 {"t":"res","id":"r1","ok":true,"data":…}            // or {"ok":false,"error":"text"}
 {"t":"toast","level":"info"|"warning"|"error","text":"…"}
-{"t":"open_chat","chat":"c-…","cwd":"/work"}
+{"t":"open_chat","chat":"c-…","cwd":"/work","background":true}   // background: only for a proposed chat (v3.17)
 {"t":"bye","reason":"…"}
 ```
 
 - `open_chat` asks one connected mod that sent `openChat: true` to open a new tab in this chat's space.
   Several Macs can show the same chat, but they share the tab, so only one should open it.
-  The host chooses the new chat's ID. The calling extension waits for that host in the same registry and sends it the first message with `send`.
+  The host chooses the new chat's ID. It then waits for that chat's host in the same registry and sends it the first message with `send` (`host/firstmessage.ts`).
   The tab's props never hold the message, so restoring the tab cannot send it again.
 - `snapshot` is sent right after `welcome`, and again whenever the host
   replaces its whole timeline (new session, switch session). `items` holds the
@@ -323,7 +323,9 @@ type ToolDetail =
       diffLines?: { kind: "hunk" | "add" | "del" | "ctx" | "meta"; old?: number; new?: number; spans: Span[] }[] }  // v2: highlighted
   | { type: "write"; path: string; bytes?: number }
   | { type: "search"; tool: string; query?: string; path?: string } // grep, find, ls
-  | { type: "generic"; server?: string; tool: string };             // MCP (mcp__server__tool) and anything else
+  | { type: "generic"; server?: string; tool: string }              // MCP (mcp__server__tool) and anything else
+  | { type: "proposal"; state: "open" | "starting" | "started" | "dismissed"; chat?: string; problem?: string;   // v3.17
+      id: string; title: string; reason: string; folder: string; message: string };
 ```
 
 - **Order:** items are in timeline order. For one assistant response, the
@@ -376,7 +378,9 @@ type ToolDetail =
 
 | op | args | data | notes |
 |---|---|---|---|
-| `open_chat` | `cwd` (absolute folder path) | `{chat}` | Asks a mod to open the tab. Fails if no connected mod supports it. The reply gives the new ID, not a guarantee that the host has started. |
+| `open_chat` | `cwd` (absolute folder path), `text` | `{chat, disposition}` | Asks a mod to open the tab, waits for the new chat and sends it `text`. Fails if no connected mod supports it, or if the new chat doesn't take the message. If the client disconnects first, the host doesn't send the message. The `disposition` is the one of the new chat's `send` |
+| `start_proposal` | `item` | `{chat}` | v3.17: starts a proposed chat. Answers once a mod is asked for the tab; the item then says how the first message goes. Fails if the proposal has been started or dismissed, or if the tab can't open |
+| `dismiss_proposal` | `item` | `{}` | v3.17: fails if the proposal has been started or dismissed |
 | `send` | `text`, `images?: string[]` (abs paths), `mode?: "auto"\|"steer"\|"followUp"` | `{disposition: "started"\|"queued"\|"handled"\|"pending"}` | `auto`: steer while working, else prompt. `followUp` while working: held by the host until the run settles (v3.2). A leading `/name` that is a host built-in runs that built-in. Pi's prompt reply can come late or never (an extension command waiting on a dialog or `custom()`), so the host answers with Pi's `disposition` if it arrives within 1.5 s, else `pending`. Later failures arrive as a toast + notice |
 | `abort` | | `{restored: string[]}` | `clear_queue` then `abort`. `restored` is the queued text, for the composer: the steers, then the follow-ups. Messages from another chat view go back to that view instead (v3.13) |
 | `dialog_answer` | `dialog`, one of `option` / `confirmed` / `value` / `cancelled: true` | `{}` | A select takes `option`, the `id` of the picked one; the extension gets that option as it gave it, with its ANSI. A confirm takes `confirmed`, an input or an editor `value` |
@@ -781,3 +785,23 @@ So `state.editorText` differs per client: the host (`host/editortext.ts`) gives 
   The mod then keeps the earlier items it has, so the person keeps their place.
 - **An older host** has no `turns`, and the mod says that the jump failed.
   It can still go to prompts that are loaded.
+
+## v3.17: a chat that the agent proposes (additive)
+
+- **The tool.** The agent calls `propose_chat` (`extension/open-chat.ts`), which checks the folder and the message, and returns at once.
+  Its result carries the proposal with an `id` of its own, so the session keeps the whole first message.
+  Once the call has ended, its item's `detail` has the type `proposal`.
+  The mod draws it as a card of its own, outside the groups of tool calls.
+- **The outcome.** The host writes what the person did to `<stateDir>/proposals/<id>.json`, and puts it on the item.
+  The file belongs to the proposal, not to the chat or the session: another chat can open the session, and a fork has a copy of the call.
+  Only the first outcome counts, and the host writes it before a tab opens.
+  So a second click, or a click in another chat with the same proposal, never opens a second tab.
+- **Start.** `start_proposal` checks the folder again, and asks a mod for the tab with `background: true`: the mod of the view that asked, if it can.
+  The state is `starting` until the new chat has taken the first message, then `started`.
+  If the message may be missing there, `problem` says why, and the card still holds the message.
+  If the host can't read the outcome's file, the state is `open` with a `problem`, and the card has no buttons.
+  If the tab can't open, such as when the folder is gone, the request fails and the state stays `open`.
+- **The new chat's host.** Herdr doesn't run a mod in a tab that it hasn't shown yet.
+  So the mod that opens the tab in the background also starts the new chat's host, and disconnects once the host answers.
+- **A started card** leads to the new chat's tab.
+  If the tab was closed, it opens the chat again.

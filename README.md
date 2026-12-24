@@ -14,6 +14,7 @@ The chat view is a mod in the Herdr app.
 It draws the timeline and sends the host what you type.
 While the app is connected, the agent can use `open_chat` to open another tab in the same space.
 It gives the tool an absolute folder path on the same machine and a first message, such as `/skill:fix 142`.
+If the agent finds work for a chat of its own, it can propose one with `propose_chat`: you see a card with "Start" and "Dismiss", and nothing opens until you click.
 You need version 0.1.18 or later of the Herdr app, pi 1.5 or later, and Node 24 or later.
 For more about the host and the chat view, see [docs/dev/architecture.md](docs/dev/architecture.md).
 

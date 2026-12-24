@@ -247,6 +247,7 @@ fi
 . "$E2E/flows-fix1.sh"
 . "$E2E/flows-skills.sh"
 . "$E2E/flows-suggestion.sh"
+. "$E2E/flows-proposals.sh"
 . "$E2E/flows-closing-question.sh"
 . "$E2E/flows-paths.sh"
 . "$E2E/flows-keymap.sh"
