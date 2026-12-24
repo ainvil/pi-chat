@@ -47,10 +47,47 @@ done
 [ -n "$SERVER" ] || { usage >&2; exit 2; }
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
-# The archive of a release names its version in this file, and has its npm packages (bin/pack).
-ARCHIVE=
-[ ! -f "$REPO/VERSION" ] || ARCHIVE=$(cat "$REPO/VERSION")
-[ -z "$ARCHIVE" ] || [ -z "$MAIN" ] || die "--main needs a checkout of pi-chat, and this is the archive of release $ARCHIVE."
+# The archive of a release names its version in this file, and has its npm packages (bin/pack). A checkout has no such file.
+if [ ! -f "$REPO/VERSION" ]; then
+  # --- a checkout ------------------------------------------------------------------------------------------------
+  # It builds the tree to install, then runs the bin/install in that tree.
+  # So the script always fits the files that it copies, also if the checkout is at another commit.
+  for tool in git npm; do
+    command -v "$tool" >/dev/null || die "This computer has no $tool. The install needs it to build pi-chat. Nothing was changed."
+  done
+  if [ -n "$MAIN" ]; then
+    git -C "$REPO" fetch --quiet origin main
+    REF=origin/main
+    VERSION="main ($(git -C "$REPO" rev-parse --short "$REF"))"
+  else
+    git -C "$REPO" fetch --quiet --tags origin
+    REF=$(git -C "$REPO" tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -1)
+    [ -n "$REF" ] || die "pi-chat has no release yet. Install the current main with --main."
+    VERSION=${REF#v}
+  fi
+  echo "Building pi-chat from $REF"
+  WORK=$(mktemp -d)
+  trap 'rm -rf "$WORK"' EXIT
+  TREE=$WORK/tree
+  mkdir "$TREE"
+  git -C "$REPO" archive "$REF" | tar -xf - -C "$TREE"
+  (cd "$TREE" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund >"$WORK/npm.log" 2>&1) ||
+    { cat "$WORK/npm.log" >&2; die "npm ci failed. Nothing was changed."; }
+  echo "$VERSION" >"$TREE/VERSION"
+  args=("$SERVER")
+  [ -z "$NODE" ] || args+=(--node "$NODE")
+  [ -z "$PI" ] || args+=(--pi "$PI")
+  # (Without exec, so that the trap still removes the build.)
+  "$TREE/bin/install" "${args[@]}"
+  exit
+fi
+
+VERSION=$(cat "$REPO/VERSION")
+case "$VERSION" in
+  main*) LABEL=$VERSION; VERSION= ;; # a build of main from a checkout (above)
+  *) LABEL="pi-chat $VERSION" ;;
+esac
+[ -z "$MAIN" ] || die "--main needs a checkout of pi-chat, and this is the archive of $LABEL."
 APP_HOME=${HERDR_APP_HOME:-$HOME/.config/herdr-app}
 # The chat reaches a server with the same program (herdr-app/mods/chat/forward.js).
 SSH=${PI_CHAT_SSH:-ssh}
@@ -90,11 +127,6 @@ else
   if [ -z "$v" ] || ! at_least "$v" "$APP_MIN"; then
     problems+=("The Herdr app is version ${v:-unknown}. pi-chat needs $APP_MIN or later.")
   fi
-fi
-if [ -z "$ARCHIVE" ]; then
-  for tool in git npm; do
-    command -v "$tool" >/dev/null || problems+=("This computer has no $tool. The install needs it to build pi-chat.")
-  done
 fi
 
 # The server's Node and pi, as absolute paths, and their versions.
@@ -137,35 +169,7 @@ if [ ${#problems[@]} -gt 0 ]; then
   exit 1
 fi
 
-# --- what to install ---------------------------------------------------------------------------------------------
-if [ -n "$ARCHIVE" ]; then
-  VERSION=$ARCHIVE
-  LABEL="pi-chat $VERSION"
-elif [ -n "$MAIN" ]; then
-  git -C "$REPO" fetch --quiet origin main
-  REF=origin/main
-  VERSION=
-  LABEL="main ($(git -C "$REPO" rev-parse --short origin/main))"
-else
-  git -C "$REPO" fetch --quiet --tags origin
-  REF=$(git -C "$REPO" tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -1)
-  [ -n "$REF" ] || die "pi-chat has no release yet. Install the current main with --main."
-  VERSION=${REF#v}
-  LABEL="pi-chat $VERSION"
-fi
 echo "Installing $LABEL on $SERVER and in $APP_HOME"
-
-if [ -n "$ARCHIVE" ]; then
-  TREE=$REPO
-else
-  WORK=$(mktemp -d)
-  trap 'rm -rf "$WORK"' EXIT
-  TREE=$WORK/tree
-  mkdir "$TREE"
-  git -C "$REPO" archive "$REF" | tar -xf - -C "$TREE"
-  (cd "$TREE" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund >"$WORK/npm.log" 2>&1) ||
-    { cat "$WORK/npm.log" >&2; die "npm ci failed. Nothing was changed."; }
-fi
 
 # --- the server --------------------------------------------------------------------------------------------------
 # Each install gets a folder of its own, because a running host loads some of its packages only when it first needs
@@ -177,7 +181,7 @@ fi
 STAMP="${VERSION:-main}-$(date -u +%Y%m%d%H%M%S)"
 STAGE=".local/share/pi-chat/installs/.new-$STAMP"
 # (COPYFILE_DISABLE: macOS's tar would add a ._ file of metadata for each file.)
-COPYFILE_DISABLE=1 tar -C "$TREE" -cf - bin host extension package.json node_modules |
+COPYFILE_DISABLE=1 tar -C "$REPO" -cf - bin host extension package.json node_modules |
   "$SSH" "$SERVER" "mkdir -p $STAGE && tar -xf - -C $STAGE" || die "Copying the host to $SERVER failed. Nothing was changed."
 
 "$SSH" "$SERVER" sh -s <<EOF || die "The install on $SERVER failed. The chats keep the previous install."
@@ -229,14 +233,12 @@ fi
 EOF
 
 # --- this computer -----------------------------------------------------------------------------------------------
-"$TREE/bin/copy-mods" "$TREE" "$APP_HOME"
+"$REPO/bin/copy-mods" "$REPO" "$APP_HOME"
 
 # The icons for the state of a chat's pull request.
 # The server's Node adds them to the app's table of programs, because this computer may have none.
 programs=$APP_HOME/programs.json
-if [ ! -f "$TREE/bin/add-programs.mjs" ]; then
-  : # an older release, whose host reports no pull requests
-elif table=$({ [ ! -f "$programs" ] || cat "$programs"; } | "$SSH" "$SERVER" "$(quote "$NODE") .local/share/pi-chat/current/bin/add-programs.mjs") && [ -n "$table" ]; then
+if table=$({ [ ! -f "$programs" ] || cat "$programs"; } | "$SSH" "$SERVER" "$(quote "$NODE") .local/share/pi-chat/current/bin/add-programs.mjs") && [ -n "$table" ]; then
   # (Written in place, since the file can be a link.)
   [ -f "$programs" ] && [ "$table" = "$(cat "$programs")" ] || printf '%s\n' "$table" >"$programs"
 else
