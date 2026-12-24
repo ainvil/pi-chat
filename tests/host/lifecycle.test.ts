@@ -135,7 +135,7 @@ test("/reload while the host reads the history of another session: the chat is i
     const c = h.client;
     await c.waitFor(idle, 10_000);
     const change = c.req("switch_session", { path: other });
-    await h.waitPi("get_messages", 1);
+    await h.waitPi("get_entries", 1);
     const reload = c.req("send", { text: "/reload" });
     await c.waitFor((x) => x.state.phase === "starting", 5000, "starting");
     await c.waitFor(idle, 10_000, "idle");

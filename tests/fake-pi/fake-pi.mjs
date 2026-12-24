@@ -165,6 +165,7 @@ function runScenario() {
     sessionId: randomUUID(),
     sessionName: flag("--name") ?? scenario.sessionName ?? null,
     messages: [],
+    entries: [], // the session's, without its header
     lastEntryId: null,
     headerWritten: false,
     steering: [],
@@ -194,7 +195,7 @@ function runScenario() {
       let e;
       try { e = JSON.parse(line); } catch { continue; }
       if (e.type === "session") { if (e.id) S.sessionId = e.id; continue; }
-      if (e.id) last = e.id;
+      if (e.id) { last = e.id; S.entries.push(e); }
       if (e.type === "message" && e.message) msgs.push(e.message);
       else if (e.type === "custom_message") msgs.push({ role: "custom", customType: e.customType, content: e.content, display: e.display, timestamp: Date.parse(e.timestamp) || Date.now() });
       else if (e.type === "session_info") name = e.name ?? null;
@@ -243,6 +244,7 @@ function runScenario() {
 
   function openSession(path, fallbackHistory) {
     S.messages = [];
+    S.entries = [];
     S.lastEntryId = null;
     S.headerWritten = false;
     S.sessionId = randomUUID();
@@ -257,23 +259,27 @@ function runScenario() {
     for (const m of fallbackHistory ?? []) persist(m);
   }
 
+  function addEntry(fields) {
+    const entry = { ...fields, id: randomBytes(4).toString("hex"), parentId: S.lastEntryId, timestamp: new Date().toISOString() };
+    S.entries.push(entry);
+    S.lastEntryId = entry.id;
+    return JSON.stringify(entry) + "\n";
+  }
+
   function persist(message) {
     S.messages.push(message);
+    const line = addEntry({ type: "message", message });
     if (!S.sessionFile) return;
     mkdirSync(dirname(S.sessionFile), { recursive: true });
     if (!S.headerWritten) {
       writeFileSync(S.sessionFile, JSON.stringify({ type: "session", version: 3, id: S.sessionId, timestamp: new Date().toISOString(), cwd }) + "\n");
       S.headerWritten = true;
     }
-    const id = randomBytes(4).toString("hex");
-    appendFileSync(S.sessionFile, JSON.stringify({ type: "message", id, parentId: S.lastEntryId, timestamp: new Date().toISOString(), message }) + "\n");
-    S.lastEntryId = id;
+    appendFileSync(S.sessionFile, line);
   }
   function persistEntry(entry) {
     if (!S.sessionFile || !S.headerWritten) return;
-    const id = randomBytes(4).toString("hex");
-    appendFileSync(S.sessionFile, JSON.stringify({ ...entry, id, parentId: S.lastEntryId, timestamp: new Date().toISOString() }) + "\n");
-    S.lastEntryId = id;
+    appendFileSync(S.sessionFile, addEntry(entry));
   }
 
   // The session's message entries, oldest first (the fake's sessions are linear).
@@ -779,11 +785,12 @@ function runScenario() {
     },
     get_state(rec) { respond(rec.id, "get_state", getState()); },
     // historyDelayMs: Pi reading a long session before it answers (a large one takes seconds).
-    get_messages(rec) {
-      const answer = () => respond(rec.id, "get_messages", { messages: S.messages });
+    get_entries(rec) {
+      const answer = () => respond(rec.id, "get_entries", { entries: S.entries, leafId: S.lastEntryId });
       if (scenario.historyDelayMs) setTimeout(answer, scenario.historyDelayMs);
       else answer();
     },
+    get_messages(rec) { respond(rec.id, "get_messages", { messages: S.messages }); },
     get_commands(rec) { respond(rec.id, "get_commands", { commands: scenario.commands ?? DEFAULT_COMMANDS }); },
     get_available_models(rec) { respond(rec.id, "get_available_models", { models }); },
     async set_model(rec) {
@@ -983,6 +990,12 @@ function runReplay(path) {
     const list = answers.get(rec.type);
     // A recording made before the host asked for the thinking levels: they follow from its model.
     if (!list && rec.type === "get_available_thinking_levels") return respond(rec.id, rec.type, { levels: levelsOf(answers.get("get_state")[0].rec.data.model) });
+    // The recordings have get_messages, but not yet get_entries: the messages, one after the other.
+    if (!list && rec.type === "get_entries") {
+      const { messages } = answers.get("get_messages")[0].rec.data;
+      const entries = messages.map((message, i) => ({ type: "message", id: `m${i}`, parentId: i ? `m${i - 1}` : null, message }));
+      return respond(rec.id, rec.type, { entries, leafId: entries.at(-1)?.id ?? null });
+    }
     if (!list || !list.length) return respond(rec.id, rec.type, undefined, `fake-pi replay: no recorded ${rec.type}`);
     // The latest recorded answer at or before the playback position, else the first.
     let pick = list[0];

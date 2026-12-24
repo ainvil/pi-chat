@@ -44,7 +44,7 @@ export class WorkDir {
 
   /**
    * The files that a session wrote, oldest first: moves to the repo of the last one that is in one.
-   * A session that wrote into no repo, or whose writes went with a compaction, leaves the host where it is.
+   * A session that wrote into no repo leaves the host where it is.
    */
   async followLast(paths: string[]): Promise<void> {
     const seq = ++this.seq;

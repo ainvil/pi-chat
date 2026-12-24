@@ -289,8 +289,10 @@ test("real pi: the chat lists pi's models, and sets the model and the thinking l
   }
 });
 
-test("real pi: a compaction, the user's or pi's own, shows while it runs and replaces the older messages with a summary", real, async () => {
+test("real pi: a compaction, the user's or pi's own, shows while it runs, replaces the older messages with a summary for the model, and leaves them in the chat that starts again", real, async () => {
   const h = await start("compact", { "settings.json": JSON.stringify({ compaction: { keepRecentTokens: 1 } }) });
+  let live: any[];
+  const turns = (x: Host) => shown(x.items().filter((i) => i.kind !== "notice"));
   try {
     const c = h.client;
     for (const text of ["one", "two"]) await ask(h, text);
@@ -323,13 +325,28 @@ test("real pi: a compaction, the user's or pi's own, shows while it runs and rep
     await compaction(tooLong, "Context overflow: compacting the conversation…", true);
     assert.match(notices(h).at(-1).text, /^Compacted the conversation: /);
     assert.equal(h.items("assistant").at(-1).stopReason, "stop");
+    live = turns(h);
   } finally {
     await h.stop();
   }
   const again = await start("compact-again", {}, { dir: h.dir });
   try {
-    await again.client.waitFor((x) => idle(x) && again.items("assistant").length, 30_000, "the history");
-    assert.match(notices(again)[0].text, /^Compacted the conversation \([1-9]\d*k tokens before\)\.$/);
+    const c = again.client;
+    await c.waitFor((x) => idle(x) && again.items("assistant").length, 30_000, "the history");
+    assert.deepEqual(turns(again), live, "the turns from before the compactions are still there");
+    const at = (text: string) => c.items.findIndex((i) => i.kind === "user" && i.text === text);
+    const compactions = c.items.flatMap((i, n) => (/^Compacted the conversation \([1-9]\d*k tokens before\)\.$/.test(i.text) ? [n] : []));
+    assert.equal(compactions.length, 2);
+    assert.equal(compactions[0], at("go on") - 1, "each compaction shows where it happened");
+    assert.ok(compactions[1]! > at("go on") + 1);
+
+    await c.req("send", { text: "/back go on" });
+    await ask(again, "another way");
+    assert.ok(!sentToModel(again).includes("go on"));
+    // Pi loads the session anew, and only the current branch shows.
+    await c.req("switch_session", { path: c.state.sessionFile });
+    await c.waitFor(idle, 20_000, "the session");
+    assert.deepEqual(again.items("user").map((i) => i.text), ["one", "two", "three", "another way"]);
     again.artifact("real-compact");
   } finally {
     await again.stop();

@@ -330,8 +330,9 @@ type ToolDetail =
   thinking, text and tool items appear in Pi's `contentIndex` order. A tool
   item is created at `toolcall_start`, or at `tool_execution_start` if that
   comes first, and finished at `tool_execution_end`.
-- **History:** the same items are rebuilt from history (`get_messages` on
+- **History:** the same items are rebuilt from history (`get_entries` on
   resume), so live and resumed timelines look the same.
+  Only the current branch of the session shows. A compaction keeps the turns before it, and shows as a notice at its place.
 - **Images:**
   - The host saves the images in tool results, and those attached to user messages, as files: `<stateDir>/images/<chat>/<item id>-<n>.<png|jpg|gif|webp>`.
   - It lists them in `images` / `imagePaths` (absolute paths). These are at most 8 per item.
@@ -455,7 +456,7 @@ commands, prompt templates and `skill:` commands.
 | the items of a snapshot or of a `history` page | 6 MiB, but at least one item |
 | a turn's `prompt` and `reply` | 160 characters |
 | record size, both directions | 8 MiB; larger records are dropped and logged |
-| Pi's reply to a request (host ← Pi: `get_messages`) | 64 MiB; a larger one fails only that request |
+| Pi's reply to a request (host ← Pi: `get_entries`) | 64 MiB; a larger one fails only that request. The history then comes from `get_messages`, without the turns from before a compaction, and a notice says so |
 | code block highlighting | 2000 lines per block, 60k spans per item |
 | `diffLines` | 256 KiB of diff |
 | mermaid source | 32 KiB |
@@ -684,9 +685,9 @@ Pi keeps the chat's folder, and the host reads a relative path in a tool call ag
 historyPending: boolean;   // the agent is starting on a session whose history isn't in the timeline yet
 ```
 
-- **The host.** `true` from the moment the host starts (a client can connect before it has the session) until the history is in: the snapshot that carries the history also carries `false`, so a client never sees it end ahead of the history. It ends without a history too: a new chat with no session, a failed `get_messages` (the warning says why), a conflict, an agent that exits or fails to start.
+- **The host.** `true` from the moment the host starts (a client can connect before it has the session) until the history is in: the snapshot that carries the history also carries `false`, so a client never sees it end ahead of the history. It ends without a history too: a new chat with no session, a history that failed to load (the warning says why), a conflict, an agent that exits or fails to start.
 - **The mod.** A snapshot with `historyPending` while the chat already shows a conversation (a restarted host: an update's restart, `healHost`, `/reload` on an outdated host) keeps the items on screen and takes only the state (`Store.held`). Patches meanwhile change only the state: the new host's item ids are its own. The next snapshot without it replaces the items. A chat that shows nothing yet takes the empty timeline as before.
-- **Large sessions.** Pi's `get_messages` answers the whole session on one line, which for a long one is over the 8 MiB record cap. The host frames Pi's output up to 64 MiB (`MAX_REPLY_BYTES`, framing.ts). An event over 8 MiB is still dropped as before.
+- **Large sessions.** Pi's `get_entries` answers the whole session on one line, which for a long one is over the 8 MiB record cap. The host frames Pi's output up to 64 MiB (`MAX_REPLY_BYTES`, framing.ts). An event over 8 MiB is still dropped as before.
 - **Pins.** A chat is in Herdr's agents list as its host's terminal, and a pin ends with its terminal. The mod remembers whether its host was pinned and pins the next host it gets (`keepPin`, main.js), however the old one ended.
 
 ## v3.11: hiding the cost (no wire change)
