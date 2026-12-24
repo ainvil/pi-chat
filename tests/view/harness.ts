@@ -302,7 +302,7 @@ export class Chat {
 
   private sizeOf(el: Element): { width: number; height: number } {
     if (el.props.id === "herdr-chat") return { width: this.width, height: this.height };
-    if (el.props.id === "herdr-chat-timeline") return { width: this.width, height: this.height - 150 };
+    if (["herdr-chat-timeline", "herdr-chat-subagent"].includes(el.props.id)) return { width: this.width, height: this.height - 150 };
     return { width: this.width, height: 40 };
   }
 

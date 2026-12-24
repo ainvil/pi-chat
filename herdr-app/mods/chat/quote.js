@@ -86,6 +86,7 @@ export class Quote {
     this.take = take;
     this.parts = new Map(); // paragraph ("<item>:<block>:<chunk>") → {item, block, chunk, text, plain, at}: `text` is Markdown, `plain` as Herdr shows it, `at` in window pt, null for select-all
     this.corners = new Map(); // item id → the top left corner of its answer in window pt, when a mouse button was last released
+    this.offered = true; // whether there is a composer that the quote can go to
     this.shown = false; // debug only: whether the button is on screen
   }
 
@@ -166,7 +167,7 @@ export class Quote {
     if (here?.at && corner) spot.left((here.at.x - corner.x) / k).top((here.at.y - corner.y) / k + boxPx(14));
     else spot.left(0).bottom(0);
     // A Popup draws over the rows below, and stays inside the window.
-    return spot.child(Popup.new(`quote-anchor-${item}`, div().size(1)).anchor("top_left").when(Boolean(here), (e) => e.content(
+    return spot.child(Popup.new(`quote-anchor-${item}`, div().size(1)).anchor("top_left").when(Boolean(here) && this.offered, (e) => e.content(
       h_flex().id("quote").h(boxPx(26)).px(10).gap(6).items_center().rounded(8).bg(t.popover).border_1().border_color(t.input).shadow_md()
         .text_size(textPx(12)).text_color(t.foreground).cursor_pointer().hover((s) => s.bg(t.hover))
         .on_size_change(() => { this.shown = true; this.mark(); })
