@@ -42,7 +42,7 @@ import { Store } from "./store.js";
 import { rememberWords } from "./spell.js";
 import { Timeline } from "./timeline.js";
 import { lineOf, row, toolOutput } from "./cards.js";
-import { buildRows, defaultOpen, groupCards } from "./rows.js";
+import { buildRows, defaultOpen } from "./rows.js";
 import { space } from "./space.js";
 import { boxPx, sizes, textPx } from "./sizes.js";
 import { branchChip, closingQuestionView, emptyState, footerControls, queueChips, queueLabels, widgetTray } from "./chrome.js";
@@ -510,7 +510,7 @@ export default class HerdrChat extends View {
     this.copies.load(cx);
     if (this.svgWanted.size) this.loadSizes(cx);
     if (Date.now() - (this.sweptAt ?? 0) > 30000) this.sweepOrphans(cx);
-    // Elapsed seconds (thinking, the activity line) while Pi works: data, once a second.
+    // Elapsed seconds (a live work group) while Pi works: data, once a second.
     const sec = Math.floor(Date.now() / 1000);
     if ((this.store.working() || this.store.state.dialog) && sec !== this.lastSec) { this.lastSec = sec; changed = true; }
     if (this.copiedAt.size) for (const [k, at] of this.copiedAt) if (Date.now() - at > 1500) {
@@ -2399,10 +2399,7 @@ export default class HerdrChat extends View {
     const m = this.composer.menu;
     // Built here too, not taken from the last render: a window that isn't drawn (locked screen) doesn't render.
     const rows = this.buildRows();
-    const group = (r) => {
-      const open = this.groups.get(r.id) ?? defaultOpen(r);
-      return { items: r.items.map((x) => x.id), open, cards: groupCards(r, open).map((x) => x.id) };
-    };
+    const group = (r) => ({ items: r.items.map((x) => x.id), open: this.groups.get(r.id) ?? defaultOpen(r), live: r.live });
     return {
       chat: this.chat, cwd: this.cwd, props: props(), renders: this.renders ?? 0,
       connection: { status: this.conn.status, error: this.conn.error, gap: this.versionGap()?.text ?? null, connects: this.conn.connects, autoStart: this.conn.autoStart, link: this.conn.link?.kind ?? null },
@@ -2525,22 +2522,14 @@ export default class HerdrChat extends View {
     return this.store.loaded && !this.store.hasOlder && !this.store.items.some((it) => it.kind !== "notice") && !this.store.working();
   }
 
-  // What the activity line says while Pi works or waits.
+  // What the activity line says while Pi works or waits. A step at work has its group's row instead (rows.js).
   activity() {
     const s = this.store.state;
-    if (s.dialog) return { text: "Waiting for you", waiting: true, since: null };
-    if (s.phase === "compacting") return { text: "Compacting…", since: null };
+    if (s.dialog) return { text: "Waiting for you", waiting: true };
+    if (s.phase === "compacting") return { text: "Compacting…" };
     if (s.phase !== "working") return null;
-    const items = this.store.items;
-    for (let i = items.length - 1; i >= 0 && i >= items.length - 40; i--) {
-      const it = items[i];
-      if (it.kind === "tool" && (it.status === "running" || it.status === "pending")) return { text: `Running ${it.name}`, since: it.ts };
-      // Its row counts the seconds.
-      if (it.kind === "thinking" && it.streaming) return { text: "Working", since: null };
-      if (it.kind === "assistant" && it.streaming) return { text: it.text ? "Writing" : "Working", since: null };
-      if (it.kind === "user") break;
-    }
-    return { text: "Working", since: null };
+    const writing = this.store.items.filter((it) => it.kind === "user" || (it.kind === "assistant" && it.streaming)).at(-1);
+    return { text: writing?.kind === "assistant" && writing.text ? "Writing" : "Working" };
   }
 
   // The one column everything shares: at most sizes.js columnWidth, centered, 24 px padding (12 below 600 px).

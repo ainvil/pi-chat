@@ -40,8 +40,8 @@ if want v2; then
   step "v2 §6 a long answer streams: work group, thinking, activity line"
   cmd focus; sleep 0.3
   send_text "write the long answer"
-  expect '[ "$(d "d[\"activity\"] is not None and any(r[\"kind\"]==\"activity\" for r in d[\"rows\"])")" = true ]' "the activity line shows while Pi works" 8
   expect '[ "$(d "any(i.get(\"streaming\") for i in d[\"items\"] if i[\"kind\"]==\"assistant\")")" = true ]' "the answer streams" 15
+  expect '[ "$(d "[r[\"kind\"] for r in d[\"rows\"] if r.get(\"live\") or r[\"kind\"]==\"activity\"]")" = "[\"activity\"]" ]' "the activity line shows while Pi writes, and the group is done" 5
   shot v2-6-streaming 0.2
   expect '[ "$(phase)" = idle ]' "the run settles" 40
   expect '[ "$(d "any(r[\"kind\"]==\"activity\" for r in d[\"rows\"])")" = false ]' "the activity line goes" 5
@@ -236,4 +236,16 @@ EOF
     expect '[ "$(d "\"context\" in d[\"footerChips\"] and \"cost\" not in d[\"footerChips\"]")" = true ]' "the footer shows the context and no cost ($(d 'd["footerChips"]'))" 5
   fi
   mv "$BASE/settings.saved.json" "$STATE/settings.json"
+
+  step "v2 §6 a command runs: one row says so, shows its last lines, and becomes the summary"
+  send_text "run the build"
+  # What says now what Pi does: the live row of a group, or the activity line.
+  SAYS='[r["kind"] for r in d["rows"] if r.get("live") or r["kind"]=="activity"]'
+  expect '[ "$(d "[i[\"title\"] for i in d[\"items\"] if i.get(\"status\")==\"running\"]")" = "[\"\$ npm run build\"]" ]' "the command runs" 10
+  expect '[ "$(d "$SAYS")" = "[\"group\"]" ]' "its row says what Pi does, with no activity line" 3
+  B=$(d "[r['id'] for r in d['rows'] if r.get('live')][0]")
+  shot v2-6-live-command 4
+  expect '[ "$(phase)" = idle ]' "the run settles" 30
+  [ "$(d "[[r['open'], r['live'], len(r['items'])] for r in d['rows'] if r['id']=='$B'][0]")" = "[false, false, 2]" ] && ok "the same row ($B) sums up the two steps, closed" || fail "rows $(d 'd["rows"]')"
+  shot v2-6-live-command-done 0.4
 fi

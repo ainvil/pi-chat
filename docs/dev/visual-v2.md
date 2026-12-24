@@ -99,13 +99,16 @@ keyed, ANSI-to-theme, compact, and never in the way.
 - **Work groups** (Orca `work-runs`, T3 `TimelineWorkGroupRows`, and the user's own pi-declutter):
   - consecutive tool cards and thinking inside one assistant response fold into one row, e.g. `Ran 3 commands · read 2 files · edited 1 file · 14s`, with the status icon of the worst result;
   - click to expand the cards;
-  - the group that is running stays open and shows the live card;
-  - a finished group collapses unless it failed.
+  - while Pi works in the group, its row says what Pi does now, in one line: `Running npm test · 8s`, `Reading rows.js`, `Thinking… 8s`, and `Working` between two steps.
+    - If several tools run at once, it names the one that started last.
+    - The row turns into the summary, with the same id and height, once Pi writes its answer or the run ends.
+    - A single step has the same row while Pi works, and is a card of its own after that.
+    - Below a closed group, a command that has run for 3 seconds shows its last four lines of output until it ends.
+  - a group is closed until a click, also while Pi works. One in which a step failed opens once the work is done.
 - **Thinking:**
-  - while it streams, a shimmering "Thinking…" (native `.loop("opacity")`) with elapsed seconds;
+  - while it streams, the group's row says "Thinking…" with elapsed seconds, and so does its own row in an open group, shimmering (native `.loop("opacity")`);
   - once done, "Thought for 6s", collapsed and expandable, with the text in dim italic.
-- **A live activity line** at the bottom of the timeline while working: `● Running bash · 8s`, `● Waiting for you`, `● Compacting…`. Use the spinner and native animation, no timers.
-  - While a thinking streams, the line says `● Working` and the thinking's own row counts its seconds (`Thinking… 8s`).
+- **A live activity line** at the bottom of the timeline where no work group says what Pi does: `● Working` before the first step, `● Writing`, `● Compacting…`, `● Waiting for you`. Use the spinner and native animation, no timers.
 - **Empty state** for a new chat: "Pi" and the cwd, with the composer centered vertically.
 - **Clickable file paths** in tool cards (read/edit/write) open the file in an editor:
   - herdr-nvim when installed (look for `mods/herdr-nvim` and its CLI, the way gitview's `nvim.js` does);
