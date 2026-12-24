@@ -53,6 +53,8 @@ export type ThinkingItem = { id: string; kind: "thinking"; ts: number; text: str
 export type ToolItem = {
   id: string; kind: "tool"; ts: number; toolCallId: string; name: string; title: string;
   status: "pending" | "running" | "done" | "error"; args: string; output: string; outputTruncated: boolean;
+  /** When it began to run: `ts` is when the agent began to write the call. */
+  startedAt?: number;
   durationMs?: number; imageFiles?: ImageFile[]; outputLines?: Span[][]; detail: ToolDetail;
 };
 export type NoticeItem = { id: string; kind: "notice"; ts: number; level: "info" | "warning" | "error"; source: "notify" | "retry" | "compaction" | "extension_error" | "host"; text: string; spans?: Span[] };
@@ -321,6 +323,11 @@ export class Timeline {
     this.dirty.add(item.id);
   }
 
+  private static markRunning(t: ToolItem, now: number): void {
+    t.status = "running";
+    t.startedAt ??= now;
+  }
+
   private static finished(t: ToolItem): boolean {
     return t.status === "done" || t.status === "error";
   }
@@ -407,14 +414,14 @@ export class Timeline {
         if (Timeline.finished(t)) return true; // late or duplicate
         if (known && t.status === "running" && ev.args === undefined) return true; // nothing new
         if (ev.args !== undefined) this.setToolArgs(t, ev.args);
-        t.status = "running";
+        Timeline.markRunning(t, now);
         this.dirty.add(t.id);
         return true;
       }
       case "tool_progress": {
         const t = this.toolItem(ev.callId, ev.name, ev.args, now);
         if (Timeline.finished(t)) return true;
-        if (t.status === "pending") t.status = "running";
+        Timeline.markRunning(t, now);
         if (ev.output !== undefined && (ev.output || t.output)) this.setToolOutput(t, ev.output);
         this.dirty.add(t.id);
         return true;
@@ -437,7 +444,7 @@ export class Timeline {
     const ran = t.status !== "pending";
     t.status = ev.isError ? "error" : "done";
     if (ev.durationMs !== undefined) t.durationMs = ev.durationMs;
-    else if (ran) t.durationMs ??= Math.max(0, Date.now() - t.ts);
+    else if (ran) t.durationMs ??= Math.max(0, Date.now() - (t.startedAt ?? t.ts));
     t.detail = applyResult(t.detail, ev.result, ev.isError, text);
     this.dirty.add(t.id);
   }
@@ -527,7 +534,7 @@ export class Timeline {
         it.status = "error";
         const note = reason === "exited" ? "Pi exited before this tool finished." : reason === "aborted" ? "Aborted." : "This tool did not report a result.";
         this.setToolOutput(it, (this.fullOutput.get(it.id) ?? it.output) + (it.output ? "\n" : "") + note);
-        it.durationMs ??= Math.max(0, Date.now() - it.ts);
+        it.durationMs ??= Math.max(0, Date.now() - (it.startedAt ?? it.ts));
         this.dirty.add(it.id);
       }
     }
