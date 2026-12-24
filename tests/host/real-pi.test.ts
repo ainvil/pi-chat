@@ -182,7 +182,7 @@ test("real pi: messages sent during a run wait in the queue, can be taken back, 
  * Notices, and who started a run, are gone then.
  */
 const conversation = (items: any[]) =>
-  items.filter((i) => i.kind !== "notice").map(({ id, ts, autonomous, imagePaths, images, ...i }) => (i.kind === "thinking" ? { ...i, durationMs: null } : i));
+  items.filter((i) => i.kind !== "notice").map(({ id, ts, startedAt, autonomous, imagePaths, images, ...i }) => (i.kind === "thinking" ? { ...i, durationMs: null } : i));
 
 test("real pi: a chat that starts again on its session shows the same conversation, and pi still has it", real, async () => {
   const live = await start("resume", {}, THINKING);
