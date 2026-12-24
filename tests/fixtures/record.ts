@@ -92,6 +92,7 @@ class Recording {
     await this.request({ type: "get_session_stats" });
     await this.request({ type: "get_available_models" });
     await this.request({ type: "get_messages" });
+    await this.request({ type: "get_entries" });
     return st.data;
   }
 
