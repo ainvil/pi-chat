@@ -84,7 +84,7 @@ export class Quote {
     this.redraw = redraw;
     this.mark = mark;
     this.take = take;
-    this.parts = new Map(); // paragraph ("<item>:<block>:<chunk>") → {item, block, chunk, text, at}: `at` in window pt, null for select-all
+    this.parts = new Map(); // paragraph ("<item>:<block>:<chunk>") → {item, block, chunk, text, plain, at}: `text` is Markdown, `plain` as Herdr shows it, `at` in window pt, null for select-all
     this.corners = new Map(); // item id → the top left corner of its answer in window pt, when a mouse button was last released
     this.shown = false; // debug only: whether the button is on screen
   }
@@ -105,7 +105,7 @@ export class Quote {
     const colon = key.lastIndexOf(":");
     this.parts.delete(id); // the last one reported is last in the map
     this.parts.set(id, { item: key.slice(0, colon), block: Number(key.slice(colon + 1)), chunk,
-      text: sel.range ? cutMarkdown(md, sel.range) : sel.text, at: sel.position ?? null });
+      text: sel.range ? cutMarkdown(md, sel.range) : sel.text, plain: sel.text, at: sel.position ?? null });
     this.changed();
   }
 
@@ -137,11 +137,20 @@ export class Quote {
     this.redraw();
   }
 
-  // The selected text in the order of the conversation (`items`), as a quote.
-  text(items) {
+  // The selected parts in the order of the conversation (`items`).
+  sorted(items) {
     const order = new Map(items.map((it, i) => [it.id, i]));
-    const parts = [...this.parts.values()].sort((a, b) => (order.get(a.item) ?? 0) - (order.get(b.item) ?? 0) || a.block - b.block || a.chunk - b.chunk);
-    return asQuote(parts.map((p) => p.text).join("\n\n"));
+    return [...this.parts.values()].sort((a, b) => (order.get(a.item) ?? 0) - (order.get(b.item) ?? 0) || a.block - b.block || a.chunk - b.chunk);
+  }
+
+  // The selected text as a quote.
+  text(items) {
+    return asQuote(this.sorted(items).map((p) => p.text).join("\n\n"));
+  }
+
+  // The selected text as it is shown, for the clipboard; empty for nothing.
+  plain(items) {
+    return this.sorted(items).map((p) => p.plain).join("\n\n");
   }
 
   // The button's anchor in the answer `item`, with the button if that answer holds the end of the selection. The answer

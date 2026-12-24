@@ -166,6 +166,21 @@ test("another text size: the newest stays in view at the bottom, and scrolled up
   }
 });
 
+test("a row that a person jumped to is at the top of the pane, or as near as the rows after it allow, whatever happens", () => {
+  for (const { pane, roll, name, event } of runs(150, 25)) {
+    if (pane.timeline.pin === null) pane.timeline.pinTo(pane.rows[roll(pane.rows.length)]!.id);
+    const { pin } = pane.timeline;
+    const fitted = pane.total <= pane.height; // then it follows the end instead
+    event();
+    const places = pane.draw();
+    if (fitted || pane.total <= pane.height) continue;
+    const at = pane.rows.findIndex((row) => row.id === pin);
+    const below = pane.rows.slice(at).reduce((sum, row) => sum + pane.heightOf(row), 0);
+    const place = places.find((x) => x.id === pin);
+    assert.ok(place && Math.abs(place.top - Math.max(0, pane.height - below)) <= 1, `${name}: ${pin} is at ${place?.top}, with ${below} from its top to the end`);
+  }
+});
+
 /** A conversation taller than the pane, at its bottom. */
 function longChat(seed: number, zoom: number): Pane {
   const pane = new Pane(dice(seed));
