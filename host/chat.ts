@@ -615,8 +615,9 @@ export class Chat {
   private loadHistory(events: NormalizedEvent[]): void {
     const t = this.newTimeline();
     t.load(this.historyWithSkills(events));
-    // Keep what arrived during startup (extension notices) after the history.
-    const keep = this.timeline.items.filter((i) => i.kind === "notice");
+    // Keep what arrived during startup (extension notices) after the history, and what the chat showed before a /reload.
+    // The history has its own notices again, such as those of the compactions.
+    const keep = this.timeline.items.filter((i) => i.kind === "notice" && i.source !== "compaction" && !this.timeline.loaded.has(i.id));
     for (const it of keep) {
       t.items.push(it);
       t.byId.set(it.id, it);

@@ -536,6 +536,9 @@ export class Timeline {
 
   // ---------------- history ----------------
 
+  /** The IDs of the items that `load` made. */
+  readonly loaded = new Set<string>();
+
   /** Rebuilds items from the adapter's `history()`, matching what live events produce. */
   load(events: NormalizedEvent[]): void {
     for (const ev of events) this.apply(ev, ev.ts ?? Date.now());
@@ -545,6 +548,7 @@ export class Timeline {
         it.status = "error";
         it.output = it.output || "No result was recorded.";
       }
+      this.loaded.add(it.id);
     }
     this.msg = null;
   }

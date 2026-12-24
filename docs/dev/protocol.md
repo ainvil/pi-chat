@@ -332,7 +332,8 @@ type ToolDetail =
   comes first, and finished at `tool_execution_end`.
 - **History:** the same items are rebuilt from history (`get_entries` on
   resume), so live and resumed timelines look the same.
-  Only the current branch of the session shows. A compaction keeps the turns before it, and shows as a notice at its place.
+  Only the current branch of the session shows.
+  A compaction keeps the turns before it, and shows as a notice at its place.
 - **Images:**
   - The host saves the images in tool results, and those attached to user messages, as files: `<stateDir>/images/<chat>/<item id>-<n>.<png|jpg|gif|webp>`.
   - It lists them in `images` / `imagePaths` (absolute paths). These are at most 8 per item.
@@ -655,7 +656,7 @@ Herdr reports that folder as the chat terminal's `foreground.cwd`, so herdr-gitv
 A file outside any repo leaves the host where it is.
 When the folder is gone, as a removed worktree is, the host goes back to the chat's folder: it looks when a run ends and when the branch watch finds no repo.
 A session that the chat opens, at start or by a switch, puts the host in the repo of its last such write that still exists.
-A session without one, such as a new session or one whose writes went with a compaction, leaves the host where it is.
+A session without one, such as a new session, leaves the host where it is.
 Pi keeps the chat's folder, and the host reads a relative path in a tool call against it.
 
 ## v3.5: updates (additive)

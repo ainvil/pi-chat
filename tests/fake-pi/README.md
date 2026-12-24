@@ -26,8 +26,8 @@ FAKE_PI_SCENARIO=tests/fake-pi/scenarios/tools.json \
 - `FAKE_PI_LOG=<file>`: appends every command fake-pi receives, one JSON per line, after a first `{"type":"_start", pid, ppid, argv, env: {HERDR_CHAT_HOST, HC_TERMINAL_ID}, cwd}` line (`ppid`: the host that started it). Fake-pi appends a last `{"type":"_exit", pid}` line as it exits, unless a signal kills it. Use the log to assert what the host sent, such as `clear_queue` before `abort`.
 
 Like Pi, fake-pi persists messages to its session file (a session header,
-then `message` entries, plus `session_info`, `model_change` and
-`thinking_level_change`). So a restarted fake-pi with `--session` resumes the
+then `message` entries, plus `session_info`, `model_change`,
+`thinking_level_change` and, for the `compact` command, `compaction`). So a restarted fake-pi with `--session` resumes the
 conversation, and `get_entries` returns it.
 
 ## Commands it answers

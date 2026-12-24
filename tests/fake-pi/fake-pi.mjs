@@ -828,6 +828,7 @@ function runScenario() {
         return;
       }
       const result = { summary: `Summary${rec.customInstructions ? " (" + rec.customInstructions + ")" : ""}.`, firstKeptEntryId: S.lastEntryId ?? "x", tokensBefore: 1200, estimatedTokensAfter: 300 };
+      persistEntry({ type: "compaction", summary: result.summary, firstKeptEntryId: result.firstKeptEntryId, tokensBefore: result.tokensBefore });
       out({ type: "compaction_end", reason: "manual", result, aborted: false, willRetry: false });
       S.lastUsage = null;
       respond(rec.id, "compact", result);

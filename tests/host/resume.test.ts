@@ -90,7 +90,8 @@ test("resume a session that holds more than prompts and answers: compactions, an
   try {
     const c = h.client;
     await c.waitFor((x) => idle(x) && x.items.some((i) => i.kind === "user"), 10_000, "history loaded");
-    assert.deepEqual(c.items.map((i) => [i.kind, i.kind === "tool" ? `${i.title}: ${i.status}: ${i.output}` : i.text]), [
+    const items = () => c.items.map((i) => [i.kind, i.kind === "tool" ? `${i.title}: ${i.status}: ${i.output}` : i.text]);
+    const history = [
       ["user", "fix the parser"],
       ["assistant", "Fixed."],
       ["notice", "Continued from another branch."],
@@ -100,8 +101,17 @@ test("resume a session that holds more than prompts and answers: compactions, an
       ["custom", "Build 12 is red"],
       ["notice", "Compacted the conversation (120k tokens before)."],
       ["user", "go on"],
-    ]);
+    ];
+    assert.deepEqual(items(), history);
     assert.equal(c.items[4].ts, Date.parse("2026-01-01T00:00:00.000Z"));
+    // The chat keeps its notices over a /reload, but not a second time those that the history has.
+    await c.req("send", { text: "/compact" });
+    await c.waitFor((x) => idle(x) && /^Compacted the conversation: /.test(x.items.at(-1).text), 10_000, "compacted");
+    for (let i = 0; i < 2; i++) {
+      await c.req("send", { text: "/reload" });
+      await c.waitFor(idle, 10_000, "reloaded");
+      assert.deepEqual(items(), [...history, ["notice", "Compacted the conversation (1k tokens before)."]]);
+    }
     h.artifact("resume-other");
   } finally {
     await h.stop();
