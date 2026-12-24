@@ -6,7 +6,7 @@
 //
 // Modules: connection (host life + socket), hostpane (the host's hidden pane), store (state + items), rows
 // (items → timeline rows: work groups, footers, activity), timeline (own
-// measured scroller), cards (rows), rich (blocks, code, diffs, output),
+// measured scroller), minimap (the turns at its right edge), cards (rows), rich (blocks, code, diffs, output),
 // composer (text, keys, the card), chrome (footer controls, statuses,
 // widgets, queue, empty state), menus (slash/@ menus, pickers), dialogs,
 // quote (the Quote button at selected text of an answer),
@@ -38,9 +38,10 @@ import { getDoc, hideHost, locate } from "./hostpane.js";
 import { SHORTCUTS, actionName, chordOf, errors as keyErrors, keyHint, loadShortcuts, shortcuts, withKey } from "./shortcuts.js";
 import { keepKeys } from "./keymap.js";
 import { Connection, NotTaken, loadSizes, protocolGap, readConfig, readRegistry, registeredHost, runsHost, serverState } from "./connection.js";
-import { Store } from "./store.js";
+import { Store, older } from "./store.js";
 import { rememberWords } from "./spell.js";
 import { Timeline } from "./timeline.js";
+import { Minimap } from "./minimap.js";
 import { lineOf, row, toolOutput } from "./cards.js";
 import { buildRows, defaultOpen, groupCards } from "./rows.js";
 import { space } from "./space.js";
@@ -68,6 +69,7 @@ const TIMELINE_MIN = 120; // px of chat a tall dialog card leaves on screen (its
 const FAST_MS = 10_000; // how long a new chat or host is polled fast (100 ms) for its place and its host's hiding
 const APP_READ_AFTER_ECHO = 380; // ms from seeing a label echo to just before the app's next read (beforeAppRead)
 const SEND_TIMEOUT_MS = 90_000; // past the host's wait for a starting agent (2 × 30 s) and its 1.5 s for the reply
+const TURNS_RETRY_MS = 30_000; // from a failed request for the list of turns to the minimap's next one
 let VIEWS = 0;
 
 const sendError = (e) => `send: ${message(e)}${e instanceof NotTaken ? "" : " (it may have been sent)"}`;
@@ -112,6 +114,10 @@ export default class HerdrChat extends View {
     this.jump = null; // the jump under way: {id} of a prompt whose page isn't here yet
     this.turns = null; // {rev, list}: the host's list of turns, as it was at `turnsRev`
     this.turnsRev = 0; // grows when that list changes
+    this.loadingTurns = false; // the minimap asked for the list
+    this.turnsRetryAt = 0; // when it may ask again after a failure
+    this.dragTarget = null; // the turn that a drag came to while the page of another one was on its way
+    this.loadingDrag = false; // such a page is on its way
     this.reading = cx.focus_handle(); // the conversation's: it has the keyboard after a press in it
     this.pressedAt = null; // where the left button went down in the conversation, until its release
     this.moves = 0; // grows when the view goes elsewhere other than by a step: steps asked for before that are dropped
@@ -131,14 +137,29 @@ export default class HerdrChat extends View {
     this.copies = new Copies({ chat: this.chat, log: (m) => this.log(m), onChange: (cx) => { this.debug.mark(); cx.notify(); } });
     // A finished paragraph is a view of its own (codeview.js), and in its handlers every context redraws only that view.
     // A task of the chat's redraws the chat, whoever wakes it.
-    let redraw = () => {};
+    // inChat(run): has that task call run(cx).
+    const runs = [];
+    let wake = () => {};
+    this.inChat = (run) => {
+      runs.push(run);
+      wake();
+    };
     cx.spawn(async (cx) => {
       for (;;) {
-        await new Promise((wake) => (redraw = () => wake(null)));
-        cx.notify();
+        await new Promise((resolve) => (wake = () => resolve(null)));
+        while (runs.length) {
+          try {
+            runs.shift()(cx);
+          } catch (e) {
+            this.log(`inChat: ${message(e)} ${String(e?.stack ?? "").split("\n").slice(0, 4).join(" | ")}`); // the task goes on
+          }
+        }
       }
     });
-    this.quote = new Quote({ redraw: () => redraw(), mark: () => this.debug.mark(), take: () => this.toComposer(this.quote.text(this.store.shown.items)) });
+    this.mapProps = { owner: this.uid, n: 0 }; // what the minimap should have: `n` grows with each change (giveMap)
+    this.minimap = null; // the view in `mapView`, which puts itself here
+    this.mapView = cx.new(Minimap, this.mapProps);
+    this.quote = new Quote({ redraw: () => this.inChat((cx) => cx.notify()), mark: () => this.debug.mark(), take: () => this.toComposer(this.quote.text(this.store.shown.items)) });
     this.uploading = new Set(); // the dropped files on their way to the chat's server whose path the message gets: {name}
     this.svgSizes = new Map(); // image path → {w, h} | null (loading)
     this.svgWanted = new Set(); // the SVGs whose size the next tick reads
@@ -491,6 +512,8 @@ export default class HerdrChat extends View {
     }
     if (this.olderWanted && !this.loadingOlder && this.conn.status === "connected") this.fetchOlder(cx);
     if (this.newerWanted && !this.loadingNewer && this.conn.status === "connected") this.fetchNewer(cx);
+    if (this.turnsWanted && !this.loadingTurns && Date.now() >= this.turnsRetryAt && this.conn.status === "connected") this.fetchTurns(cx);
+    this.giveMap(cx);
     // The editor, zoomed over the tab; closed, its pane goes (and the zoom with it): back to the chat.
     if (this.editorTerm && this.listsTerminals()) {
       const t = terminals().find((x) => x.address === this.editorTerm.address);
@@ -952,8 +975,12 @@ export default class HerdrChat extends View {
       const paged = Boolean(this.store.page);
       const same = this.store.snapshot(rec, pid ? `${pid}:${startedAt}` : null);
       this.turnsRev++;
+      this.turnsRetryAt = 0;
       this.moved();
-      if (!same) this.timeline.pin = null;
+      if (!same) {
+        this.timeline.pin = null;
+        this.turns = null;
+      }
       if (!same && paged) this.timeline.toBottom(); // what they read is gone
       this.loadedAt = Date.now();
       if (!this.cwd) this.cwd = this.store.state.cwd;
@@ -1065,7 +1092,7 @@ export default class HerdrChat extends View {
   // The person or the host moved the view: a jump or a step that still waits for the host must not move it again.
   moved() {
     this.moves++;
-    this.jump = null;
+    this.jump = this.dragTarget = null;
   }
 
   showEnd(cx) {
@@ -1131,33 +1158,127 @@ export default class HerdrChat extends View {
   }
 
   goTo(id, cx) {
-    const show = (cx) => {
-      this.jump = null;
-      this.quote.clear();
-      this.timeline.pinTo(id);
-      this.syncCode(cx);
-    };
-    if (this.store.get(id)) {
-      if (this.store.index.has(id)) this.store.closePage();
-      show(cx);
-      return;
-    }
+    if (this.showTurn(id, cx)) return;
     const jump = (this.jump = { id });
+    cx.spawn((cx) => this.openTurn(jump, cx));
+  }
+
+  // The minimap's drag came to this turn. A loaded one shows at once. For the others, one page is asked for at a time,
+  // and then the one for where the pointer is by then: the turns it passed in between are skipped.
+  dragTo(id, cx) {
+    if (this.store.get(id)) return this.jumpTo(id, cx);
+    this.moves++;
+    this.dragTarget = id;
+    if (this.loadingDrag) return;
+    this.loadingDrag = true;
+    cx.spawn(async (cx) => {
+      while (this.dragTarget !== null) {
+        const next = this.dragTarget;
+        this.dragTarget = null;
+        if (!this.showTurn(next, cx)) await this.openTurn((this.jump = { id: next }), cx);
+      }
+      this.loadingDrag = false;
+    });
+  }
+
+  // Puts a loaded prompt at the top of the view. Returns whether it is loaded.
+  showTurn(id, cx) {
+    if (!this.store.get(id)) return false;
+    if (this.store.index.has(id)) this.store.closePage();
+    this.jump = null;
+    this.quote.clear();
+    this.timeline.pinTo(id);
+    this.syncCode(cx);
+    cx.notify();
+    return true;
+  }
+
+  // Loads the page around the prompt of `jump`, and shows it.
+  async openTurn(jump, cx) {
+    const { id } = jump;
+    try {
+      const d = await this.req("history", { around: id, limit: 100 }, cx);
+      if (this.jump !== jump) return; // another jump, Latest or another conversation came first
+      if (!d?.items?.some((it) => it.id === id)) throw new Error("the host doesn't have it");
+      this.store.open(d.items, d.hasOlder);
+      this.showTurn(id, cx);
+    } catch (e) {
+      if (this.jump !== jump) return;
+      this.jump = null;
+      this.flash(`Couldn't go to that message: ${message(e)}`, cx);
+    } finally {
+      this.debug.mark();
+      cx.notify();
+    }
+  }
+
+  // The turn being read, for the minimap: the one jumped to, the newest while following, else the one at the top of
+  // the view. Null above the first prompt.
+  currentTurn(turns) {
+    const { pin, sticky } = this.timeline;
+    if (pin !== null) return pin;
+    if (sticky) return turns.at(-1)?.id ?? null;
+    const at = this.timeline.promptAtTop();
+    if (at !== null) return at;
+    // The top of the view is before the first loaded prompt, so in the turn before that one.
+    const first = this.store.shown.items[0];
+    return first ? turns.filter((x) => older(x, first)).at(-1)?.id ?? null : null;
+  }
+
+  // The minimap, unless the whole conversation fits. From render, so it only notices that the list of turns is out of
+  // date: tick() fetches it, and until then the old one stays.
+  minimapView(cx) {
+    const { shown, held } = this.store;
+    const fits = !shown.hasOlder && !this.store.page && this.timeline.total <= this.timeline.viewH;
+    this.turnsWanted = !fits && !held && this.turns?.rev !== this.turnsRev && (!this.store.working() || this.turnMissing());
+    const turns = fits ? [] : this.turns?.list ?? [];
+    const strip = this.pad(), { viewH } = this.timeline;
+    const props = { owner: this.uid, n: this.mapProps.n, rev: turns.length ? this.turns.rev : null, current: this.currentTurn(turns), width: this.width, viewH, strip, text: sizes().textSize };
+    // A view can't get its props during a render, so it gets them after it.
+    if (Object.keys(props).some((k) => props[k] !== this.mapProps[k])) {
+      this.mapProps = { ...props, n: props.n + 1 };
+      cx.spawn(async (cx) => {
+        await cx.sleep(1);
+        this.giveMap(cx);
+      });
+    }
+    return div().absolute().top(0).right(0).w(strip).h(viewH).child(this.mapView);
+  }
+
+  // Gives the minimap its props. Herdr sometimes says that a view is gone when it isn't, and then drops them. So a view
+  // that refuses them is replaced, and tick() calls this again until the minimap has them.
+  giveMap(cx) {
+    if (this.minimap?.p.n === this.mapProps.n) return;
+    try {
+      this.mapView.set_props(this.mapProps);
+    } catch (e) {
+      this.log(`minimap: ${message(e)}`);
+      this.mapView = cx.new(Minimap, this.mapProps);
+      cx.notify();
+    }
+  }
+
+  // Whether the newest prompt isn't in the list of turns. While Pi works, only that makes the minimap ask for the list
+  // again: each step of a run changes no more than the preview of its reply, which can wait for the run's end.
+  turnMissing() {
+    const newest = this.store.items.filter((it) => it.kind === "user").at(-1);
+    return !this.turns || Boolean(newest && !this.turns.list.some((x) => x.id === newest.id));
+  }
+
+  // After a failure, the minimap goes without or keeps its old marks, and asks again later. An older host fails each
+  // time (protocol.md v3.16).
+  fetchTurns(cx) {
+    this.loadingTurns = true;
     cx.spawn(async (cx) => {
       try {
-        const d = await this.req("history", { around: id, limit: 100 }, cx);
-        if (this.jump !== jump) return; // another jump, Latest or another conversation came first
-        if (!d?.items?.some((it) => it.id === id)) throw new Error("the host doesn't have it");
-        this.store.open(d.items, d.hasOlder);
-        show(cx);
-      } catch (e) {
-        if (this.jump !== jump) return;
-        this.jump = null;
-        this.flash(`Couldn't go to that message: ${message(e)}`, cx);
+        await this.listTurns(cx);
+      } catch { // logged by req()
+        this.turnsRetryAt = Date.now() + TURNS_RETRY_MS;
       } finally {
-        this.debug.mark();
-        cx.notify();
+        this.loadingTurns = false;
       }
+      this.debug.mark();
+      cx.notify();
     });
   }
 
@@ -2419,7 +2540,7 @@ export default class HerdrChat extends View {
         ...(it.kind === "notice" ? { level: it.level, text: (it.text ?? "").slice(0, 200), source: it.source ?? null } : {}) })),
       closingQuestion: this.closingQuestion(), hasOlder: this.store.hasOlder, held: this.store.held, page: this.store.page?.items.map((it) => it.id) ?? null, pin: this.timeline.pin, loadingOlder: this.loadingOlder || Boolean(this.olderWanted),
       expanded: [...this.expanded], full: [...this.full.keys()],
-      sticky: this.timeline.sticky, top: Math.round(this.timeline.top), viewH: this.timeline.viewH, scale: uiScale(), sizes: sizes(), rowsAt: this.timeline.rowsAt(), shown: this.timeline.shown,
+      minimap: this.minimap?.dump() ?? null, sticky: this.timeline.sticky, top: Math.round(this.timeline.top), viewH: this.timeline.viewH, scale: uiScale(), sizes: sizes(), rowsAt: this.timeline.rowsAt(), shown: this.timeline.shown,
       composer: { text: this.composer.value, pills: this.composer.tokens().map((x) => ({ ...x.range, id: x.token.id, label: x.token.label ?? null })), cursor: this.composer.cursor, message: this.composer.message(), chips: this.composer.chips.map((c) => c.path), pending: this.composer.chips.filter((c) => c.pending).length, chipImages: this.composer.chips.map((c) => homeRel(c.path, appHome())), chipSizes: this.composer.chips.map((c) => c.size), chipsDrawn: this.composer.drawn, focused: this.composer.focused, context: this.composer.context(), suggestion: this.composer.shownSuggestion(), history: this.composer.history ? this.composer.history.i : null },
       menu: m ? { kind: m.kind, query: m.query, start: m.start ?? null, sel: m.sel, top: m.top ?? 0, count: m.items.length,
         items: m.items.slice(0, 12).map((x) => (typeof x === "string" ? x : x.name)) } : null,
@@ -2674,7 +2795,7 @@ export default class HerdrChat extends View {
       onNearTop: () => this.wantOlder(),
       onNearBottom: () => { this.newerWanted = true; }, more: Boolean(this.store.page),
       onScroll: () => { this.moved(); this.quote.clear(); },
-      thumb: alpha(t.muted, 0.35), sizes: sizes(),
+      sizes: sizes(),
     });
     this.quote.keep((id) => this.timeline.rowAt(id), this.timeline.viewH);
     return this.hud(root
@@ -2692,7 +2813,8 @@ export default class HerdrChat extends View {
         })
         .child(timeline)
         // Scrolled up: a band of background at the bottom edge, so ↓ Latest sits on it, never on text.
-        .when(!this.timeline.sticky, (e) => e.child(div().absolute().bottom(0).left(0).right(0).h(boxPx(16)).bg(alpha(t.background, 0.92)))))
+        .when(!this.timeline.sticky, (e) => e.child(div().absolute().bottom(0).left(0).right(0).h(boxPx(16)).bg(alpha(t.background, 0.92))))
+        .child(this.minimapView(cx)))
       // ↓ Latest sits on the timeline's bottom edge, over the gap above the composer, not the text.
       // pt: room between the last output and the composer (feedback row 5)
       // It shrinks to the chat's height when a dialog card is taller than that (many or long

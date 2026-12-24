@@ -6,7 +6,7 @@
 composer: abort basic branch closing-question misc narrow paste reject skills suggestion thumb
 
 # Showing the conversation: streaming, scrolling, zoom, tool cards.
-timeline: extras paths quote reports sizes stream turns v2 zoom
+timeline: extras minimap paths quote reports sizes stream turns v2 zoom
 
 # The / menu, pickers, dialogs and shortcuts.
 menus: commands dialogs fork keymap keys long-dialog overlays

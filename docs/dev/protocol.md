@@ -769,6 +769,8 @@ So `state.editorText` differs per client: the host (`host/editortext.ts`) gives 
 - **When to ask again.** The list isn't in the snapshot, and the host doesn't push it.
   It changes with a snapshot, a `remove`, a new user item, and an assistant item that is no longer `streaming`.
   The mod notes that its list is out of date and asks again the next time it needs it (`main.js` `listTurns`).
+  The minimap needs it at once for a new prompt, and at the end of a run for the replies.
+  It doesn't ask while the whole conversation fits in the pane, and asks again 30 s after a failure.
 - **`history` with `around`** gives a page with that item in it, mostly what follows it.
   It fails if the host doesn't have the item.
 - **The mod** keeps the newest items and applies patches to them as before.
@@ -778,4 +780,5 @@ So `state.editorText` differs per client: the host (`host/editortext.ts`) gives 
 - **After a lost connection**, the snapshot of the same host process has ids that the mod knows.
   The mod then keeps the earlier items it has, so the person keeps their place.
 - **An older host** has no `turns`, and the mod says that the jump failed.
+  It shows no minimap.
   It can still go to prompts that are loaded.
