@@ -1,4 +1,4 @@
-// The chats that the agent proposes (protocol.md v3.16): Start, Dismiss, and what a card says after the session opens again.
+// The chats that the agent proposes (protocol.md v3.17): Start, Dismiss, and what a card says after the session opens again.
 //
 // What could go wrong: two clicks open two chats; a card offers Start again in another chat on the session, or in a fork of it;
 // a start that fails looks like one that worked, or like one that never began.

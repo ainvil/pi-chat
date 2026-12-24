@@ -177,7 +177,7 @@ The `terminal` is the process's `$HC_TERMINAL_ID`, or null outside Herdr.
 {"t":"patch","seq":13,"state":{…partial ChatState},"upsert":[Item…],"remove":["id"]}
 {"t":"res","id":"r1","ok":true,"data":…}            // or {"ok":false,"error":"text"}
 {"t":"toast","level":"info"|"warning"|"error","text":"…"}
-{"t":"open_chat","chat":"c-…","cwd":"/work","background":true}   // background: only for a proposed chat (v3.16)
+{"t":"open_chat","chat":"c-…","cwd":"/work","background":true}   // background: only for a proposed chat (v3.17)
 {"t":"bye","reason":"…"}
 ```
 
@@ -324,7 +324,7 @@ type ToolDetail =
   | { type: "write"; path: string; bytes?: number }
   | { type: "search"; tool: string; query?: string; path?: string } // grep, find, ls
   | { type: "generic"; server?: string; tool: string }              // MCP (mcp__server__tool) and anything else
-  | { type: "proposal"; state: "open" | "starting" | "started" | "dismissed"; chat?: string; problem?: string;   // v3.16
+  | { type: "proposal"; state: "open" | "starting" | "started" | "dismissed"; chat?: string; problem?: string;   // v3.17
       id: string; title: string; reason: string; folder: string; message: string };
 ```
 
@@ -377,8 +377,8 @@ type ToolDetail =
 | op | args | data | notes |
 |---|---|---|---|
 | `open_chat` | `cwd` (absolute folder path), `text` | `{chat, disposition}` | Asks a mod to open the tab, waits for the new chat and sends it `text`. Fails if no connected mod supports it, or if the new chat doesn't take the message. If the client disconnects first, the host doesn't send the message. The `disposition` is the one of the new chat's `send` |
-| `start_proposal` | `item` | `{chat}` | v3.16: starts a proposed chat. Answers once a mod is asked for the tab; the item then says how the first message goes. Fails if the proposal has been started or dismissed, or if the tab can't open |
-| `dismiss_proposal` | `item` | `{}` | v3.16: fails if the proposal has been started or dismissed |
+| `start_proposal` | `item` | `{chat}` | v3.17: starts a proposed chat. Answers once a mod is asked for the tab; the item then says how the first message goes. Fails if the proposal has been started or dismissed, or if the tab can't open |
+| `dismiss_proposal` | `item` | `{}` | v3.17: fails if the proposal has been started or dismissed |
 | `send` | `text`, `images?: string[]` (abs paths), `mode?: "auto"\|"steer"\|"followUp"` | `{disposition: "started"\|"queued"\|"handled"\|"pending"}` | `auto`: steer while working, else prompt. `followUp` while working: held by the host until the run settles (v3.2). A leading `/name` that is a host built-in runs that built-in. Pi's prompt reply can come late or never (an extension command waiting on a dialog or `custom()`), so the host answers with Pi's `disposition` if it arrives within 1.5 s, else `pending`. Later failures arrive as a toast + notice |
 | `abort` | | `{restored: string[]}` | `clear_queue` then `abort`. `restored` is the queued text, for the composer: the steers, then the follow-ups. Messages from another chat view go back to that view instead (v3.13) |
 | `dialog_answer` | `dialog`, one of `option` / `confirmed` / `value` / `cancelled: true` | `{}` | A select takes `option`, the `id` of the picked one; the extension gets that option as it gave it, with its ANSI. A confirm takes `confirmed`, an input or an editor `value` |
@@ -400,7 +400,8 @@ type ToolDetail =
 | `attach_image` | `path` | `{path, size}` | a copy of an image file (a drop) as an attachment, `<ms>-<hex>-<name>` (a name over 200 bytes is shortened, its extension kept). It checks the file as `send` does and fails with the same messages (type, unreadable or over 64 MiB, not a valid PNG/JPEG/GIF/WebP). `size` (v3.7): its pixel size `{w, h}`, or null |
 | `detach_image` | `path` | `{}` | the chip's ✕: removes an attachment, unless a held or queued message lists it. Any path outside the chat's attachments is left alone |
 | `sweep_attachments` | `open: string[]` | `{removed: string[]}` | `open`: the chats with a pane in the app's layout. Removes the attachments of other chats that have no pane and no live host, once two calls in a row agree (see "Attachments") |
-| `history` | `before` (item id), `limit?` | `{items, hasOlder}` | older items |
+| `history` | one of `before`, `after`, `around` (an item id), `limit?` (100, at most 500) | `{items, hasOlder}` | The items just before or after that one, or a page with it (v3.16). Oldest first, and fewer than `limit` if they would not fit in a record |
+| `turns` | | `{turns: {id, prompt, reply?}[]}` | every turn of the conversation, oldest first (v3.16) |
 | `tool_output` | `item` | `{text}` | full output, up to 1 MiB |
 | `handoff` | | `{sessionFile}` | stops Pi (aborts first if working), releases the lock, phase → `handoff` |
 | `resume` | | `{}` | after a handoff, or to restart Pi: `--session <sessionFile>` (re-reads auth and settings) |
@@ -455,6 +456,8 @@ commands, prompt templates and `skill:` commands.
 | tool output kept by the host | 1 MiB |
 | assistant/thinking text per item | 256 KiB (head kept, then a truncation marker) |
 | snapshot items | 200 |
+| the items of a snapshot or of a `history` page | 6 MiB, but at least one item |
+| a turn's `prompt` and `reply` | 160 characters |
 | record size, both directions | 8 MiB; larger records are dropped and logged |
 | Pi's reply to a request (host ← Pi: `get_messages`) | 64 MiB; a larger one fails only that request |
 | code block highlighting | 2000 lines per block, 60k spans per item |
@@ -755,7 +758,33 @@ So `state.editorText` differs per client: the host (`host/editortext.ts`) gives 
   The extension `pi-chat-suggestions.ts` asks for none after such a run.
   An older host has no `closingQuestion`, and the chat shows no buttons.
 
-## v3.16: a chat that the agent proposes (additive)
+## v3.16: jumping to any turn (additive)
+
+- **A turn** runs from one user item to the next.
+  A message from another agent or an extension starts one too, as it does for a run's footer.
+  Items before the first user item belong to no turn.
+- **`turns`** lists them all, from the host's timeline, so it has the turns that the client hasn't loaded.
+  The `id` is the user item's.
+  The `prompt` is the message as typed, or `"2 images"` for one without text.
+  The `reply` is the last answer in the turn that is finished and was neither aborted nor ended by an error.
+  It is absent if there is none.
+  Both are previews of plain text on one line.
+  The reply loses its Markdown markup.
+- **When to ask again.** The list isn't in the snapshot, and the host doesn't push it.
+  It changes with a snapshot, a `remove`, a new user item, and an assistant item that is no longer `streaming`.
+  The mod notes that its list is out of date and asks again the next time it needs it (`main.js` `listTurns`).
+- **`history` with `around`** gives a page with that item in it, mostly what follows it.
+  It fails if the host doesn't have the item.
+- **The mod** keeps the newest items and applies patches to them as before.
+  A page that doesn't reach them is held apart (`Store.page`), and the timeline shows only that page.
+  At its ends the mod asks for more, with `before` and `after`.
+  Once the page reaches the newest items, the two become one list.
+- **After a lost connection**, the snapshot of the same host process has ids that the mod knows.
+  The mod then keeps the earlier items it has, so the person keeps their place.
+- **An older host** has no `turns`, and the mod says that the jump failed.
+  It can still go to prompts that are loaded.
+
+## v3.17: a chat that the agent proposes (additive)
 
 - **The tool.** The agent calls `propose_chat` (`extension/open-chat.ts`), which checks the folder and the message, and returns at once.
   Its result carries the proposal with an `id` of its own, so the session keeps the whole first message.

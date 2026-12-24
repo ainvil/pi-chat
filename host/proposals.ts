@@ -1,4 +1,4 @@
-// The chats that the agent proposed (protocol.md v3.16), and what the person did with each.
+// The chats that the agent proposed (protocol.md v3.17), and what the person did with each.
 // The session holds the proposal itself, as the result of a tool call that has ended before the person clicks.
 // So what they did with it goes in a file per proposal, <stateDir>/proposals/<id>.json, not under the chat or the session:
 // another chat can open the session, and a fork has a copy of the call.

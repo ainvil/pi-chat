@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ProposalDetail } from "../../host/timeline.ts";
-import { Host, answer, app, chatPane, openChat, pass, refuse, tab, tool, user } from "./harness.ts";
+import { Host, answer, app, chatPane, cx, openChat, pass, refuse, tab, tool, user } from "./harness.ts";
 
 const proposal = (title: string, more: Partial<ProposalDetail> = {}) => tool(title, { name: "propose_chat", detail: {
   type: "proposal", state: "open", id: "11111111-1111-4111-8111-111111111111", title, reason: `Why ${title}.`, folder: "/work/api", message: `Do ${title}.`, ...more } });
@@ -99,4 +99,17 @@ test("a chat opened in the background gets its host from this chat, since Herdr 
   other.stop();
   await pass(70_000);
   assert.equal(hosts().length, 1, "this chat let go of it");
+});
+
+test("the card of an earlier turn, reached by a jump, leads to the new chat too", async () => {
+  const [asked, card] = [user("go"), proposal("alpha", { state: "started", chat: "c-9" })];
+  const more = (n: number) => Array.from({ length: n }, (_, i) => answer(`answer ${i}.`));
+  const page = [asked, card, ...more(98)];
+  const chat = await openChat({ items: more(200), hasOlder: true, answers: { history: () => ({ items: page, hasOlder: false }) } });
+  chat.view.jumpTo(asked.id, cx);
+  await pass(100);
+  assert.ok(chat.view.store.page, "the earlier turn is a page of its own");
+  await chat.click("Go to the new chat");
+  const [name, args] = app.ran.at(-1) ?? [];
+  assert.deepEqual([name, args?.props.chat], ["tab.new", "c-9"]);
 });

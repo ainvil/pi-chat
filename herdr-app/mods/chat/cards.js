@@ -305,7 +305,7 @@ export function tool(it, c) {
     .children(it.images?.length ? [div().px(10).pb(10).child(images(it.images, it.imageSizes, it.id, c))] : []);
 }
 
-// A chat that the agent proposed (protocol.md v3.16): its title, the reason, the first message once opened,
+// A chat that the agent proposed (protocol.md v3.17): its title, the reason, the first message once opened,
 // and Start and Dismiss. Once started, a click on the card goes to the new chat. Once dismissed, it is one dim line.
 function proposal(it, d, c) {
   const t = c.t;
