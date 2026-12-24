@@ -43,10 +43,11 @@ A commit of `main` has passed the app tests only on Linux.
 
 The script `bin/install` does this:
 
-1. It checks the versions of the Herdr app on the Mac, and of Node and pi on the server.
+1. From a checkout, it builds pi-chat with its npm packages on the Mac, and runs the `bin/install` of that build.
+   A downloaded release has the packages already.
+2. It checks the versions of the Herdr app on the Mac, and of Node and pi on the server.
    It takes the `node` and `pi` that a login shell on the server finds, unless you name them with `--node` and `--pi`.
    If one is missing or too old, the script says so and changes nothing.
-2. From a checkout, it builds pi-chat with its npm packages on the Mac. A downloaded release has them already.
 3. It copies the host to a new folder in `~/.local/share/pi-chat/installs/` on the server, so the server doesn't need access to this repo.
    It writes `config.json` in `~/.local/state/pi-chat` there, and removes the earlier installs that no running host uses.
 4. It copies the pi extensions `pi-chat-subagents-processes.ts`, `pi-chat-suggestions.ts` and `pi-chat-ask-user.ts` to `~/.pi/agent/extensions/` on the server.
