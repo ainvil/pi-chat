@@ -43,7 +43,7 @@ test("sizes: everything grows with them, and nothing is lower than the text in i
     assert.ok(boxPx(16) >= (11 / 14) * text, `${text} px`);
     assert.equal(footerTier(520 * (text / 14) + 1), "full");
     assert.equal(footerTier(520 * (text / 14) - 1), "md");
-    assert.ok(SPACE.turn > SPACE.reply && SPACE.reply > SPACE.block && SPACE.block > SPACE.work && SPACE.work >= SPACE.card && SPACE.slotGap > 0, `${text} px`);
+    assert.ok(SPACE.turn > SPACE.reply && SPACE.reply > SPACE.work && SPACE.work > SPACE.block && SPACE.block > SPACE.card && SPACE.slotGap > 0, `${text} px`);
   }
 });
 

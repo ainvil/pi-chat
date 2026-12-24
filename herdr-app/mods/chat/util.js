@@ -229,6 +229,9 @@ export async function hcOutput(...args) {
   throw hcError(r, `hc ${args[0]}`);
 }
 
+// What holds code, output or a card: a soft background instead of a frame.
+export const soft = (t) => alpha(t.foreground, 0.035);
+
 // A one-line label button.
 export function pill(id, label, t, { onClick = null, active = false, title = null } = {}) {
   let el = h_flex().id(id).h(boxPx(22)).px(8).gap(5).items_center().rounded(6).text_size(textPx(12))

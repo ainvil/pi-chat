@@ -20,7 +20,7 @@ test("tools: a group in which a call failed is open from the start", async () =>
   const chat = await openChat({ items: [user("go"), tool("ls"), tool("make", { status: "error", detail: { type: "bash", command: "make", exitCode: 2 } })] });
   assert.match(chat.text, /Ran 2 commands.*make exit 2/);
   const marks = (icon: string) => chat.screen.all((el) => el.type === "svg" && el.args[0].endsWith(`/${icon}.svg`)).length;
-  assert.deepEqual([marks("x"), marks("check")], [2, 1], "the group and the call that failed have a ✕");
+  assert.deepEqual([marks("x"), marks("check")], [2, 0], "the group and the call that failed have a ✕, and the finished call has no mark");
   await chat.click("Ran 2 commands");
   await pass(300);
   assert.doesNotMatch(chat.text, /exit 2/);
@@ -100,6 +100,21 @@ test("streaming: an answer grows as the host sends what is new in it", async () 
   assert.equal(app.clipboard, "The answer is\n\n42.");
 });
 
+test("tool calls: only a running or a failed one has a status icon, and a failed one is red", async () => {
+  const chat = await openChat({ items: [user("go"), tool("ls"), answer("One."), tool("make", { status: "error" }), answer("Two."), tool("sleep 9", { status: "running" })], state: { phase: "working" } });
+  const line = (i: number) => chat.screen.all((el) => el.props.id === `tool-${chat.host.items[i]!.id}`)[0]!.el;
+  const inside = (i: number) => chat.screen.all(() => true).filter(({ around }) => around.includes(line(i))).map(({ el }) => el);
+  const reds = (i: number) => inside(i).filter((el) => el.props.text_color === app.theme.ansi1).length;
+  assert.deepEqual([1, 3, 5].map((i) => line(i).kids.length), [2, 3, 3], "the kind's icon and the command, then the status");
+  assert.deepEqual([1, 3, 5].map(reds), [0, 3, 0], "both icons and the command");
+});
+
+test("a group of finished calls shows no checkmark", async () => {
+  const chat = await openChat({ items: [user("go"), tool("ls"), tool("pwd"), answer("One."), tool("make", { status: "error" }), tool("ls")] });
+  const heads = chat.screen.all((el) => String(el.props.id).startsWith("grp-g-")).map(({ el }) => el.kids.length);
+  assert.deepEqual(heads, [2, 3], "the chevron and the summary, then the status");
+});
+
 test("thinking: it counts its seconds while it lasts, and opens on a click", async () => {
   const chat = await openChat({ items: [user("go"), thinking("Let me see.", { streaming: true, durationMs: undefined })], state: { phase: "working" } });
   await pass(3_000);
@@ -115,17 +130,29 @@ const ANSWERED = { model: "anthropic/claude-haiku", durationMs: 65_000, usage: {
 test("after a run: the model, the time, the tokens and the cost of all its answers", async () => {
   const items = [user("go"), answer("First.", ANSWERED), tool("ls"), answer("Done.", ANSWERED), user("and"), answer("That too.", { model: ANSWERED.model })];
   const chat = await openChat({ items });
-  assert.match(chat.text, /First\. ls Done\. Claude Haiku · 2m10s · 2\.5k tok · \$0\.06 and That too\. Claude Haiku Message Pi/);
+  assert.match(chat.text, /First\. ls Done\. and That too\. Message Pi/, "it shows only while the pointer is over the answer");
+  chat.screen.hover(`#msg-${items[3]!.id}`, true);
+  assert.match(chat.text, /Done\. Claude Haiku · 2m10s · 2\.5k tok · \$0\.06 .*and That too\. Message Pi/);
+  chat.screen.hover(`#msg-${items[5]!.id}`, true);
+  assert.match(chat.text, /Done\. and That too\. Claude Haiku /);
 });
 
 test("after a run that ends with tool calls, its line follows them", async () => {
   const chat = await openChat({ items: [user("go"), answer("Let me look.", ANSWERED), tool("ls"), tool("cat a.txt")] });
-  assert.match(chat.text, /Let me look\. Ran 2 commands Claude Haiku · 1m5s · 1\.2k tok · \$0\.03 Message Pi/);
+  assert.match(chat.text, /Let me look\. Ran 2 commands Message Pi/);
+  const { items } = chat.host;
+  for (const row of [`#msg-${items[1]!.id}`, `#msg-g-${items[2]!.id}`, `#msg-f-${items[1]!.id}`]) {
+    chat.screen.hover(row, true);
+    assert.match(chat.text, /Let me look\. .*Ran 2 commands Claude Haiku · 1m5s · 1\.2k tok · \$0\.03 Message Pi/, row);
+    chat.screen.hover(row, false);
+    assert.match(chat.text, /Ran 2 commands Message Pi/, row);
+  }
 });
 
 test("after a run: the cost is hidden if the person's settings say so", async () => {
   app.files.set(`${app.appHome}/data/pi-chat/settings.json`, '{"cost": false}');
   const chat = await openChat({ items: [user("go"), answer("Done.", ANSWERED)] });
+  chat.screen.hover(`#msg-${chat.host.items[1]!.id}`, true);
   assert.match(chat.text, /Claude Haiku · 1m5s · 1\.2k tok/);
   assert.doesNotMatch(chat.text, /\$/);
 });

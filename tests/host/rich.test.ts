@@ -81,7 +81,7 @@ test("rich content: blocks mid-stream and done, highlighting, mermaid SVG, ANSI 
     assert.match(svg, /^<svg [^>]*viewBox="[\d. ]+"/);
     for (const label of ["Read input", "Valid?", "Parse", "Error", "yes", "no"]) assert.ok(svg.includes(`>${label}</text>`), `label ${label} is real <text>`);
     assert.doesNotMatch(svg, /var\(|color-mix|foreignObject|@import/, "no CSS variables, web fonts or HTML");
-    assert.ok(svg.includes('fill="#1e1f22"'), "dark default background before any set_theme");
+    assert.ok(svg.includes('fill="#242528"'), "the card on the dark default background before any set_theme");
     mkdirSync(ARTIFACTS, { recursive: true });
     copyFileSync(svgPath, join(ARTIFACTS, "rich-flowchart.svg"));
 
@@ -138,7 +138,7 @@ test("rich content: blocks mid-stream and done, highlighting, mermaid SVG, ANSI 
     assert.ok(up, "the answer was re-sent before the reply");
     const themed = up.blocks[3].svg;
     assert.notEqual(themed, svgPath);
-    assert.ok(readFileSync(themed, "utf8").includes('fill="#fafafa"'));
+    assert.ok(readFileSync(themed, "utf8").includes('fill="#f2f2f2"'), "the color of the chat's card: 3.5 % of the foreground over the background");
     assert.deepEqual(up.blocks[1], answer.blocks[1], "code blocks are unchanged");
     h.artifact("rich", { mermaidSvg: readFileSync(svgPath, "utf8").length, themedSvg: themed });
   } finally {

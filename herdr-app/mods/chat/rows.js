@@ -4,7 +4,8 @@
 // - assistant messages that only carried tool calls (no text) are hidden,
 //   and so are info notifies (the toast says it);
 // - the last assistant row of a finished run carries the run's footer
-//   (model · time · tokens · cost), or a footer row follows the run;
+//   (model · time · tokens · cost), or a footer row follows the run: `run` has the
+//   ids of its rows, which are `footed`, since it shows while the pointer is over any of them;
 // - while Pi works (or waits on a dialog), an activity row comes last;
 // - an extension's notify repeated word for word (after a resume) shows once.
 // Pure: the view calls it on every render (O(items)).
@@ -57,7 +58,14 @@ export function buildRows(items, state, more = false) {
     if (!foot) return;
     const last = rows[rows.length - 1];
     if (last?.kind === "item" && last.item.kind === "assistant") last.footer = foot;
-    else rows.push({ id: `f-${r.assistants[r.assistants.length - 1].id}`, kind: "footer", footer: foot });
+    else {
+      const own = [];
+      for (let i = rows.length - 1; i >= 0 && rows[i].item?.kind !== "user"; i--) {
+        rows[i].footed = true;
+        own.push(rows[i].id);
+      }
+      rows.push({ id: `f-${r.assistants[r.assistants.length - 1].id}`, kind: "footer", footer: foot, run: own });
+    }
   };
   for (const it of items) {
     if (it.kind === "user") {

@@ -2571,7 +2571,7 @@ export default class HerdrChat extends View {
   ctx(t) {
     return {
       t, mono: monoFont(), expanded: this.expanded, full: this.full, cwd: this.cwd, colW: this.colW(), now: Date.now(),
-      codeBg: t.background, line: alpha(t.border, 0.7), hover: this.hover, activity: this.activity(),
+      hover: this.hover, activity: this.activity(),
       codeView: (key) => this.codeViews.get(key)?.entity ?? null, outputView: (id) => this.outputViews.get(id)?.entity ?? null,
       toggle: (id, cx) => this.toggle(id, cx), more: (id, cx) => this.more(id, cx),
       copy: (id, text, cx) => this.copy(id, text, cx), copied: (id) => this.copiedAt.has(id),
@@ -2633,7 +2633,7 @@ export default class HerdrChat extends View {
     // A suggestion for the next prompt waits while a run works: the host drops it when the next run starts.
     // The answers to a closing question take its place.
     this.composer.suggestion = working || closing ? null : s.suggestion ?? null;
-    const footer = footerControls(this, t, { width: this.colW() - 50 });
+    const footer = footerControls(this, t, { width: this.colW() - 54 });
     const keyName = (a, plain) => (chordOf(a) === "enter" ? plain : keyHint(a));
     const sendKey = keyName("steer", "Enter");
     const followKey = keyName("followUp", null);

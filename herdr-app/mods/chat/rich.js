@@ -7,7 +7,7 @@
 import { div, image } from "gpui-kit";
 import { appHome } from "herdr";
 import { v_flex, h_flex, TextView } from "gpui-base";
-import { alpha, codeLine, homeRel, icon, plural, spinner } from "./util.js";
+import { alpha, codeLine, homeRel, icon, plural, soft, spinner } from "./util.js";
 import { FENCE, REFDEF, closesFence, linkPaths, unlinkedRange } from "./paths.js";
 import { SPACE } from "./space.js";
 import { boxPx, codeLineH, outLineH, textPx } from "./sizes.js";
@@ -121,7 +121,7 @@ export function codeCard(key, lang, code, lines, open, c) {
   const full = c.expanded.has(`code:${key}`);
   const shown = full ? all.slice(0, RENDER_MAX) : all.slice(0, CODE_CAP);
   const more = n - shown.length;
-  const head = h_flex().h(boxPx(30)).pl(12).pr(6).gap(8).items_center().border_b_1().border_color(c.line)
+  const head = h_flex().h(boxPx(30)).pl(12).pr(6).gap(8).items_center()
     .child(div().flex_1().min_w(0).truncate().text_size(textPx(11.5)).text_color(t.dim).child(lang || "text"))
     .when(Boolean(open), (e) => e.child(spinner(11, t.dim)))
     .child(copyButton(`code:${key}`, code, c));
@@ -131,13 +131,13 @@ export function codeCard(key, lang, code, lines, open, c) {
     : v_flex().px(12).py(8).overflow_hidden().children(rendered))
     .font_family(c.mono).text_size(textPx(12.5)).line_height(`${codeLineH()}px`).text_color(t.foreground);
   const foot = more > 0 || (full && n > CODE_CAP)
-    ? h_flex().id(`code-more-${key}`).h(boxPx(28)).px(12).items_center().gap(6).border_t_1().border_color(c.line).cursor_pointer()
+    ? h_flex().id(`code-more-${key}`).h(boxPx(28)).px(12).items_center().gap(6).cursor_pointer()
       .text_size(textPx(11.5)).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_click((_e, cx) => c.toggle(`code:${key}`, cx))
       .child(icon(full ? "chevron-up" : "chevron-down", 12))
       .child(full ? (more > 0 ? `Showing ${shown.length} of ${n} lines · copy for the rest` : "Show less") : `Show all ${n} lines`)
     : null;
-  return v_flex().w_full().rounded(10).overflow_hidden().border_1().border_color(t.border).bg(c.codeBg)
+  return v_flex().w_full().rounded(12).overflow_hidden().bg(soft(t))
     .child(head).child(body).children(foot ? [foot] : []);
 }
 
@@ -153,7 +153,7 @@ function mermaid(key, b, c) {
   }
   const src = c.expanded.has(`src:${key}`);
   const size = rel ? c.svgSize(b.svg) : null;
-  const head = h_flex().h(boxPx(30)).pl(12).pr(6).gap(4).items_center().border_b_1().border_color(c.line)
+  const head = h_flex().h(boxPx(30)).pl(12).pr(6).gap(4).items_center()
     .child(div().flex_1().min_w(0).truncate().text_size(textPx(11.5)).text_color(t.dim).child(b.error && !rel ? "mermaid · shown as text" : "mermaid"))
     .child(h_flex().id(`src-${key}`).h(boxPx(22)).px(6).gap(5).items_center().rounded(6).cursor_pointer().text_size(textPx(11.5)).text_color(t.dim)
       .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => c.toggle(`src:${key}`, cx))
@@ -165,7 +165,7 @@ function mermaid(key, b, c) {
   let body;
   if (rel) {
     // Fit the column: the SVG's own aspect ratio once known (else a guess).
-    const w = Math.min(c.colW - 26, size?.w ?? 600);
+    const w = Math.min(c.colW - 24, size?.w ?? 600);
     const h = size ? Math.round((w * size.h) / size.w) : 260;
     // On hover a ⤢ at the top right says a click opens the zoomable viewer (the click is the body's).
     body = div().id(`svg-${key}`).relative().p(12).flex().justify_center().cursor_pointer().on_click((_e, cx) => c.enlarge(b.svg, size, cx))
@@ -177,9 +177,9 @@ function mermaid(key, b, c) {
     body = v_flex().id(`ascii-${key}`).px(12).py(8).overflow_hidden().font_family(c.mono).text_size(textPx(12.5)).line_height(`${codeLineH()}px`)
       .children(b.ascii.map((l) => codeLine(l, t, t.foreground)));
   }
-  return v_flex().w_full().rounded(10).overflow_hidden().border_1().border_color(t.border).bg(c.codeBg)
-    .child(head).child(body)
-    .when(src, (e) => e.child(div().border_t_1().border_color(c.line).child(codeCard(`${key}:src`, "mermaid", b.source ?? "", null, false, c))));
+  return v_flex().w_full().gap(8)
+    .child(v_flex().w_full().rounded(12).overflow_hidden().bg(soft(t)).child(head).child(body))
+    .when(src, (e) => e.child(codeCard(`${key}:src`, "mermaid", b.source ?? "", null, false, c)));
 }
 
 // Tool output's lines as shown: the last `cap` (a trailing empty line dropped), how
@@ -224,7 +224,7 @@ export function diffView(key, lines, c, { cap = 600 } = {}) {
     if (tint) row = row.bg(tint);
     return row;
   });
-  return v_flex().id(`diff-${key}`).w_full().rounded(6).overflow_hidden().overflow_x_scroll().bg(c.codeBg).py(4)
+  return v_flex().id(`diff-${key}`).w_full().rounded(6).overflow_hidden().overflow_x_scroll()
     .font_family(c.mono).text_size(textPx(12)).line_height(`${codeLineH()}px`)
     .children(rows)
     .when(lines.length > cap, (e) => e.child(div().px(8).text_size(textPx(11)).text_color(t.dim).child(`… ${plural(lines.length - cap, "more line")}`)));

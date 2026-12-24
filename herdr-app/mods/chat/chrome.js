@@ -6,7 +6,7 @@
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover } from "gpui-base";
-import { MOD, alpha, count, icon, money, spans, spansText } from "./util.js";
+import { MOD, alpha, count, icon, money, soft, spans, spansText } from "./util.js";
 import { withKey } from "./shortcuts.js";
 import { boxPx, textPx } from "./sizes.js";
 
@@ -170,10 +170,10 @@ export function widgetTray(v, list, t) {
         .on_click((_e, cx) => v.control(`widget:${w.key}`, cx))
         .child(icon("chevron-right", 10)).child(div().min_w(0).truncate().child(widgetSummary(w)))));
   }
-  return v_flex().w_full().rounded(10).border_1().border_color(t.border).bg(t.surface).overflow_hidden()
-    .children(list.map((w, i) => {
+  return v_flex().w_full().rounded(12).bg(soft(t)).overflow_hidden()
+    .children(list.map((w) => {
       const open = v.widgetOpen(w.key);
-      return v_flex().when(i > 0, (e) => e.border_t_1().border_color(alpha(t.border, 0.6)))
+      return v_flex()
         .child(h_flex().id(`widget-${w.key}`).h(boxPx(28)).px(10).gap(8).items_center().cursor_pointer().text_size(textPx(12))
           .hover((s) => s.bg(t.hover)).on_click((_e, cx) => v.control(`widget:${w.key}`, cx))
           .child(icon(open ? "chevron-down" : "chevron-right", 11).text_color(t.dim))
@@ -186,7 +186,7 @@ export function widgetTray(v, list, t) {
 // The question that the agent ended its work with, and a button for each answer. The first is the one it recommends.
 export function closingQuestionView(v, q, t) {
   if (!q) return null;
-  return v_flex().id("closing-question").flex_none().w_full().gap(8).p(12).rounded(10).border_1().border_color(t.border).bg(t.surface)
+  return v_flex().id("closing-question").flex_none().w_full().gap(8).p(12).rounded(12).bg(soft(t))
     .child(div().text_size(textPx(13)).text_color(t.foreground).child(q.question))
     .child(h_flex().flex_wrap().gap(8).children(q.answers.map((text, i) => h_flex().id(`answer-${i}`).max_w_full().h(boxPx(28)).px(12).items_center()
       .rounded(7).cursor_pointer().border_1().border_color(i === 0 ? t.solid : t.input).bg(i === 0 ? t.solid : t.raised)
@@ -222,7 +222,6 @@ export function queueChips(v, s, t) {
         .on_click((_e, cx) => { cx.stop_propagation(); v.control(`queue:${what}:${id}`, cx); })
         .child(icon(name === "move" ? "arrow-left-right" : "x", 11.5));
       return h_flex().id(`queued-${kind}-${i}`).min_h(boxPx(26)).pl(10).pr(4).gap(6).items_center().text_size(textPx(12))
-        .when(i > 0, (e) => e.border_t_1().border_color(alpha(color, 0.18)))
         .when(can, (e) => e.cursor_pointer().hover((st) => st.bg(alpha(color, 0.1))).tooltip("Click to edit it in the composer")
           .on_click((_e, cx) => v.control(`queue:edit:${id}`, cx)))
         .when(Boolean(who), (e) => e.child(div().flex_none().text_color(t.dim).child(`Report from ${who}`)))
@@ -231,7 +230,7 @@ export function queueChips(v, s, t) {
           kind === "steer" ? "Move to the follow-ups (after this run)" : "Steer with it now (next turn)", "move")))
         .when(can, (e) => e.child(btn("remove", "Remove from the queue", "remove")));
     });
-    return v_flex().w_full().rounded(10).border_1().border_color(alpha(color, 0.35)).bg(alpha(color, 0.07)).overflow_hidden()
+    return v_flex().w_full().rounded(12).bg(alpha(color, 0.07)).overflow_hidden()
       .child(h_flex().h(boxPx(22)).px(10).gap(6).items_center().text_size(textPx(11)).text_color(color)
         .child(icon(iconName, 11)).child(div().child(title)).child(div().text_color(t.dim).child(texts.length > 1 ? `· ${texts.length}` : "")))
       .children(rows);
