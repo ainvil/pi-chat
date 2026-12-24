@@ -186,6 +186,7 @@ It runs on the Mac, from a checkout or from the archive of a release, and does t
 4. It copies `extension/pi-chat-subagents-processes.ts` to `~/.pi/agent/extensions/`.
    With it, a chat lists the running subagents and workflows of [pi-subagents](https://github.com/tintinweb/pi-subagents) and the running processes of [pi-processes](https://github.com/aliou/pi-processes) above the composer.
    It also lists the subagents that wait for a free slot, and those that failed since the person's last message.
+   A click on a subagent opens its conversation (protocol.md v3.17).
    For the subagents and workflows, the extension needs pi-subagents 0.26.2 or later.
    It asks pi-subagents for the two lists, and older versions don't answer.
    If neither pi-subagents nor pi-processes is installed, the extension shows nothing, so the script always copies it.

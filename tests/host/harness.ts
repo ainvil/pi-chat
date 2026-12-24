@@ -354,7 +354,7 @@ export function piSession(path: string, cwd: string, t: string, messages: object
 export const text = (role: string, t: string) => ({ role, content: [{ type: "text", text: t }], timestamp: 1 });
 
 /** The variables that our Pi extensions read. */
-export type ExtensionEnv = { HERDR_CHAT_HOST?: string; HERDR_CHAT_HANDOFF?: string; HC_TERMINAL_ID?: string; PI_CHAT_SUGGESTIONS?: string; PI_CHAT_ID?: string; PI_CHAT_STATE_DIR?: string };
+export type ExtensionEnv = { HERDR_CHAT_HOST?: string; HERDR_CHAT_HANDOFF?: string; HC_TERMINAL_ID?: string; PI_CHAT_SUGGESTIONS?: string; PI_CHAT_SUBAGENTS?: string; PI_CHAT_ID?: string; PI_CHAT_STATE_DIR?: string };
 type Handler = (event: unknown, ctx: unknown) => unknown;
 
 /**
@@ -363,7 +363,7 @@ type Handler = (event: unknown, ctx: unknown) => unknown;
  * The environment stays set until the test ends.
  */
 export async function loadExtension(t: TestContext, file: string, env: ExtensionEnv = {}): Promise<{ handlers: Record<string, Handler>; events: EventEmitter; usage: unknown[] }> {
-  for (const k of ["HERDR_CHAT_HOST", "HERDR_CHAT_HANDOFF", "HC_TERMINAL_ID", "PI_CHAT_SUGGESTIONS", "PI_CHAT_ID", "PI_CHAT_STATE_DIR"] as const) {
+  for (const k of ["HERDR_CHAT_HOST", "HERDR_CHAT_HANDOFF", "HC_TERMINAL_ID", "PI_CHAT_SUGGESTIONS", "PI_CHAT_SUBAGENTS", "PI_CHAT_ID", "PI_CHAT_STATE_DIR"] as const) {
     const was = process.env[k];
     const set = (v: string | undefined) => void (v === undefined ? delete process.env[k] : (process.env[k] = v));
     set(env[k]);

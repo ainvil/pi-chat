@@ -44,7 +44,7 @@ On either transport:
 - The first client record must be `hello` within 5 s, else the host closes the
   connection. A wrong token closes it without a reply. Compare tokens in
   constant time.
-- Several clients may be connected at once. They all get the same records, except for `state.editorText` (v3.13).
+- Several clients may be connected at once. They all get the same records, except for `state.editorText` (v3.13) and the conversation of a subagent (v3.17).
 - A client whose unsent records pass 64 MiB (it stopped reading, or stopped
   ACKing) is cut off.
 
@@ -239,7 +239,7 @@ type ChatState = {
   statuses: { key: string; spans: Span[] }[];             // extension setStatus, key order
   suggestion: string | null;     // v3.14: the next prompt that an extension suggests; a run that starts drops it
   closingQuestion: { question: string; answers: string[] } | null; // v3.15: the question that the agent ended its work with
-  widgets: { key: string; placement: "aboveEditor" | "belowEditor"; lines: Span[][] }[];
+  widgets: { key: string; placement: "aboveEditor" | "belowEditor"; lines: Span[][]; opens?: (string | null)[] /* v3.17 */ }[];
   title: string | null;          // extension setTitle (ANSI stripped)
   editorText: string | null;     // text for this client's composer (v3.13: which client gets it; extension set_editor_text; unsent text the host returns); client adds it after any typed text (only the part after what it already added: the host piles text up until acknowledged), then calls ack_editor_text
   commands: Command[];           // the slash menu, built-ins first
@@ -396,9 +396,11 @@ type ToolDetail =
 | `attach_image` | `path` | `{path, size}` | a copy of an image file (a drop) as an attachment, `<ms>-<hex>-<name>` (a name over 200 bytes is shortened, its extension kept). It checks the file as `send` does and fails with the same messages (type, unreadable or over 64 MiB, not a valid PNG/JPEG/GIF/WebP). `size` (v3.7): its pixel size `{w, h}`, or null |
 | `detach_image` | `path` | `{}` | the chip's ✕: removes an attachment, unless a held or queued message lists it. Any path outside the chat's attachments is left alone |
 | `sweep_attachments` | `open: string[]` | `{removed: string[]}` | `open`: the chats with a pane in the app's layout. Removes the attachments of other chats that have no pane and no live host, once two calls in a row agree (see "Attachments") |
-| `history` | one of `before`, `after`, `around` (an item id), `limit?` (100, at most 500) | `{items, hasOlder}` | The items just before or after that one, or a page with it (v3.16). Oldest first, and fewer than `limit` if they would not fit in a record |
-| `turns` | | `{turns: {id, prompt, reply?}[]}` | every turn of the conversation, oldest first (v3.16) |
-| `tool_output` | `item` | `{text}` | full output, up to 1 MiB |
+| `history` | one of `before`, `after`, `around` (an item id), `limit?` (100, at most 500), `subagent?` (v3.17) | `{items, hasOlder}` | The items just before or after that one, or a page with it (v3.16). Oldest first, and fewer than `limit` if they would not fit in a record |
+| `turns` | `subagent?` (v3.17) | `{turns: {id, prompt, reply?}[]}` | every turn of the conversation, oldest first (v3.16) |
+| `tool_output` | `item`, `subagent?` (v3.17) | `{text}` | full output, up to 1 MiB |
+| `open_subagent` | `subagent` | `{}` | shows this client the conversation of a subagent (v3.17) |
+| `close_subagent` | | `{}` | ends that (v3.17) |
 | `handoff` | | `{sessionFile}` | stops Pi (aborts first if working), releases the lock, phase → `handoff` |
 | `resume` | | `{}` | after a handoff, or to restart Pi: `--session <sessionFile>` (re-reads auth and settings) |
 | `shutdown` | | `{}` | stop Pi and the host. The mod's restart and another chat's take-over send it while the chat's pane stays open, so its attachments stay |
@@ -779,3 +781,45 @@ So `state.editorText` differs per client: the host (`host/editortext.ts`) gives 
   The mod then keeps the earlier items it has, so the person keeps their place.
 - **An older host** has no `turns`, and the mod says that the jump failed.
   It can still go to prompts that are loaded.
+
+## v3.17: a subagent's conversation (additive)
+
+A chat view can show the conversation of a subagent in place of the chat's own.
+
+- **Which ones open.** The widget with the key `subagents` has a line for each subagent, and `opens` says for each line which subagent it opens.
+  It is `null` for a subagent that can't be opened, because it hasn't started yet or doesn't save its session.
+  The host opens only subagents that the extension has named.
+  Their session files stay in the host: no record names them.
+- **`open_subagent`** makes the host send this client the conversation, and close the one that it had open.
+  The record comes before the request's result, and has the newest items, as a snapshot does:
+
+  ```ts
+  { t: "subagent"; subagent: string; name: string; state: { phase: "working" | "idle"; cwd: string | null }; items: Item[]; hasOlder: boolean }
+  ```
+
+  The `cwd` is the folder that the subagent works in, once its file says so.
+  The host sends the record again if the subagent goes on in another file, as when another session resumes it.
+- **What is new** comes to each client that has the subagent open:
+
+  ```ts
+  { t: "subagent_patch"; subagent: string; state: { phase?; cwd? }; upsert: Item[]; remove: string[] }
+  ```
+
+  Both records have no `seq`, and their items are never deltas.
+  Pi writes a message to the file once it is finished, so no item is ever `streaming`.
+- **The items** are built from the subagent's session file (`host/providers/pi/tail.ts`), which the host reads again every 300 ms (`host/subagents.ts`).
+  The file also has what came before a compaction, so the timeline shows that too.
+  A user item has `from: "the main agent"`.
+  A tool without a result stays `pending` while the subagent works, and becomes an `error` once it has ended.
+- **`history`, `turns` and `tool_output`** are about the open conversation if they name its `subagent`.
+  They fail if no client has it open.
+- **`close_subagent`**, another `open_subagent` or the end of the connection ends it for this client.
+  The host stops reading the file once no client has it open.
+  It keeps what it has read for ten more minutes.
+  After a lost connection, the mod asks for the subagent again, and within that time the items have the same ids, so the person keeps their place.
+- **If the file can't be read,** `open_subagent` fails with the reason.
+  If that happens later, the conversation ends with a notice that says so.
+- **A subagent that has ended** stays open, and leaves the list.
+  The host remembers it until it stops, so that a client can open it again after a lost connection.
+- **Older versions.** A mod without this version ignores `opens` and shows the list as before.
+  An older host sends no `opens`, and its lines can't be clicked.

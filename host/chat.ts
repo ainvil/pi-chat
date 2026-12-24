@@ -26,6 +26,8 @@ import type { GitState } from "./git.ts";
 import { WorkDir, agentPath } from "./workdir.ts";
 import { SessionCatalog } from "./sessions.ts";
 import type { SessionList } from "./sessions.ts";
+import { Subagents } from "./subagents.ts";
+import type { SubagentState } from "./subagents.ts";
 import { loadImages } from "./clipboard.ts";
 import type { Attachments } from "./attachments.ts";
 import type { ImageFile } from "./imagesize.ts";
@@ -84,7 +86,8 @@ export type ChatState = {
   suggestion: string | null;
   /** The question that the agent ended its work with, until the person writes or a run starts. The chat view shows it once no run works. */
   closingQuestion: ClosingQuestion | null;
-  widgets: { key: string; placement: "aboveEditor" | "belowEditor"; lines: Span[][] }[];
+  /** In the list of subagents, `opens` names for each line the subagent whose conversation it opens (`open_subagent`), or null if it can't be opened. */
+  widgets: { key: string; placement: "aboveEditor" | "belowEditor"; lines: Span[][]; opens?: (string | null)[] }[];
   title: string | null;
   commands: Command[];
   handoff: Handoff | null;
@@ -122,6 +125,10 @@ export type Patch = { state: Partial<ChatState>; upsert: WireItem[]; remove: str
 export type Sink = {
   patch(p: Patch): void;
   snapshot(): void;
+  /** The conversation of the subagent `id` went on. Only a sink that can show one takes this. */
+  subagentPatch?(id: string, p: { state: Partial<SubagentState>; upsert: WireItem[] }): void;
+  /** The conversation of the subagent `id` is another one now. */
+  subagentSnapshot?(id: string): void;
   toast(level: "info" | "warning" | "error", text: string): void;
   bye(reason: string): void;
 };
@@ -244,6 +251,7 @@ export class Chat {
   private git: GitWatch;
   private workDir: WorkDir;
   private catalog: SessionCatalog;
+  subagents: Subagents;
   /** Goes up each time the host starts or stops the agent. An event or a wait that began with a lower number is out of date. */
   private generation = 0;
 
@@ -251,7 +259,12 @@ export class Chat {
     this.opts = opts;
     this.adapter = opts.adapter;
     this.timeline = this.newTimeline();
-    this.render = new Renderer(opts.imageDir ?? null, (id) => this.timeline.rawOutput.get(id), opts.log);
+    this.render = new Renderer(opts.imageDir ?? null, (id) => this.timelines().find((t) => t.rawOutput.has(id))?.rawOutput.get(id), opts.log);
+    this.subagents = new Subagents({
+      tail: (file) => opts.adapter.follow(file), newTimeline: () => this.newTimeline(), dropped: (t) => this.removeImages(t), log: opts.log,
+      changed: (id, state, items) => this.sendSubagent(id, state, items),
+      replaced: (id) => { for (const s of this.sinks) s.subagentSnapshot?.(id); },
+    });
     this.files = new FileIndex(opts.cwd);
     this.catalog = new SessionCatalog(opts.adapter.sessions, opts.cwd, () => this.state.sessionFile);
     this.state = {
@@ -280,6 +293,11 @@ export class Chat {
   private menu(): Command[] {
     const builtin = builtins({ utility: this.adapter.utilityCommand(), tuiCommands: this.adapter.tuiCommands() });
     return mergeCommands(builtin, this.agentCommands);
+  }
+
+  /** The chat's own timeline, and those of the subagents that are open. */
+  private timelines(): Timeline[] {
+    return [this.timeline, ...this.subagents.timelines()];
   }
 
   private newTimeline(): Timeline {
@@ -366,15 +384,26 @@ export class Chat {
 
   snapshotData(): { state: ChatState } & Page {
     const last = this.timeline.items.length - 1;
-    return { state: structuredClone(this.state), ...this.page(last, { before: MAX_SNAPSHOT_ITEMS - 1, after: 0 }) };
+    return { state: structuredClone(this.state), ...this.page(this.timeline, last, { before: MAX_SNAPSHOT_ITEMS - 1, after: 0 }) };
+  }
+
+  /** What a client gets when it opens a subagent. */
+  subagentData(id: string): { name: string; state: SubagentState } & Page {
+    const { name, state, timeline } = this.subagents.get(id);
+    return { name, state, ...this.page(timeline, timeline.items.length - 1, { before: MAX_SNAPSHOT_ITEMS - 1, after: 0 }) };
+  }
+
+  private sendSubagent(id: string, state: Partial<SubagentState>, items: Item[]): void {
+    for (const it of items) this.render.prepare(it);
+    for (const s of this.sinks) s.subagentPatch?.(id, { state, upsert: items.map(toWire) });
   }
 
   /**
-   * The item at `at` with up to `after` items after it, then up to `before` items before it,
+   * The item at `at` of the timeline `t` with up to `after` items after it, then up to `before` items before it,
    * as long as they fit in one record.
    */
-  private page(at: number, { before, after }: { before: number; after: number }): Page {
-    const all = this.timeline.items;
+  private page(t: Timeline, at: number, { before, after }: { before: number; after: number }): Page {
+    const all = t.items;
     if (!all[at]) return { items: [], hasOlder: false };
     let bytes = 0;
     const fits = (it: Item): boolean => {
@@ -402,11 +431,15 @@ export class Chat {
     t.dirty.clear();
     this.dirtyState.clear();
     for (const s of this.sinks) s.snapshot();
-    // The old items' image files are no longer referenced.
-    const files = (it: Item) => (it.kind === "tool" || it.kind === "user" ? it.imageFiles ?? [] : []).map((f) => f.path);
-    const keep = new Set(t.items.flatMap(files));
-    for (const p of old.items.flatMap(files)) if (!keep.has(p)) rmSync(p, { force: true });
+    this.removeImages(old, t);
     if (t !== old) void this.workDir.followLast(t.items.flatMap((it) => writtenPath(it) ?? []));
+  }
+
+  /** Removes the image files of a timeline that is gone, except those that `now` still refers to. */
+  private removeImages(old: Timeline, now?: Timeline): void {
+    const files = (it: Item) => (it.kind === "tool" || it.kind === "user" ? it.imageFiles ?? [] : []).map((f) => f.path);
+    const keep = new Set(now?.items.flatMap(files));
+    for (const p of old.items.flatMap(files)) if (!keep.has(p)) rmSync(p, { force: true });
   }
 
   private toast(level: "info" | "warning" | "error", text: string): void {
@@ -669,6 +702,7 @@ export class Chat {
    */
   private clearExtensionUi(): void {
     this.set({ statuses: [], suggestion: null, widgets: [], title: null });
+    this.subagents.setList([]);
   }
 
   private onExit(ev: EventOf<"exited">): void {
@@ -831,9 +865,11 @@ export class Chat {
         return;
       case "widget": {
         const widgets = new Map(this.state.widgets.map((w) => [w.key, w]));
-        if (ev.lines) widgets.set(ev.key, { key: ev.key, placement: ev.placement, lines: toSpanLines(ev.lines.slice(0, 200)) });
+        const opens = ev.subagents?.slice(0, 200).map((a) => (a.sessionFile ? a.id : null));
+        if (ev.lines) widgets.set(ev.key, { key: ev.key, placement: ev.placement, lines: toSpanLines(ev.lines.slice(0, 200)), ...(opens ? { opens } : {}) });
         else widgets.delete(ev.key);
         this.set({ widgets: [...widgets.values()] });
+        if (ev.subagents) this.subagents.setList(ev.subagents);
         return;
       }
       case "title":
@@ -1711,27 +1747,34 @@ export class Chat {
     return { removed };
   }
 
+  /** The timeline that a request is about: an open subagent's if it names one (`subagent`), else the chat's own. */
+  private timelineFor(a: Rec): Timeline {
+    return a.subagent === undefined ? this.timeline : this.subagents.get(String(a.subagent)).timeline;
+  }
+
   /** Up to `limit` items next to the item `before` or `after`, or with the item `around` in them. */
   history(a: Rec): Page {
+    const t = this.timelineFor(a);
     const limit = typeof a.limit === "number" && a.limit > 0 ? Math.min(Math.ceil(a.limit), 500) : 100;
-    const at = (id: unknown): number => this.timeline.items.findIndex((it) => it.id === id);
+    const at = (id: unknown): number => t.items.findIndex((it) => it.id === id);
     if (a.around !== undefined) {
       const i = at(a.around);
       if (i < 0) throw new Error("That message is no longer in this conversation");
       const before = Math.floor(limit / 4); // mostly what follows: it fills the pane under the message
-      return this.page(i, { before, after: limit - 1 - before });
+      return this.page(t, i, { before, after: limit - 1 - before });
     }
     if (a.after !== undefined) {
       const i = at(a.after);
-      return this.page(i < 0 ? -1 : i + 1, { before: 0, after: limit - 1 });
+      return this.page(t, i < 0 ? -1 : i + 1, { before: 0, after: limit - 1 });
     }
-    return this.page(at(a.before) - 1, { before: limit - 1, after: 0 });
+    return this.page(t, at(a.before) - 1, { before: limit - 1, after: 0 });
   }
 
-  toolOutput(itemId: string): { text: string } {
-    const it = this.timeline.get(String(itemId ?? ""));
+  toolOutput(a: Rec): { text: string } {
+    const t = this.timelineFor(a);
+    const it = t.get(String(a.item ?? ""));
     if (!it || it.kind !== "tool") throw new Error("No such tool item");
-    return { text: this.timeline.fullOutput.get(it.id) ?? it.output };
+    return { text: t.fullOutput.get(it.id) ?? it.output };
   }
 
   // ---------------------------------------------------------------- hand-off to the agent's TUI
@@ -1939,6 +1982,7 @@ export class Chat {
     if (!this.render.setTheme(colors as Rec, dark !== false)) return;
     for (const it of this.timeline.items) if (this.render.hasMermaid(it)) this.timeline.touch(it.id);
     this.schedule();
+    this.subagents.touch((it) => this.render.hasMermaid(it));
   }
 
   /** The `op` dispatcher used by the server. `view`: the chat view that asks. */
@@ -2023,9 +2067,9 @@ export class Chat {
       case "history":
         return this.history(a);
       case "turns":
-        return { turns: this.timeline.turns() };
+        return { turns: this.timelineFor(a).turns() };
       case "tool_output":
-        return this.toolOutput(a.item);
+        return this.toolOutput(a);
       case "handoff":
         return this.handoff();
       case "handoff_started":

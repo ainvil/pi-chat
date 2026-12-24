@@ -7,6 +7,7 @@ import type { Chat, ClientState, Patch, Sink } from "./chat.ts";
 import { readRegistry } from "./registry.ts";
 import { hostBuild } from "./build.ts";
 import { deltaKind, makeDelta } from "./delta.ts";
+import type { SubagentState } from "./subagents.ts";
 import type { WireItem } from "./timeline.ts";
 
 export const PROTOCOL_VERSION = 2;
@@ -110,6 +111,8 @@ class Client {
   ready = false;
   kind = "unknown";
   openChat = false;
+  /** The subagent whose conversation this client shows. */
+  subagent: string | null = null;
   /** The chat view's own id (hello `view`), the same when it reconnects. A client that sends none gets one for this connection. */
   view: string = randomUUID();
   /** The `editorText` that this client has. */
@@ -284,6 +287,7 @@ export class ChatServer implements Sink {
     };
     const closed = (): void => {
       clearTimeout(timer);
+      this.closeSubagent(client);
       if (this.clients.delete(client)) this.chat.viewDisconnected(client.view);
     };
     return { receive, closed };
@@ -301,11 +305,40 @@ export class ChatServer implements Sink {
     return { chat };
   }
 
+  private openSubagent(client: Client, id: string): void {
+    this.chat.subagents.open(id);
+    this.closeSubagent(client);
+    client.subagent = id;
+    this.sendSubagent(client);
+  }
+
+  private closeSubagent(client: Client): void {
+    if (client.subagent !== null) this.chat.subagents.close(client.subagent);
+    client.subagent = null;
+  }
+
+  private sendSubagent(client: Client): void {
+    client.send({ t: "subagent", subagent: client.subagent, ...this.chat.subagentData(client.subagent!) });
+  }
+
+  /** Runs a request. Those about what this one client shows or can do are the server's, the others the chat's. */
+  private op(client: Client, op: string, rec: Record<string, unknown>): unknown {
+    switch (op) {
+      case "open_chat":
+        return this.openChat(rec.cwd);
+      case "open_subagent":
+        return this.openSubagent(client, String(rec.subagent));
+      case "close_subagent":
+        return this.closeSubagent(client);
+    }
+    return this.chat.op(op, rec, client.view);
+  }
+
   private async request(client: Client, rec: Record<string, unknown>): Promise<void> {
     const id = rec.id;
     const op = String(rec.op ?? "");
     try {
-      const data = op === "open_chat" ? this.openChat(rec.cwd) : await this.chat.op(op, rec, client.view);
+      const data = await this.op(client, op, rec);
       // An op's effects reach every client before its result.
       this.chat.flush();
       client.send({ t: "res", id, ok: true, data: data ?? {} });
@@ -326,6 +359,12 @@ export class ChatServer implements Sink {
   snapshot(): void {
     const snap = this.chat.snapshotData();
     for (const c of this.clients) c.snapshot(snap, this.chat.editorTextFor(c.view));
+  }
+  subagentPatch(id: string, p: { state: Partial<SubagentState>; upsert: WireItem[] }): void {
+    for (const c of this.clients) if (c.subagent === id) c.send({ t: "subagent_patch", subagent: id, ...p, remove: [] });
+  }
+  subagentSnapshot(id: string): void {
+    for (const c of this.clients) if (c.subagent === id) this.sendSubagent(c);
   }
   toast(level: "info" | "warning" | "error", text: string): void {
     for (const c of this.clients) c.send({ t: "toast", level, text });
