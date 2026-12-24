@@ -1,6 +1,6 @@
 // Timeline rows → elements: user bubbles, assistant prose and rich blocks,
 // thinking, tool cards (bash, read, edit diff, write, search, generic),
-// work groups, notices, the turn footer, the hover action row and the live
+// questions, work groups, notices, the turn footer, the hover action row and the live
 // activity line (visual-v2.md §2, §3, §5, §6).
 //
 // `c` is the render context from main.js: theme `t`, `mono`, sets/maps of
@@ -279,6 +279,7 @@ function toolTitle(it, d, c) {
 export function tool(it, c) {
   const t = c.t;
   const d = it.detail ?? { type: "generic", tool: it.name };
+  if (d.type === "question") return question(d, c);
   const open = c.expanded.has(it.id);
   const title = toolTitle(it, d, c);
   const added = d.added ?? null, removed = d.removed ?? null;
@@ -302,6 +303,17 @@ export function tool(it, c) {
     .border_color(it.status === "error" ? alpha(t.ansi1, 0.45) : t.border).bg(t.surface)
     .child(head).children(body ? [body] : [])
     .children(it.images?.length ? [div().px(10).pb(10).child(images(it.images, it.imageSizes, it.id, c))] : []);
+}
+
+// A question that the model asked, and what the person answered (null: they skipped it). As plain text, like its dialog.
+function question(d, c) {
+  const t = c.t;
+  const line = (text, color) => div().text_size(textPx(13.5)).line_height(`${boxPx(20)}px`).text_color(color).child(text);
+  return h_flex().w_full().px(12).py(10).gap(8).items_start().rounded(10).border_1().border_color(t.border).bg(t.surface)
+    .child(div().flex_none().pt(3).child(icon("message", 13).text_color(t.dim)))
+    .child(v_flex().flex_1().min_w(0).gap(4)
+      .child(line(d.question, t.muted))
+      .child(d.answer === null ? line("Skipped", t.dim).italic() : line(d.answer, t.foreground).font_medium()));
 }
 
 // A bash command in full, wrapped: "$ <command>".

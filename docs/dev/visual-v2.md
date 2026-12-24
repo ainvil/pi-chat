@@ -99,6 +99,7 @@ keyed, ANSI-to-theme, compact, and never in the way.
 - **Work groups** (Orca `work-runs`, T3 `TimelineWorkGroupRows`, and the user's own pi-declutter):
   - consecutive tool cards and thinking inside one assistant response fold into one row, e.g. `Ran 3 commands · read 2 files · edited 1 file · 14s`, with the status icon of the worst result;
   - click to expand the cards;
+  - a question that the model asked with `ask_user` is a card of its own, never in a group: the question, and below it the answer or "Skipped". While the question is open, only its dialog shows it;
   - the group that is running stays open and shows the live card;
   - a finished group collapses unless it failed.
 - **Thinking:**

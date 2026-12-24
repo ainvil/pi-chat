@@ -1,8 +1,9 @@
 // Timeline items → the rows the timeline draws (visual-v2.md §5, §6):
 // - consecutive tool and thinking items of one response fold into a work
-//   group (`g-<first id>`); a lone one stays a row of its own;
+//   group (`g-<first id>`); a lone one stays a row of its own, and so does
+//   each question that the model asked, once it is over;
 // - assistant messages that only carried tool calls (no text) are hidden,
-//   and so are info notifies (the toast says it);
+//   and so are info notifies (the toast says it), and a question still open (its dialog shows it);
 // - the last assistant row of a finished run carries the run's footer
 //   (model · time · tokens · cost), or a footer row follows the run;
 // - while Pi works (or waits on a dialog), an activity row comes last;
@@ -15,10 +16,12 @@ export function visible(it) {
     return it.stopReason === "aborted" || it.stopReason === "length" || it.stopReason === "error";
   }
   if (it.kind === "notice" && it.source === "notify" && it.level === "info") return false;
+  // Also another extension's tool of that name: until it ends, nothing tells the two apart. The activity row names it.
+  if (it.kind === "tool" && it.name === "ask_user" && atWork(it)) return false;
   return true;
 }
 
-const WORK = new Set(["tool", "thinking"]);
+const isWork = (it) => it.kind === "thinking" || (it.kind === "tool" && it.detail?.type !== "question");
 
 // A work group's open state when the person hasn't chosen: open when a step
 // failed (the cards say what), else closed.
@@ -74,7 +77,7 @@ export function buildRows(items, state, more = false) {
     }
     if (it.kind === "assistant") (run ??= { assistants: [] }).assistants.push(it);
     if (!visible(it)) continue;
-    if (WORK.has(it.kind)) {
+    if (isWork(it)) {
       (group ??= []).push(it);
       continue;
     }

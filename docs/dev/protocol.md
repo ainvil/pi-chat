@@ -323,7 +323,8 @@ type ToolDetail =
       diffLines?: { kind: "hunk" | "add" | "del" | "ctx" | "meta"; old?: number; new?: number; spans: Span[] }[] }  // v2: highlighted
   | { type: "write"; path: string; bytes?: number }
   | { type: "search"; tool: string; query?: string; path?: string } // grep, find, ls
-  | { type: "generic"; server?: string; tool: string };             // MCP (mcp__server__tool) and anything else
+  | { type: "generic"; server?: string; tool: string }              // MCP (mcp__server__tool) and anything else
+  | { type: "question"; question: string; answer: string | null };  // an ended call of our ask_user; null: the person skipped it
 ```
 
 - **Order:** items are in timeline order. For one assistant response, the

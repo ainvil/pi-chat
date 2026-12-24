@@ -97,6 +97,7 @@ On a Mac without it, a chat with a pull request has Herdr's general icon for age
 A chat runs the same pi as your terminal, with your login, settings, extensions, skills and sessions.
 When the model asks you to choose, it can use `ask_user` to show a list in the chat or in pi's terminal.
 Click an option in the chat, or use the arrow keys and Enter. Choose “Other…” to type your own answer, or press Esc to skip the question.
+The question and your answer then stay in the conversation.
 If you prefer to answer in the composer, run `pi config` on the server, turn off `pi-chat-ask-user.ts` and start a new chat.
 If another extension already provides `ask_user`, pi-chat leaves that tool in place.
 

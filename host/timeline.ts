@@ -29,7 +29,8 @@ export type ToolDetail =
   | { type: "edit"; path: string; diff: string | null; added?: number; removed?: number; diffLines?: DiffLine[] }
   | { type: "write"; path: string; bytes?: number }
   | { type: "search"; tool: string; query?: string; path?: string }
-  | { type: "generic"; server?: string; tool: string };
+  | { type: "generic"; server?: string; tool: string }
+  | { type: "question"; question: string; answer: string | null };
 
 /**
  * `skills`: the skills the message invokes, in order, drawn as pills; `text` is then what the person wrote after them.
