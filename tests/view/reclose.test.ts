@@ -1,7 +1,7 @@
 // A closed chat that comes back, because the app lost the close, is closed again (herdr-app/mods/chat/reclose.js).
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import assert from "node:assert/strict";
-import { app, cx, dice, openChat, pass, settle, tab, terminalPane } from "./harness.ts";
+import { NOW, app, cx, dice, openChat, pass, settle, tab, terminalPane } from "./harness.ts";
 import { allPanes } from "../fake-herdr/app.ts";
 
 const closes = () => app.ran.filter(([command]) => command === "tab.close" || command === "pane.close");
@@ -35,7 +35,7 @@ const closeTab = () => void app.spaces[0]!.tabs.shift();
 const closePane = () => void app.spaces[0]!.tabs[0]!.root.children!.shift();
 
 test("a chat that comes back is closed again, whenever and however often the app loses the close", async () => {
-  for (let seed = 1; seed <= 15; seed++) {
+  for (let seed = 1; seed <= 16; seed++) {
     const roll = dice(seed);
     const { chat, here, comeBack } = await open(roll(2) ? "box" : undefined);
     app.ran = [];
@@ -54,6 +54,8 @@ test("a chat that comes back is closed again, whenever and however often the app
     assert.deepEqual(closes().map(([name]) => name), Array(times).fill(whole ? "tab.close" : "pane.close"), `seed ${seed}`);
     await pass(11_000);
     assert.deepEqual(app.overlays, [], `seed ${seed}: the window closed itself`);
+    mock.timers.reset(); // else the timers of each chat so far would run along
+    mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: NOW });
   }
 });
 

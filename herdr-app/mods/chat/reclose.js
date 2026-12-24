@@ -8,7 +8,8 @@
 // chat that closes opens a window of this mod, which draws nothing, takes no keyboard focus and closes itself.
 
 import { div } from "gpui-kit";
-import { closeOverlay, machines, openOverlay, panes, run, spaces } from "herdr";
+import { closeOverlay, openOverlay, panes, run, spaces } from "herdr";
+import { readyMachines } from "./place.js";
 import { MOD } from "./util.js";
 
 const WATCH_MS = 10_000; // the longest that the app waits for its write (Herdr's mirror_sync.rs)
@@ -18,7 +19,7 @@ const TRIES = 5; // in case the app refuses to close it
 const paneOpen = (pane) => panes().some((p) => p.pane === pane);
 const tabOpen = (tab) => spaces().some((s) => s.tabs.some((t) => t.id === tab));
 // A server that the app lost takes its panes along, and brings them back: nobody closed those.
-const reachable = (machine) => machines().some((m) => m.name === machine && m.layout === "ready");
+const reachable = (machine) => readyMachines().includes(machine);
 
 /** Called as a chat's view closes. The argument `place` is where the chat was (main.js), or null if it never knew.
  *  @param {{pane: string, tab: string, machine: string | null} | null} place */
