@@ -26,7 +26,7 @@ import type { Outcome } from "./proposals.ts";
 import { FileIndex } from "./files.ts";
 import { GitWatch } from "./git.ts";
 import type { GitState } from "./git.ts";
-import { WorkDir } from "./workdir.ts";
+import { WorkDir, agentPath } from "./workdir.ts";
 import { SessionCatalog } from "./sessions.ts";
 import type { SessionList } from "./sessions.ts";
 import { loadImages } from "./clipboard.ts";
@@ -35,7 +35,7 @@ import type { ImageFile } from "./imagesize.ts";
 import { Renderer, warmRender } from "./render.ts";
 import type { PiAdapter } from "./providers/pi/adapter.ts";
 import { AgentError } from "./providers/types.ts";
-import type { AdapterHost, NormalizedEvent, EventOf, Ask, AskAnswer, ModelInfo, AgentModel, ForkPoint } from "./providers/types.ts";
+import type { AdapterHost, NormalizedEvent, EventOf, Ask, AskAnswer, ModelInfo, AgentModel, ForkPoint, ClosingQuestion } from "./providers/types.ts";
 
 export const MAX_SNAPSHOT_ITEMS = 200;
 const MAX_SNAPSHOT_BYTES = 6 * 1024 * 1024;
@@ -82,6 +82,8 @@ export type ChatState = {
   statuses: { key: string; spans: Span[] }[];
   /** The prompt that the person is likely to send next, which an extension suggests once a run has ended. The host drops it when a run starts. */
   suggestion: string | null;
+  /** The question that the agent ended its work with, until the person writes or a run starts. The chat view shows it once no run works. */
+  closingQuestion: ClosingQuestion | null;
   widgets: { key: string; placement: "aboveEditor" | "belowEditor"; lines: Span[][] }[];
   title: string | null;
   commands: Command[];
@@ -142,6 +144,8 @@ export type ChatOptions = {
   handoffGraceMs?: number;
   log: (msg: string) => void;
   onSessionFile?: (file: string | null) => void;
+  /** The branch of the folder `cwd`, each time the host has read it (git.ts); null outside a repo. */
+  onBranch?: (cwd: string, git: GitState | null) => void;
   onVersion?: (v: string | null) => void;
   /** The person sent a message. The host may hold it, and send it to the agent later. */
   onOwnMessage?: () => void;
@@ -174,6 +178,11 @@ function errText(e: unknown): string {
 function writtenPath(it: Item | undefined): string | null {
   if (it?.kind !== "tool" || it.status !== "done") return null;
   return it.detail.type === "edit" || it.detail.type === "write" ? it.detail.path || null : null;
+}
+
+/** The file that a tool item read, wrote or edited, as the agent named it: only a call that succeeded. */
+function touchedPath(it: Item): string | null {
+  return it.kind === "tool" && it.status === "done" && it.detail.type === "read" ? it.detail.path || null : writtenPath(it);
 }
 
 export class Chat {
@@ -252,7 +261,7 @@ export class Chat {
     this.state = {
       phase: "starting", error: null, cwd: opts.cwd, sessionFile: opts.session, sessionName: null, agentVersion: null,
       model: null, thinking: null, thinkingLevels: [], usage: null, queue: { steering: [], followUp: [] }, dialog: null, dialogsPending: 0,
-      statuses: [], suggestion: null, widgets: [], title: null, commands: [],
+      statuses: [], suggestion: null, closingQuestion: null, widgets: [], title: null, commands: [],
       // Until start() knows the session: a client may connect before it runs (main.ts listens first).
       handoff: null, conflict: null, git: null, historyPending: true,
     };
@@ -260,6 +269,7 @@ export class Chat {
     this.git = new GitWatch(opts.cwd, (git) => {
       if (!git) this.workDir.check(); // a worktree removed while the chat is idle
       this.set({ git });
+      opts.onBranch?.(this.git.cwd, git);
     }, opts.log);
     this.workDir = new WorkDir(opts.cwd, (dir) => {
       opts.log(`following the repo ${dir}`);
@@ -382,7 +392,7 @@ export class Chat {
     this.flush();
     const old = this.timeline;
     this.timeline = t;
-    Object.assign(this.state, state);
+    Object.assign(this.state, state, { closingQuestion: t.closingQuestion });
     t.dirty.clear();
     this.dirtyState.clear();
     for (const s of this.sinks) s.snapshot();
@@ -937,6 +947,7 @@ export class Chat {
         const path = writtenPath(this.timeline.items.findLast((it) => it.kind === "tool" && it.toolCallId === ev.callId));
         if (path) void this.workDir.follow(path);
       }
+      this.set({ closingQuestion: this.timeline.closingQuestion });
       this.schedule();
     }
   }
@@ -1118,7 +1129,8 @@ export class Chat {
       this.autonomousCause = null;
       this.autonomousNotice = this.timeline.addNotice("info", "host", "Pi started a run on its own.").id;
     }
-    this.set({ phase: "working", suggestion: null });
+    this.timeline.dropClosingQuestion();
+    this.set({ phase: "working", suggestion: null, closingQuestion: null });
     this.terminalState("working");
   }
 
@@ -1142,6 +1154,9 @@ export class Chat {
 
   /** The echo of a message: confirms (and enriches) the item `send` showed, adds a queued one's, or adds one from elsewhere. */
   private onUserEcho(ev: EventOf<"user_message">): void {
+    // Also a message that a run took in while it worked: it may have answered the question already.
+    this.timeline.dropClosingQuestion();
+    this.set({ closingQuestion: null });
     const p = ev.clientId ? this.unconfirmed.get(ev.clientId) : undefined;
     if (p) this.unconfirmed.delete(ev.clientId!);
     const shown = p?.item ? this.timeline.get(p.item) : undefined;
@@ -1727,14 +1742,20 @@ export class Chat {
   }
 
   /** /resume's list (host/sessions.ts): `here` sessions switch this chat; another folder's opens a chat there (the client's). */
-  async sessions(a: Rec): Promise<SessionList> {
+  async sessions(a: Rec, view?: string): Promise<SessionList> {
     return this.catalog.list(a.scope === "all" ? "all" : "cwd", {
-      query: typeof a.query === "string" ? a.query : "", refresh: a.refresh === true,
+      query: typeof a.query === "string" ? a.query : "", refresh: a.refresh === true, view,
     });
   }
 
   async filesOp(query: string, limit?: number): Promise<{ files: string[] }> {
     return { files: await this.files.search(String(query ?? ""), typeof limit === "number" ? limit : 50) };
+  }
+
+  /** A click on a path in an answer that isn't a file as written: the files that it can mean. */
+  async findFile(path: string): Promise<{ files: string[]; partial: boolean }> {
+    const touched = this.timeline.items.flatMap((it) => touchedPath(it) ?? []).map((p) => agentPath(this.opts.cwd, p));
+    return this.files.find(path, touched);
   }
 
   async clipboardImage(): Promise<ImageFile | { path: null }> {
@@ -2042,12 +2063,14 @@ export class Chat {
       case "fork":
         return this.fork(String(a.point ?? ""));
       case "sessions":
-        return this.sessions(a);
+        return this.sessions(a, view);
       case "switch_session":
         await this.switchSession(String(a.path ?? ""));
         return {};
       case "files":
         return this.filesOp(a.query, a.limit);
+      case "find_file":
+        return this.findFile(String(a.path ?? ""));
       case "clipboard_image":
         return this.clipboardImage();
       case "attach_image":

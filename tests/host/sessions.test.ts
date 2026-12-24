@@ -3,12 +3,14 @@
 // lists this folder's; with `{scope: "all"}` it lists both, each with its folder
 // and whether it's this chat's (`here`: the client switches to it in place, else
 // it opens a chat in that folder). A query searches words in the name, first
-// message or folder.
+// message, folder and the text of the messages.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { join, dirname, basename } from "node:path";
 import { realpathSync, rmSync } from "node:fs";
 import { startHost, idle, piSession, text, Host, tempDir } from "./harness.ts";
+import { SessionCatalog } from "../../host/sessions.ts";
+import { describeSession } from "../../host/providers/pi/sessions.ts";
 import type { ChatClient } from "../../host/client.ts";
 
 const answered = (c: ChatClient) => idle(c) && c.items.some((i) => i.kind === "assistant" && !i.streaming);
@@ -117,4 +119,89 @@ test("pi: every session (not the newest 100), long lines, renamed, deleted and n
   } finally {
     await h.stop();
   }
+});
+
+// What was said in a conversation finds it: the person's messages as typed and the agent's
+// answers, not what the agent thought, ran or read, nor a skill's or a file's text.
+test("pi: a search finds a session by any message, and shows the piece that matches", async () => {
+  const h = await startHost({ name: "sessions-pi-messages", speed: 5 });
+  try {
+    const c = h.client;
+    await c.waitFor(idle, 10_000);
+    await c.req("send", { text: "hello" });
+    await c.waitFor(answered, 10_000);
+    const dir = dirname(c.state.sessionFile);
+    const seed = (name: string, day: number, messages: object[], cwd = h.cwd) => piSession(join(dir, `${name}.jsonl`), cwd, new Date(Date.UTC(2025, 0, day)).toISOString(), messages);
+    seed("answer", 1, [
+      text("user", "why is CI red"),
+      { role: "assistant", content: [{ type: "thinking", thinking: "pondering" }, { type: "toolCall", id: "t1", name: "bash", arguments: { command: "npm run gizmo" } }], timestamp: 1 },
+      { role: "toolResult", toolCallId: "t1", content: [{ type: "text", text: "wombat" }], timestamp: 1 },
+      text("assistant", `${"All the other tests passed. ".repeat(20)}The retry test is\n\n**FLAKY**: it races the 🦊 server. ${"Nothing else failed. ".repeat(20)}`),
+      text("user", "thanks"),
+    ]);
+    seed("title", 2, [text("user", "fix the flaky build"), text("assistant", "The flaky build is fixed.")]);
+    seed("apart", 3, [text("user", "one"), text("assistant", "The retry works."), text("user", "but it is flaky")]);
+    seed("skill", 4, [text("user", "two"), text("user", '<skill name="tdd" location="/s/tdd/SKILL.md">\nReferences are relative to /s/tdd.\n\nNever keep a kumquat.\n</skill>\n\nthe parser'), text("user", '<file name="/tmp/brief.md">\nkumquat\n</file>\nread it')]);
+    seed("sent", 6, [text("user", '<hc from="t7 kumquat">see the parser</hc>'), text("assistant", "ok")]);
+    seed("long", 7, [text("user", `${"some context ".repeat(40)}and the xylophone`), text("assistant", "ok")]);
+    seed("later", 8, [text("user", "four"), text("assistant", "a xylophone")]);
+    seed("folder", 5, [text("user", "three"), text("assistant", "A walrus.")], "/work/flaky-app");
+    await list(c, { scope: "all", refresh: true });
+    const search = async (query: string, scope = "all") =>
+      (await list(c, { scope, query })).sessions.map((s: any) => [basename(s.path, ".jsonl"), s.match?.map((p: any) => (p.hit ? `[${p.text}]` : p.text)).join("") ?? null]);
+    const flaky = await search("flaky");
+    h.artifact("sessions-pi-messages", { flaky });
+
+    assert.deepEqual(flaky, [
+      ["title", null],
+      ["apart", "but it is [flaky]"],
+      ["answer", `…The retry test is **[FLAKY]**: it races the 🦊 server. ${"Nothing else failed. ".repeat(20).slice(0, 127)}…`],
+      ["folder", null],
+    ], "the name or first message, then a message, then the folder");
+    const both = await search("retry flaky");
+    assert.deepEqual(both.map(([name]) => name), ["answer"], "both words in one message, not in two");
+    assert.match(both[0]![1]!, /^…tests passed\. The \[retry\] test is \*\*\[FLAKY\]\*\*/);
+    assert.deepEqual(await search("ci thanks"), [["answer", "[thanks]"]], "a word of the first message, one of another");
+    assert.deepEqual(await search("flaky-app walrus"), [["folder", "A [walrus]."]], "a word of the folder, one of a message");
+    assert.deepEqual(await search("flaky-app walrus", "cwd"), []);
+    assert.deepEqual(await search("tdd parser"), [["skill", "/skill:[tdd] the [parser]"]], "a skill as typed");
+    assert.deepEqual(await search("xylophone"), [["long", "…some context and the [xylophone]"], ["later", "a [xylophone]"]], "far into the first message still comes first, and shows where");
+    assert.deepEqual(await search("see parser"), [["sent", null]], "a message from another agent, without its envelope");
+    for (const word of ["pondering", "gizmo", "wombat", "kumquat"]) assert.deepEqual(await search(word), [], word);
+    assert.deepEqual(await search("c.*d"), [], "no pattern: the characters themselves");
+  } finally {
+    await h.stop();
+  }
+});
+
+test("the host forgets what it read once nobody has asked for the list for 5 minutes", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const file = join(tempDir("pich-sessions-forget-"), "a.jsonl");
+  piSession(file, "/work", "2025-01-01T00:00:00.000Z", [text("user", "one")]);
+  let reads = 0;
+  const catalog = new SessionCatalog({ files: () => [file], describe: (path) => (reads++, describeSession(path)) }, "/work", () => null);
+  const open = async () => assert.equal((await catalog.list("all", { refresh: true })).sessions.length, 1);
+  await open();
+  t.mock.timers.tick(4 * 60_000);
+  await open();
+  t.mock.timers.tick(4 * 60_000);
+  await open();
+  assert.equal(reads, 1, "asked again in time: the file is read once");
+  t.mock.timers.tick(5 * 60_000);
+  await open();
+  assert.equal(reads, 2);
+});
+
+test("a view's next request ends its search that still runs, and no other view's", async (t) => {
+  const dir = tempDir("pich-sessions-replaced-");
+  const files = ["a", "b"].map((name) => join(dir, `${name}.jsonl`));
+  for (const file of files) piSession(file, "/work", "2025-01-01T00:00:00.000Z", [text("user", "one"), text("assistant", "two three")]);
+  const catalog = new SessionCatalog({ files: () => files, describe: describeSession }, "/work", () => null);
+  await catalog.list("all");
+  let now = Date.now();
+  t.mock.method(Date, "now", () => (now += 100)); // each session takes long: the search lets others in
+  const found = async (query: string, view: string) => (await catalog.list("all", { query, view })).sessions.length;
+  const [old, other, latest] = await Promise.allSettled([found("two", "v-1"), found("two", "v-2"), found("three", "v-1")]);
+  assert.equal(old.status, "rejected");
+  assert.deepEqual([other, latest].map((r) => r.status === "fulfilled" && r.value), [2, 2]);
 });

@@ -36,7 +36,7 @@ const SYSTEM_PROMPT = [
 ].join("\n");
 
 type Block = { type?: string; text?: string };
-type Message = { role?: string; content?: unknown; stopReason?: string };
+type Message = { role?: string; content?: unknown; stopReason?: string; toolName?: string; isError?: boolean };
 type Entry = { id?: string; type: string; message?: Message };
 
 const textOf = (content: unknown): string =>
@@ -61,6 +61,8 @@ function lastExchange(branch: Entry[], after: string | null): { user: string; re
     for (let j = i - 1; j >= start; j--) {
       const u = branch[j]!.type === "message" ? branch[j]!.message : undefined;
       if (u?.role !== "user") continue;
+      // The chat shows the likely answers to a closing question as buttons (ask-closing-question.ts).
+      if (branch.slice(j, i).some((e) => e.message?.role === "toolResult" && e.message.toolName === "ask_closing_question" && !e.message.isError)) return null;
       const user = textOf(u.content).trim();
       return user ? { user, reply } : null;
     }

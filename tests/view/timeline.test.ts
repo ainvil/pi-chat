@@ -20,6 +20,7 @@ class Pane {
   /** The size of the text: only the rows with an odd number of lines are text. */
   sizes = { textSize: 15 };
   private drawnWidth = 0;
+  private screen: Screen | null = null;
   private ids = 0;
   /** The size that each row on the screen last reported: as in Herdr, it reports only another one. */
   private reported = new Map<string, string>();
@@ -45,6 +46,7 @@ class Pane {
     for (let frame = 0; frame < 50; frame++) {
       const redraws = app.redraws;
       const screen = new Screen(this.timeline.view(this.rows, () => element("row"), { sizes: this.sizes }));
+      this.screen = screen;
       const size = (height: number) => ({ width: this.width * this.zoom, height: height * this.zoom });
       screen.all((el) => el.props.id === "timeline")[0]!.el.handlers.on_size_change!(size(this.height), cx);
       if (this.drawnWidth !== this.width) cx.notify(); // the chat around it does that (main.js)
@@ -61,6 +63,11 @@ class Pane {
     throw new Error("the timeline never comes to rest");
   }
 
+  /** Turns the mouse wheel over the timeline as last drawn: `dy` layout pixels up, or down when negative. */
+  wheel(dy: number): void {
+    this.screen!.wheel("#timeline", dy * this.zoom);
+  }
+
   private byId(id: string): Row {
     return this.rows.find((row) => row.id === id)!;
   }
@@ -74,6 +81,7 @@ class Pane {
 const EVENTS: Record<string, (pane: Pane, roll: (n: number) => number) => void> = {
   "a new row": (pane) => void pane.rows.push(pane.row()),
   "the last row grows": (pane, roll) => void (pane.rows.at(-1)!.chars += roll(800)),
+  "the last row shrinks": (pane, roll) => void (pane.rows.at(-1)!.chars = roll(pane.rows.at(-1)!.chars + 1)),
   "older rows arrive": (pane, roll) => {
     pane.rows.unshift(...Array.from({ length: 1 + roll(30) }, () => pane.row()));
     pane.timeline.prepended();
@@ -96,7 +104,7 @@ function* runs(count: number, steps: number): Generator<{ pane: Pane; roll: (n: 
 }
 
 test("at the bottom: the last row ends at the bottom of the pane, whatever happens", () => {
-  for (const { pane, name, event } of runs(60, 25)) {
+  for (const { pane, name, event } of runs(600, 25)) {
     event();
     const places = pane.draw();
     const last = places.at(-1)!;
@@ -155,5 +163,76 @@ test("another text size: the newest stays in view at the bottom, and scrolled up
       const atAnEnd = pane.timeline.sticky || pane.timeline.top === 0 || pane.timeline.top >= pane.timeline.total - pane.height - 2;
       if (read && !atAnEnd) assert.ok(now && Math.abs(now.top - read.top) <= 1, `${name}: ${read.id} moved from ${read.top} to ${now?.top}`);
     }
+  }
+});
+
+/** A conversation taller than the pane, at its bottom. */
+function longChat(seed: number, zoom: number): Pane {
+  const pane = new Pane(dice(seed));
+  pane.zoom = zoom;
+  while (pane.total < 3 * pane.height) pane.rows.push(pane.row());
+  pane.draw();
+  return pane;
+}
+
+const lastBottom = (pane: Pane): number => pane.draw().at(-1)!.bottom;
+const near = (a: number, b: number): boolean => Math.abs(a - b) < 0.01;
+
+test("scrolling up slowly from the bottom moves the rows by each movement (#143)", () => {
+  for (const zoom of [0.8, 1, 1.5]) for (const step of [0.25, 1, 2, 3]) for (let seed = 1; seed <= 10; seed++) {
+    const name = `zoom ${zoom}, ${step} px at a time, run ${seed}`;
+    const pane = longChat(seed, zoom);
+    for (let i = 1; i <= 20; i++) {
+      pane.wheel(step);
+      const bottom = lastBottom(pane);
+      assert.ok(near(bottom, pane.height + i * step), `${name}: after ${i} movements the last row ends at ${bottom}`);
+    }
+    assert.equal(pane.timeline.sticky, false, name);
+
+    for (let i = 0; i < 20; i++) {
+      pane.wheel(-step);
+      pane.draw();
+    }
+    assert.equal(pane.timeline.sticky, true, `${name}: back at the bottom`);
+    pane.rows.at(-1)!.chars += 2_000;
+    assert.ok(near(lastBottom(pane), pane.height), `${name}: a growing reply stays in view again`);
+  }
+});
+
+test("scrolled up a little: a growing reply doesn't pull the reader back down (#143)", () => {
+  for (const up of [0.25, 1, 2, 3]) for (let seed = 1; seed <= 10; seed++) {
+    const pane = longChat(seed, 1);
+    pane.wheel(up);
+    const before = pane.draw().at(-1)!;
+    for (let i = 0; i < 5; i++) {
+      pane.rows.at(-1)!.chars += 500;
+      const now = pane.draw().find((x) => x.id === before.id)!;
+      assert.ok(near(now.top, before.top), `${up} px up, run ${seed}: the reply moved from ${before.top} to ${now.top}`);
+    }
+    assert.equal(pane.timeline.sticky, false);
+  }
+});
+
+test("scrolling up right after the reply grew moves the rows by that movement only (#143)", () => {
+  for (const up of [0.25, 1, 2, 3, 50]) for (let seed = 1; seed <= 10; seed++) {
+    const pane = longChat(seed, 1);
+    pane.rows.at(-1)!.chars += 500;
+    pane.draw();
+    pane.wheel(up);
+    const bottom = lastBottom(pane);
+    assert.ok(near(bottom, pane.height + up), `${up} px up, run ${seed}: the last row ends at ${bottom}`);
+  }
+});
+
+test("a chat that fits in the pane keeps following when the wheel turns (#143)", () => {
+  for (const dy of [1, 600, -1, -600]) {
+    const pane = new Pane(dice(1));
+    pane.rows = [{ id: "a", kind: "group", chars: 0, lines: 2 }];
+    pane.draw();
+    pane.wheel(dy);
+    assert.equal(pane.draw()[0]!.top, 0);
+    assert.equal(pane.timeline.sticky, true);
+    pane.rows.push({ id: "b", kind: "group", chars: 0, lines: 100 });
+    assert.ok(near(lastBottom(pane), pane.height));
   }
 });

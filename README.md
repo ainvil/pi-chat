@@ -53,6 +53,7 @@ The script `bin/install` does this:
 4. It copies the pi extensions `pi-chat-subagents-processes.ts`, `pi-chat-suggestions.ts` and `pi-chat-ask-user.ts` to `~/.pi/agent/extensions/` on the server.
    It registers the extension `herdr-chat-lock.ts` with `pi install`, which adds it to pi's settings there.
 5. It copies the mods into the Herdr app's `mods/` folder on the Mac, as `pi-chat` and `new-pi-chat`.
+   It adds five icons, which show the state of a chat's pull request, to Herdr's `programs.json`.
 
 The command palette then lists "New pi chat".
 The script doesn't change the chat's `settings.json` or Herdr's `keys.json`.
@@ -75,6 +76,23 @@ The chat's files are in `~/.local/state/pi-chat` there:
 In a space on the Mac, "New pi chat" says that a chat needs a space on a server.
 If a host is installed on the Mac too, as in the app tests, it opens a chat on the Mac instead.
 
+## The icon of a chat
+
+If the branch that a chat works on has a pull request on GitHub, the chat's icon in Herdr shows the state of the pull request:
+
+| Icon | State |
+|---|---|
+| Grey | Draft |
+| Green | Open |
+| Yellow | In the merge queue |
+| Purple | Merged |
+| Red | Closed |
+
+Otherwise, the chat has Pi's icon.
+For this, the server needs [`gh`](https://cli.github.com) with a login.
+If several Macs use one server, run the [install](#install) on each of them.
+On a Mac without it, a chat with a pull request has Herdr's general icon for agents.
+
 ## Configuration
 
 A chat runs the same pi as your terminal, with your login, settings, extensions, skills and sessions.
@@ -82,6 +100,11 @@ When the model asks you to choose, it can use `ask_user` to show a list in the c
 Click an option in the chat, or use the arrow keys and Enter. Choose “Other…” to type your own answer, or press Esc to skip the question.
 If you prefer to answer in the composer, run `pi config` on the server, turn off `pi-chat-ask-user.ts` and start a new chat.
 If another extension already provides `ask_user`, pi-chat leaves that tool in place.
+
+The agent can also end its work with a question, such as “Should I file this issue?”, through the tool `ask_closing_question`.
+Once the run has ended, the chat shows the question above the composer, with a button for each likely answer.
+A click sends the answer as your message, and the agent recommends the first one.
+The question never blocks the agent or the composer, so you can also type something else.
 
 The chat's own settings are in `~/.config/herdr-app/data/pi-chat/settings.json`, and for a chat on a server in `~/.local/state/pi-chat/settings.json` on the server.
 Every key is optional:

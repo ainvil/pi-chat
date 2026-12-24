@@ -4,8 +4,9 @@ import { eachLine, realDir, subdirs } from "../../jsonl.ts";
 import { join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { typedText } from "../../skill.ts";
+import { parseHcEnvelope } from "../../sender.ts";
 import { userText, fileArgsAsTyped } from "./skill.ts";
-import type { SessionInfo, SessionScope } from "../types.ts";
+import type { SessionContent, SessionScope } from "../types.ts";
 
 export function agentDir(): string {
   return process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent");
@@ -53,8 +54,8 @@ function textOf(content: unknown): string {
 }
 
 // Only the lines that say something about the session are parsed: the header, the
-// name, and the first user message; every other message is counted from its first bytes.
-export function describeSession(path: string): SessionInfo | null {
+// name, and the person's and the agent's messages. Tool output is not.
+export function describeSession(path: string): SessionContent | null {
   let st;
   try {
     st = statSync(path);
@@ -66,6 +67,7 @@ export function describeSession(path: string): SessionInfo | null {
   let count = 0;
   let header = false;
   let cwd: string | null = null;
+  const messages: string[] = [];
   const take = (line: string) => {
     let e: any;
     try {
@@ -79,11 +81,13 @@ export function describeSession(path: string): SessionInfo | null {
     } else if (e.type === "session_info") name = typeof e.name === "string" && e.name ? e.name : null;
     else if (e.type === "message" && (e.message?.role === "user" || e.message?.role === "assistant")) {
       count++;
-      if (e.message.role === "user" && !first) {
-        const text = textOf(e.message.content);
-        const u = userText(text);
-        first = fileArgsAsTyped(typedText(u.text, u.skills)).slice(0, 200);
+      let text = textOf(e.message.content);
+      if (e.message.role === "user") {
+        const u = userText(parseHcEnvelope(text).text);
+        text = fileArgsAsTyped(typedText(u.text, u.skills));
+        first ||= text.slice(0, 200);
       }
+      if (text) messages.push(text);
     }
   };
   const want = (head: string) => {
@@ -91,9 +95,7 @@ export function describeSession(path: string): SessionInfo | null {
     if (type === undefined) return true; // not as Pi writes it: parse to be sure
     if (type !== "message") return type === "session" || type === "session_info";
     const role = /"role":"(\w+)"/.exec(head)?.[1];
-    if (role === undefined) return true;
-    if (role === "assistant" || (role === "user" && first)) count++;
-    return role === "user" && !first;
+    return role === undefined || role === "user" || role === "assistant";
   };
   try {
     eachLine(path, want, take);
@@ -101,5 +103,5 @@ export function describeSession(path: string): SessionInfo | null {
     return null;
   }
   if (!header) return null;
-  return { path, name, firstMessage: first, modified: st.mtimeMs, messageCount: count, cwd };
+  return { info: { path, name, firstMessage: first, modified: st.mtimeMs, messageCount: count, cwd }, messages };
 }

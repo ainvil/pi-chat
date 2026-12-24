@@ -57,7 +57,8 @@ export class Timeline {
     if (this.sticky) return;
     this.top -= dy;
     if (this.top < 0) this.top = 0;
-    if (this.top >= this.total - this.viewH - 2) this.sticky = true;
+    // Only on the way down: a small movement up must leave the bottom (#143). A chat that fits always sticks.
+    if (this.total <= this.viewH || (dy < 0 && this.top >= this.total - this.viewH - 2)) this.sticky = true;
   }
 
   // Debug: the rows built, in order, each with its y in the viewport (layout px).
@@ -158,6 +159,8 @@ export class Timeline {
       if (old !== undefined && Math.abs(old - h) < 0.01) return;
       const was = this.h(it); // the height it was laid out with: its last measure, else the estimate
       this.heights.set(it.id, h);
+      const fitted = this.total <= this.viewH; // the rows were placed from the top
+      this.total += h - was;
       this.heightsSeen?.add(it.id, Math.round(h));
       // The rows after it move by as much, so their offsets (a prepend's anchor) do too.
       const off = this.offsets.get(it.id);
@@ -173,9 +176,11 @@ export class Timeline {
         const keepsBottom = straddles && (h < was || rewrapped || old === undefined);
         if (!this.sticky && (entirelyAbove || keepsBottom)) this.top += h - was;
       }
-      // Sticky, a known row growing needs no redraw: it's pinned to the bottom. One that other
-      // sizes made shorter does: the rows above it may no longer fill the view.
-      if (!this.sticky || old === undefined || rewrapped) cx.notify();
+      // Sticky, a known row growing needs no redraw: it's pinned to the bottom, or all rows still
+      // fit. One that takes the rows past the view's height does: they were placed from the top
+      // (#134). So does one that got shorter: the rows above it may no longer fill the view.
+      const outgrew = fitted && this.total > this.viewH;
+      if (!this.sticky || old === undefined || rewrapped || h < was || outgrew) cx.notify();
     });
     return div().id(this.id).relative().flex_1().min_h(0).w_full().overflow_hidden()
       .on_size_change((s, cx) => {
