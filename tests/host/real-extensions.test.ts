@@ -57,6 +57,20 @@ test("a subagent and a process: each line goes when its subagent or process ends
   await shows({});
 });
 
+test("a subagent opens while it runs: the chat gets its conversation, and what it does next", opts, async (t) => {
+  const { c, send, shows } = await chat(t, [SUBAGENTS]);
+  await send(agent("Explore", "Find the lock", [bash("sleep 3; echo first"), bash("echo second")]));
+  await shows({ subagents: ["Explore · Find the lock"] });
+  await c.waitFor((x: any) => x.state.widgets[0]?.opens?.[0], 30_000, "a subagent that can be opened");
+  await c.req("open_subagent", { subagent: (c.state.widgets[0] as any).opens[0] });
+  const items = () => c.records.flatMap((r) => (r.t === "subagent" ? r.items : r.t === "subagent_patch" ? r.upsert : []));
+  const output = (text: string) => c.waitFor(() => items().some((i: any) => i.kind === "tool" && i.status === "done" && i.output.includes(text)), 30_000, text);
+  await c.waitFor(() => items().some((i: any) => i.kind === "tool" && i.status === "pending"), 30_000, "the tool that runs");
+  await output("first");
+  await output("second");
+  await c.waitFor(() => c.records.some((r) => r.t === "subagent_patch" && r.state.phase === "idle"), 30_000, "the end");
+});
+
 test("a subagent that waits for a free slot and then fails stays listed until the person sends a message", opts, async (t) => {
   const { send, settled, shows } = await chat(t, [SUBAGENTS], { "subagents.json": JSON.stringify({ maxConcurrent: 1 }) });
   await send(agent("Explore", "Find the lock", [bash("sleep 3")]), agent("Plan", "Plan the fix", [{ tool: "fail", args: { error: "No API key", times: 9 } }]));

@@ -33,7 +33,7 @@ This is an overview:
 |---|---|
 | Process | `start`, `watchRun`, `dispose`, `kill` |
 | Messages | `prompt`, `clearQueue`, `canRemoveQueued`, `removeQueued`, `abort`, `answer` |
-| Questions to Pi | `history`, `sessions`, `listModels`, `commands`, `usage`, `forkPoints` |
+| Questions to Pi | `history`, `follow`, `sessions`, `listModels`, `commands`, `usage`, `forkPoints` |
 | Settings and sessions | `setModel`, `setThinking`, `compact`, `newSession`, `switchSession`, `setName`, `fork` |
 | Pi's own terminal UI | `tuiCommand`, `utilityCommand`, `tuiCommands` |
 
@@ -55,6 +55,11 @@ The table `PI_TOOLS` in `host/providers/pi/tools.ts` maps the names of Pi's tool
   Both have panels for them in Pi's TUI.
   In RPC mode, Pi drops such panels.
   So the extension `extension/pi-chat-subagents-processes.ts` asks these two extensions for their lists, and sends the chat what is running, and which subagents wait or failed, as plain text.
+- **A subagent's conversation:** the subagent is a session of its own inside Pi's process, and RPC mode doesn't pass its messages on.
+  So the extension also sends the id and the session file of each subagent, and the host reads that file (`follow` in the adapter, `host/subagents.ts`).
+  The extension sends them as JSON with `setStatus`, under the key `pi-chat-subagents`, in place of the subagents' widget.
+  It does so only if the host has set `PI_CHAT_SUBAGENTS=1` for its Pi, because herdr-chat's host would show the JSON as a status.
+  The adapter passes that status on as a `widget` event with `subagents`.
 - **The next prompt:** Pi doesn't suggest one.
   The extension `extension/pi-chat-suggestions.ts` asks a model for it after a run, and sends it with `setStatus`, under the key `pi-chat-suggestion`.
   The adapter passes a status with that key on as a `suggestion` event, and not as a status.

@@ -3,7 +3,7 @@
 # one suite, except `live` (a real login, network).
 
 # Writing and sending a message, with images and skills.
-composer: abort basic branch closing-question misc narrow paste reject skills suggestion thumb
+composer: abort basic branch closing-question misc narrow paste reject skills subagent suggestion thumb
 
 # Showing the conversation: streaming, scrolling, zoom, tool cards.
 timeline: extras minimap paths quote reports sizes stream turns v2 zoom

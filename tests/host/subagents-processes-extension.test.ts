@@ -20,9 +20,13 @@ async function load(t: TestContext, env: ExtensionEnv = {}) {
   const { handlers, events } = await loadExtension(t, EXT, { HERDR_CHAT_HOST: "1", ...env });
   const widgets: Record<string, string[]> = {};
   // This keeps widgets as the host does: a widget stays until its extension clears it.
-  const ui = { setWidget: (key: string, lines?: string[]) => void (lines ? (widgets[key] = lines) : delete widgets[key]) };
+  const statuses: Record<string, string> = {};
+  const ui = {
+    setWidget: (key: string, lines?: string[]) => void (lines ? (widgets[key] = lines) : delete widgets[key]),
+    setStatus: (key: string, text?: string) => void (text ? (statuses[key] = text) : delete statuses[key]),
+  };
   return {
-    events,
+    events, statuses,
     start: () => handlers.session_start!({ reason: "startup" }, { ui }),
     toolCallEnds: () => handlers.tool_execution_end!({ toolName: "Agent" }, { ui }),
     message: (source: "rpc" | "extension") => handlers.input!({ text: "Go on", source }, { ui }),
@@ -35,7 +39,7 @@ async function load(t: TestContext, env: ExtensionEnv = {}) {
   };
 }
 
-type Subagent = { id: string; type: string; description?: string; parentAgentId?: string; workflowId?: string; error?: string };
+type Subagent = { id: string; type: string; description?: string; parentAgentId?: string; workflowId?: string; error?: string; sessionFile?: string };
 type Workflow = { id: string; name: string; description: string };
 
 /** A stand-in for pi-subagents. */
@@ -347,6 +351,27 @@ test("subagents-processes extension: all three lists go when the session ends, w
   workflow(review, "killed");
   proc("tests", "killed");
   await shows({});
+});
+
+test("subagents-processes extension: a host that can open a subagent gets the list as data, with each session file", async (t) => {
+  const { events, start, shutdown, shows, statuses } = await load(t, { PI_CHAT_SUBAGENTS: "1" });
+  const { subagent, workflow } = fakePiSubagents(events);
+  const list = () => JSON.parse(statuses["pi-chat-subagents"] ?? "null");
+  start();
+  workflow(review, "running");
+  subagent({ ...explore, sessionFile: "/s/a1.jsonl" }, "running", "started");
+  subagent(plan, "queued", "created");
+  await shows({ workflows: ["review-changes · Review the changed files"] }); // only the subagents come as data
+  assert.deepEqual(list(), [
+    { id: "a2", name: "Plan · Plan the fix", line: "Plan · Plan the fix · waiting", running: false },
+    { id: "a1", name: "Explore · Find the session lock", line: "Explore · Find the session lock", running: true, sessionFile: "/s/a1.jsonl" },
+  ]);
+  subagent({ ...explore, sessionFile: "/s/a1.jsonl", error: "No API key" }, "error", "failed");
+  subagent(plan, "stopped", "failed");
+  await shows({ workflows: ["review-changes · Review the changed files"] });
+  assert.deepEqual(list(), [{ id: "a1", name: "Explore · Find the session lock", line: "Explore · Find the session lock · failed: No API key", running: false, sessionFile: "/s/a1.jsonl" }]);
+  shutdown();
+  assert.deepEqual(statuses, {});
 });
 
 test("subagents-processes extension: it shows nothing if neither of the two extensions is installed", async (t) => {

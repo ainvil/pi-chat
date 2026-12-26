@@ -128,7 +128,8 @@ export type NormalizedEvent = Common &
     | { type: "status"; key: string; text: string | null }
     /** The prompt that the person is likely to send next, which an extension suggests once a run has ended. `text: null` removes it. */
     | { type: "suggestion"; text: string | null }
-    | { type: "widget"; key: string; placement: "aboveEditor" | "belowEditor"; lines: string[] | null }
+    /** A list of subagents names in `subagents` the subagent that each line is about. */
+    | { type: "widget"; key: string; placement: "aboveEditor" | "belowEditor"; lines: string[] | null; subagents?: Subagent[] }
     | { type: "title"; text: string | null }
     /** The old session's extensions have ended: every status, the suggestion, every widget, the title and every open ask go. What the new session's have set and asked comes after it. */
     | { type: "extension_ui_cleared" }
@@ -157,6 +158,16 @@ export type NormalizedEvent = Common &
 
 /** A question at the end of the agent's work, and its likely answers. The first is the one that the agent recommends. */
 export type ClosingQuestion = { question: string; answers: string[] };
+
+/** A subagent that the chat lists. It is `running` while it works. It has no `sessionFile` if it hasn't started, or doesn't save its session. */
+export type Subagent = { id: string; name: string; running: boolean; sessionFile?: string };
+
+/** Reads a session file that Pi may still write. Each `read` returns the events that are new since the last one. */
+export interface SessionTail {
+  /** The folder that the session works in, once `read` has seen it. */
+  readonly cwd: string | null;
+  read(): NormalizedEvent[];
+}
 
 export type EventOf<T extends NormalizedEvent["type"]> = Extract<NormalizedEvent, { type: T }>;
 

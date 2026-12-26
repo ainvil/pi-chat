@@ -23,7 +23,7 @@
 //   picker:<n>, picker:scope:<n> (its scope tabs: /resume's folder/all, /model's accounts), copy:<itemId>, edit:<itemId>, open:<itemId>, enlarge:<itemId>:<k> (the viewer: viewer.js, its own viewer:… commands),
 //   answer:<i> (a button of the agent's closing question),
 //   enlarge:chip:<i>, chip-x:<i> (a composer image chip's thumbnail and ✕),
-//   widget:<key>, status:hide|show:<key>, queue:edit|move|remove:<message id> (a queued row),
+//   widget:<key>, subagent:<id> (its conversation, from the list of subagents), back (to the chat's own), status:hide|show:<key>, queue:edit|move|remove:<message id> (a queued row),
 //   status:toggle-hidden, statuses (the +N popover),
 //   handoff:return|show|close|cancel (the hand-off banner), busy:open|restart|cancel (a terminal still open), conflict:go|take
 
@@ -46,7 +46,7 @@ import { lineOf, row, toolOutput } from "./cards.js";
 import { buildRows, defaultOpen } from "./rows.js";
 import { space } from "./space.js";
 import { boxPx, sizes, textPx } from "./sizes.js";
-import { branchChip, closingQuestionView, emptyState, footerControls, queueChips, queueLabels, widgetTray } from "./chrome.js";
+import { branchChip, closingQuestionView, emptyState, footerControls, queueChips, queueLabels, subagentHeader, widgetTray } from "./chrome.js";
 import { openFile } from "./files.js";
 import { linkTarget } from "./links.js";
 import { Composer } from "./composer.js";
@@ -106,10 +106,13 @@ export default class HerdrChat extends View {
     this.cwd = p.cwd || null;
     this.store = new Store();
     this.timeline = new Timeline("herdr-chat-timeline", uiScale);
+    // The subagent whose conversation is shown in place of the chat's: {id, name, store, timeline, connects}, null for none.
+    // It shows once the host has sent it. The chat's own store and timeline stay, and with them the place where the person was reading.
+    this.subagent = null;
     this.answering = false; // a click on an answer to the closing question is being sent
     this.expanded = new Set();
     this.full = new Map();
-    this.dialog = new DialogCard((cx) => { this.debug?.mark(); cx?.notify(); }, () => this.composer.focus());
+    this.dialog = new DialogCard((cx) => { this.debug?.mark(); cx?.notify(); }, () => this.focusComposer());
     this.picker = null;
     this.handoff = null;
     this.busyTui = null;
@@ -166,7 +169,7 @@ export default class HerdrChat extends View {
     this.mapProps = { owner: this.uid, n: 0 }; // what the minimap should have: `n` grows with each change (giveMap)
     this.minimap = null; // the view in `mapView`, which puts itself here
     this.mapView = cx.new(Minimap, this.mapProps);
-    this.quote = new Quote({ redraw: () => this.inChat((cx) => cx.notify()), mark: () => this.debug.mark(), take: () => this.toComposer(this.quote.text(this.store.shown.items)) });
+    this.quote = new Quote({ redraw: () => this.inChat((cx) => cx.notify()), mark: () => this.debug.mark(), take: () => this.toComposer(this.quote.text(this.conversation.store.shown.items)) });
     this.uploading = new Set(); // the dropped files on their way to the chat's server whose path the message gets: {name}
     this.svgSizes = new Map(); // image path → {w, h} | null (loading)
     this.svgWanted = new Set(); // the SVGs whose size the next tick reads
@@ -234,8 +237,8 @@ export default class HerdrChat extends View {
       if (!term || (this.hide?.terminal === term.address && this.hide.hidden === true && term.labels?.["herdr.tab"])) return;
       this.keepHostHidden(this.myPane(), cx);
     });
-    this.composer.focus();
-    cx.timer.after(400, () => this.composer.focus());
+    this.focusComposer();
+    cx.timer.after(400, () => this.focusComposer());
   }
 
   // The sizes from settings.json, read when the chat opens and on each welcome, like the updater's config.
@@ -443,7 +446,7 @@ export default class HerdrChat extends View {
 
   // Copies the text selected in answers. Without any, the key keeps its other meaning (on Linux, Ctrl+C stops the run).
   copySelected(cx) {
-    const text = this.quote.plain(this.store.shown.items);
+    const text = this.quote.plain(this.conversation.store.shown.items);
     if (text) this.copySelection(text, cx);
     else cx.propagate();
   }
@@ -451,13 +454,23 @@ export default class HerdrChat extends View {
   // A key that the conversation has no use for: what types goes into the composer, and so does a paste.
   conversationKey(e, cx) {
     const { control, platform } = e.modifiers ?? {};
+    if (this.conversation.id) {
+      if (e.key === "enter" && this.dialogKey("pichat_enter", cx)) cx.stop_propagation();
+      return;
+    }
     const paste = e.key === "v" && (PLATFORM.mac ? platform : control);
     const types = !control && !platform && /^\P{Cc}+$/u.test(e.key_char ?? "");
     if (!paste && !types && e.key !== "enter") return;
     cx.stop_propagation();
-    this.composer.focus();
+    this.focusComposer();
     if (paste) this.composer.pasteKey(cx);
     else if (types) this.composer.ta.replace(e.key_char);
+  }
+
+  // Gives the composer the keyboard. A subagent's conversation has no composer, so it keeps the keyboard itself.
+  focusComposer() {
+    if (this.conversation.id) this.reading.focus();
+    else this.composer.focus();
   }
 
   focusInput() {
@@ -465,7 +478,7 @@ export default class HerdrChat extends View {
     if (me && focused()?.tab !== me.tab) return; // never take the keyboard from another tab
     if (this.picker) this.picker.focus();
     else if (this.store.state.dialog && this.dialog.field && ["input", "editor"].includes(this.store.state.dialog.method)) this.dialog.field.focus();
-    else this.composer.focus();
+    else this.focusComposer();
   }
 
   tick(cx) {
@@ -888,13 +901,68 @@ export default class HerdrChat extends View {
     });
   }
 
+  // ---- a subagent's conversation -----------------------------------------------
+
+  // The conversation that is shown: {id, store, timeline}. The `id` is the subagent's, null for the chat's own.
+  get conversation() {
+    return this.subagent?.store.loaded ? this.subagent : { id: null, name: null, store: this.store, timeline: this.timeline };
+  }
+
+  // What a request about the shown conversation says besides its own arguments (protocol.md `subagent`).
+  get subagentArg() {
+    const { id } = this.conversation;
+    return id ? { subagent: id } : {};
+  }
+
+  // The host answers with the conversation (onRecord "subagent"), then goes on sending what is new in it.
+  openSubagent(id, cx) {
+    const sub = (this.subagent = { id, name: null, store: new Store(), timeline: new Timeline("herdr-chat-subagent", uiScale), connects: this.conn.connects });
+    this.followSubagent(sub, cx);
+  }
+
+  followSubagent(sub, cx) {
+    cx.spawn(async (cx) => {
+      try {
+        await this.req("open_subagent", { subagent: sub.id }, cx);
+      } catch (e) {
+        if (this.subagent !== sub) return;
+        this.leaveSubagent(cx);
+        this.flash(`Couldn't open the subagent: ${message(e)}`, cx);
+      }
+    });
+  }
+
+  closeSubagent(cx) {
+    this.leaveSubagent(cx);
+    this.req("close_subagent", {}, cx).catch(() => {}); // a lost connection closes it too
+  }
+
+  leaveSubagent(cx) {
+    this.subagent = null;
+    this.showsOther(cx);
+  }
+
+  // Another conversation is shown now.
+  showsOther(cx) {
+    this.moved();
+    this.turnsRev++;
+    this.turnsRetryAt = 0;
+    this.turns = null;
+    this.olderWanted = this.newerWanted = false;
+    this.quote.clear();
+    this.quote.offered = !this.conversation.id; // the quote goes to the composer
+    this.syncCode(cx);
+    this.syncOutputs(cx);
+    this.focusInput();
+  }
+
   // ---- records ------------------------------------------------------------------
 
   // Finished code blocks become retained views (codeview.js): made here, in
   // the record handler (never in render), updated when their props change.
   syncCode(cx) {
     const seen = new Set();
-    const { items } = this.store.shown;
+    const { items } = this.conversation.store.shown;
     for (let i = Math.max(0, items.length - 400); i < items.length; i++) {
       const it = items[i];
       if (it.kind !== "assistant" || !it.blocks?.length) continue;
@@ -917,7 +985,7 @@ export default class HerdrChat extends View {
   syncOutputs(cx) {
     const seen = new Set();
     for (const id of this.expanded) {
-      const it = this.store.get(id);
+      const it = this.conversation.store.get(id);
       if (it?.kind !== "tool") continue;
       const full = this.full.get(id);
       const cur = this.outputViews.get(id);
@@ -967,6 +1035,12 @@ export default class HerdrChat extends View {
     this.req("set_theme", { colors, dark }, cx).then(() => { this.themeOk = true; }, () => { this.themeOk = false; });
   }
 
+  // The host process: another one counts its items' ids from 1 again.
+  hostKey() {
+    const { pid, startedAt } = this.conn.welcome?.host ?? {};
+    return pid ? `${pid}:${startedAt}` : null;
+  }
+
   onRecord(rec, cx) {
     if (rec.t === "welcome") {
       this.readSizes(cx);
@@ -978,9 +1052,8 @@ export default class HerdrChat extends View {
       });
     } else if (rec.t === "snapshot") {
       this.copies.from(this.conn.machine, this.conn.welcome?.host);
-      const { pid, startedAt } = this.conn.welcome?.host ?? {};
       const paged = Boolean(this.store.page);
-      const same = this.store.snapshot(rec, pid ? `${pid}:${startedAt}` : null);
+      const same = this.store.snapshot(rec, this.hostKey());
       this.turnsRev++;
       this.turnsRetryAt = 0;
       this.moved();
@@ -996,6 +1069,31 @@ export default class HerdrChat extends View {
       const { editorText } = this.store.state;
       if (editorText != null && editorText === this.editorAcked) this.req("ack_editor_text", {}, cx);
       this.afterState(cx);
+      this.syncCode(cx);
+      this.syncOutputs(cx);
+      // After a lost connection, the host doesn't know any more what this view shows.
+      const sub = this.subagent;
+      if (sub && sub.connects !== this.conn.connects) {
+        sub.connects = this.conn.connects;
+        this.followSubagent(sub, cx);
+      }
+    } else if (rec.t === "subagent" || rec.t === "subagent_patch") {
+      const sub = this.subagent;
+      if (sub?.id !== rec.subagent) return; // the person has gone back
+      if (rec.t === "subagent_patch") sub.store.patch(rec);
+      else {
+        const opens = !sub.store.loaded;
+        const paged = Boolean(sub.store.page);
+        const same = sub.store.snapshot(rec, this.hostKey());
+        if (!same) {
+          sub.timeline.pin = null;
+          this.turns = null;
+        }
+        if (!same && paged) sub.timeline.toBottom(); // what they read is gone
+        sub.name = rec.name;
+        if (opens) this.showsOther(cx);
+      }
+      this.turnsRev++;
       this.syncCode(cx);
       this.syncOutputs(cx);
     } else if (rec.t === "patch") {
@@ -1087,7 +1185,7 @@ export default class HerdrChat extends View {
     const now = this.composer.value.replace(/\s+$/, "");
     if (text) this.composer.set(now.trim() ? `${now}\n\n${text}` : text);
     for (const im of images) this.composer.addChip(im.path, { size: im.size ?? null });
-    this.composer.focus();
+    this.focusComposer();
   }
 
   // Scrolls to the end of the conversation. As with the wheel (renderChat), the Quote button goes.
@@ -1103,25 +1201,27 @@ export default class HerdrChat extends View {
   }
 
   showEnd(cx) {
+    const { store, timeline } = this.conversation;
     this.jump = null;
-    this.timeline.toBottom();
+    timeline.toBottom();
     this.quote.clear();
-    if (this.store.page) {
-      this.store.closePage();
+    if (store.page) {
+      store.closePage();
       this.syncCode(cx);
     }
   }
 
   // The rows of what the timeline shows (rows.js).
   buildRows() {
-    return buildRows(this.store.shown.items, this.store.state, Boolean(this.store.page));
+    const { store } = this.conversation;
+    return buildRows(store.shown.items, store.state, Boolean(store.page));
   }
 
   // The host's list of turns, oldest first: {id, prompt, reply?} (protocol.md "turns").
   async listTurns(cx) {
     while (this.turns?.rev !== this.turnsRev) {
       const rev = this.turnsRev;
-      const d = await this.req("turns", {}, cx);
+      const d = await this.req("turns", this.subagentArg, cx);
       if (rev === this.turnsRev) this.turns = { rev, list: d?.turns ?? [] };
     }
     return this.turns.list;
@@ -1141,20 +1241,21 @@ export default class HerdrChat extends View {
   // From the prompt jumped to last, else from what is at the top of the view. Past the newest turn is the end of the conversation.
   async stepFrom(dir, moves, cx) {
     if (moves !== this.moves) return;
-    if (dir > 0 && this.timeline.sticky && !this.jump) return; // at the end already
-    const { shown } = this.store;
+    const { store, timeline } = this.conversation;
+    if (dir > 0 && timeline.sticky && !this.jump) return; // at the end already
+    const { shown } = store;
     const loaded = shown.items.filter((it) => it.kind === "user").map((it) => it.id);
-    const at = this.jump?.id ?? this.timeline.pin;
+    const at = this.jump?.id ?? timeline.pin;
     const from = at ?? (dir < 0 ? loaded[0] : loaded.at(-1));
-    let to = at === null ? this.timeline.promptFrom(dir) : loaded.includes(at) ? loaded[loaded.indexOf(at) + dir] : null;
-    if (!to && (this.jump || (dir < 0 ? shown.hasOlder : this.store.page))) {
+    let to = at === null ? timeline.promptFrom(dir) : loaded.includes(at) ? loaded[loaded.indexOf(at) + dir] : null;
+    if (!to && (this.jump || (dir < 0 ? shown.hasOlder : store.page))) {
       const turns = await this.listTurns(cx);
       if (moves !== this.moves) return;
       const i = turns.findIndex((x) => x.id === from);
       // No prompt is loaded: the last turn is a long one, and its prompt is further up.
       to = i >= 0 ? turns[i + dir]?.id : from === undefined && dir < 0 ? turns.at(-1)?.id : null;
     }
-    if (to && !(dir > 0 && this.timeline.nearEnd(to))) this.goTo(to, cx);
+    if (to && !(dir > 0 && timeline.nearEnd(to))) this.goTo(to, cx);
     else if (dir > 0) this.showEnd(cx);
   }
 
@@ -1173,7 +1274,7 @@ export default class HerdrChat extends View {
   // The minimap's drag came to this turn. A loaded one shows at once. For the others, one page is asked for at a time,
   // and then the one for where the pointer is by then: the turns it passed in between are skipped.
   dragTo(id, cx) {
-    if (this.store.get(id)) return this.jumpTo(id, cx);
+    if (this.conversation.store.get(id)) return this.jumpTo(id, cx);
     this.moves++;
     this.dragTarget = id;
     if (this.loadingDrag) return;
@@ -1190,11 +1291,12 @@ export default class HerdrChat extends View {
 
   // Puts a loaded prompt at the top of the view. Returns whether it is loaded.
   showTurn(id, cx) {
-    if (!this.store.get(id)) return false;
-    if (this.store.index.has(id)) this.store.closePage();
+    const { store, timeline } = this.conversation;
+    if (!store.get(id)) return false;
+    if (store.index.has(id)) store.closePage();
     this.jump = null;
     this.quote.clear();
-    this.timeline.pinTo(id);
+    timeline.pinTo(id);
     this.syncCode(cx);
     cx.notify();
     return true;
@@ -1204,10 +1306,10 @@ export default class HerdrChat extends View {
   async openTurn(jump, cx) {
     const { id } = jump;
     try {
-      const d = await this.req("history", { around: id, limit: 100 }, cx);
+      const d = await this.req("history", { ...this.subagentArg, around: id, limit: 100 }, cx);
       if (this.jump !== jump) return; // another jump, Latest or another conversation came first
       if (!d?.items?.some((it) => it.id === id)) throw new Error("the host doesn't have it");
-      this.store.open(d.items, d.hasOlder);
+      this.conversation.store.open(d.items, d.hasOlder);
       this.showTurn(id, cx);
     } catch (e) {
       if (this.jump !== jump) return;
@@ -1222,24 +1324,26 @@ export default class HerdrChat extends View {
   // The turn being read, for the minimap: the one jumped to, the newest while following, else the one at the top of
   // the view. Null above the first prompt.
   currentTurn(turns) {
-    const { pin, sticky } = this.timeline;
+    const { store, timeline } = this.conversation;
+    const { pin, sticky } = timeline;
     if (pin !== null) return pin;
     if (sticky) return turns.at(-1)?.id ?? null;
-    const at = this.timeline.promptAtTop();
+    const at = timeline.promptAtTop();
     if (at !== null) return at;
     // The top of the view is before the first loaded prompt, so in the turn before that one.
-    const first = this.store.shown.items[0];
+    const first = store.shown.items[0];
     return first ? turns.filter((x) => older(x, first)).at(-1)?.id ?? null : null;
   }
 
   // The minimap, unless the whole conversation fits. From render, so it only notices that the list of turns is out of
   // date: tick() fetches it, and until then the old one stays.
   minimapView(cx) {
-    const { shown, held } = this.store;
-    const fits = !shown.hasOlder && !this.store.page && this.timeline.total <= this.timeline.viewH;
-    this.turnsWanted = !fits && !held && this.turns?.rev !== this.turnsRev && (!this.store.working() || this.turnMissing());
+    const { store, timeline } = this.conversation;
+    const { shown, held } = store;
+    const fits = !shown.hasOlder && !store.page && timeline.total <= timeline.viewH;
+    this.turnsWanted = !fits && !held && this.turns?.rev !== this.turnsRev && (!store.working() || this.turnMissing());
     const turns = fits ? [] : this.turns?.list ?? [];
-    const strip = this.pad(), { viewH } = this.timeline;
+    const strip = this.pad(), { viewH } = timeline;
     const props = { owner: this.uid, n: this.mapProps.n, rev: turns.length ? this.turns.rev : null, current: this.currentTurn(turns), width: this.width, viewH, strip, text: sizes().textSize };
     // A view can't get its props during a render, so it gets them after it.
     if (Object.keys(props).some((k) => props[k] !== this.mapProps[k])) {
@@ -1268,7 +1372,7 @@ export default class HerdrChat extends View {
   // Whether the newest prompt isn't in the list of turns. While Pi works, only that makes the minimap ask for the list
   // again: each step of a run changes no more than the preview of its reply, which can wait for the run's end.
   turnMissing() {
-    const newest = this.store.items.filter((it) => it.kind === "user").at(-1);
+    const newest = this.conversation.store.items.filter((it) => it.kind === "user").at(-1);
     return !this.turns || Boolean(newest && !this.turns.list.some((x) => x.id === newest.id));
   }
 
@@ -1276,11 +1380,12 @@ export default class HerdrChat extends View {
   // time (protocol.md v3.16).
   fetchTurns(cx) {
     this.loadingTurns = true;
+    const { store } = this.conversation;
     cx.spawn(async (cx) => {
       try {
         await this.listTurns(cx);
       } catch { // logged by req()
-        this.turnsRetryAt = Date.now() + TURNS_RETRY_MS;
+        if (store === this.conversation.store) this.turnsRetryAt = Date.now() + TURNS_RETRY_MS;
       } finally {
         this.loadingTurns = false;
       }
@@ -1367,7 +1472,7 @@ export default class HerdrChat extends View {
         const now = this.composer.value.trim();
         this.composer.set([...restored, ...(now ? [now] : [])].join("\n\n"));
       }
-      this.composer.focus();
+      this.focusComposer();
       cx.notify();
     });
   }
@@ -1434,7 +1539,7 @@ export default class HerdrChat extends View {
     const files = paths.filter((p) => !IMAGE.test(p));
     if (server && files.length) this.uploadFiles(files, server, cx);
     else this.mention(files);
-    this.composer.focus();
+    this.focusComposer();
     this.debug.mark();
     cx.notify();
   }
@@ -1570,7 +1675,7 @@ export default class HerdrChat extends View {
     }
     // A command that opened a picker (/resume, /thinking) leaves the keyboard in it.
     if (this.picker) this.picker.focus();
-    else this.composer.focus();
+    else this.focusComposer();
     this.debug.mark();
     cx.notify();
   }
@@ -1587,7 +1692,7 @@ export default class HerdrChat extends View {
 
   closePicker(cx) {
     this.picker = null;
-    this.composer.focus();
+    this.focusComposer();
     this.debug.mark();
     cx.notify();
   }
@@ -1633,11 +1738,13 @@ export default class HerdrChat extends View {
       case "tui": return this.startHandoff("session", "tui", cx);
       case "resume": return toggle("sessions", () => this.openSessionsPicker(cx));
       case "latest": this.toLatest(cx); break;
-      case "prevTurn": return this.stepTurn(-1, cx);
-      case "nextTurn": return this.stepTurn(1, cx);
+      // Without a composer, a dialog's answers get ↑ and ↓ from the conversation.
+      case "prevTurn": return (this.conversation.id && this.dialogKey("pichat_up", cx)) || this.stepTurn(-1, cx);
+      case "nextTurn": return (this.conversation.id && this.dialogKey("pichat_down", cx)) || this.stepTurn(1, cx);
       case "focusComposer":
         if (this.picker) this.picker = null;
-        this.composer.focus();
+        if (this.subagent) this.closeSubagent(cx);
+        this.focusComposer();
         break;
       case "newChat": return this.newChat(cx);
       default: this.log(`unknown shortcut ${a}`);
@@ -1865,7 +1972,7 @@ export default class HerdrChat extends View {
           this.closePicker(cx);
           this.fire("fork", { point: it.value }, cx, (r, cx) => {
             this.composer.set(r?.text ?? "");
-            this.composer.focus();
+            this.focusComposer();
           });
         }), cx);
       } catch (e) {
@@ -1876,17 +1983,26 @@ export default class HerdrChat extends View {
 
   // ---- keys ---------------------------------------------------------------------
 
+  // ↑, ↓ and Enter in the open dialog's list of answers. Returns whether there is one.
+  dialogKey(a, cx) {
+    const dlg = this.store.state.dialog;
+    if (!dlg || !this.composer.dialogKeys || !["pichat_up", "pichat_down", "pichat_enter"].includes(a)) return false;
+    const n = dlg.method === "select" ? (dlg.options ?? []).length : 2;
+    if (a === "pichat_enter") {
+      if (dlg.method === "select") this.answer("option", dlg.options[this.dialog.sel]?.id, cx);
+      else this.answer("confirm", this.dialog.sel === 0, cx);
+    } else if (n) { this.dialog.sel = (this.dialog.sel + (a === "pichat_up" ? -1 : 1) + n) % n; this.dialog.reveal(); }
+    this.debug.mark();
+    cx.notify();
+    return true;
+  }
+
   action(a, cx) {
     this.log(`action ${a}`);
     const pk = this.picker;
     const m = this.composer.menu?.items?.length ? this.composer.menu : null;
-    const dlg = this.store.state.dialog;
-    if (!pk && !m && dlg && this.composer.dialogKeys && !this.composer.value.trim() && ["pichat_up", "pichat_down", "pichat_enter"].includes(a)) {
-      const n = dlg.method === "select" ? (dlg.options ?? []).length : 2;
-      if (a === "pichat_enter") {
-        if (dlg.method === "select") this.answer("option", dlg.options[this.dialog.sel]?.id, cx);
-        else this.answer("confirm", this.dialog.sel === 0, cx);
-      } else if (n) { this.dialog.sel = (this.dialog.sel + (a === "pichat_up" ? -1 : 1) + n) % n; this.dialog.reveal(); }
+    if (!pk && !m && !this.composer.value.trim() && this.dialogKey(a, cx)) {
+      // The dialog's card took it.
     } else if (pk) {
       if (a === "pichat_up") pk.move(-1);
       else if (a === "pichat_down") pk.move(1);
@@ -1921,7 +2037,7 @@ export default class HerdrChat extends View {
     else args = { dialog: d.id, option: value };
     this.lastAnswer = { ...args, at: Date.now() };
     this.fire("dialog_answer", args, cx);
-    this.composer.focus();
+    this.focusComposer();
   }
 
   toggle(id, cx) {
@@ -2015,7 +2131,7 @@ export default class HerdrChat extends View {
   editResend(it, cx) {
     if (it.kind !== "user" || it.from) return;
     this.composer.set(typedText(it));
-    this.composer.focus();
+    this.focusComposer();
     this.debug.mark();
     cx.notify();
   }
@@ -2064,7 +2180,12 @@ export default class HerdrChat extends View {
   }
 
   absPath(path) {
-    return path.startsWith("/") ? path : `${this.cwd ?? this.store.state.cwd}/${path}`;
+    return path.startsWith("/") ? path : `${this.folder}/${path}`;
+  }
+
+  // The folder that the shown conversation works in: a subagent can have a worktree of its own.
+  get folder() {
+    return (this.conversation.id && this.conversation.store.state.cwd) || (this.cwd ?? this.store.state.cwd);
   }
 
   // A file a tool touched, in an editor (files.js).
@@ -2074,7 +2195,7 @@ export default class HerdrChat extends View {
     this.lastOpen = { path: abs, line, at: Date.now(), how: null };
     cx.spawn(async (cx) => {
       try {
-        const r = await openFile({ path: abs, line, cwd: this.cwd ?? this.store.state.cwd, pane: me?.pane, tab: me?.tab, space: this.place?.space, machine: this.place?.machine });
+        const r = await openFile({ path: abs, line, cwd: this.folder, pane: me?.pane, tab: me?.tab, space: this.place?.space, machine: this.place?.machine });
         this.lastOpen.how = r.how;
         if (r.terminal) {
           this.editorTerm = { address: r.terminal, at: Date.now(), seen: false };
@@ -2147,7 +2268,7 @@ export default class HerdrChat extends View {
   }
 
   more(id, cx) {
-    this.fire("tool_output", { item: id }, cx, (d) => {
+    this.fire("tool_output", { ...this.subagentArg, item: id }, cx, (d) => {
       this.full.set(id, d?.text ?? "");
       this.syncOutputs(cx);
       this.debug.mark();
@@ -2187,6 +2308,7 @@ export default class HerdrChat extends View {
       }
       case "status:toggle-hidden": this.showHidden = !this.showHidden; break;
       case "latest": this.toLatest(cx); break;
+      case "back": this.closeSubagent(cx); break;
       case "send": return this.send(cx);
       case "stop": return this.abort(cx);
       case "restart":
@@ -2200,12 +2322,12 @@ export default class HerdrChat extends View {
         if (what.startsWith("picker:scope:")) return this.picker?.scope(Number(what.slice(13)), cx);
         if (what.startsWith("picker:")) return this.picker?.choose(Number(what.slice(7)), cx);
         if (what.startsWith("copy:")) {
-          const it = this.store.get(what.slice(5));
+          const it = this.conversation.store.get(what.slice(5));
           if (it) this.copy(`msg:${it.id}`, it.kind === "user" ? typedText(it) : it.text ?? "", cx);
           break;
         }
         if (what.startsWith("edit:")) {
-          const it = this.store.get(what.slice(5));
+          const it = this.conversation.store.get(what.slice(5));
           if (it) this.editResend(it, cx);
           break;
         }
@@ -2220,14 +2342,14 @@ export default class HerdrChat extends View {
         }
         if (what.startsWith("enlarge:")) {
           const [, id, k] = what.split(":");
-          const it = this.store.get(id);
+          const it = this.conversation.store.get(id);
           const svg = it?.blocks?.[Number(k)]?.svg;
           const img = svg ?? it?.images?.[Number(k)] ?? it?.imagePaths?.[Number(k)];
           if (img) this.enlarge(img, svg ? this.svgSize(svg) : it.imageSizes?.[Number(k)] ?? null, cx);
           break;
         }
         if (what.startsWith("open:")) {
-          const it = this.store.get(what.slice(5));
+          const it = this.conversation.store.get(what.slice(5));
           const d = it?.detail;
           if (d?.path) this.openFile(d.path, lineOf(d), cx);
           break;
@@ -2241,6 +2363,7 @@ export default class HerdrChat extends View {
           const [, op, id] = what.split(":");
           return this.queueRow(op, id, cx);
         }
+        if (what.startsWith("subagent:")) return this.openSubagent(what.slice(9), cx);
         if (what.startsWith("widget:")) {
           const k = what.slice(7);
           this.prefs.widgetsOpen[k] = !this.prefs.widgetsOpen[k];
@@ -2301,10 +2424,10 @@ export default class HerdrChat extends View {
     else if (c.startsWith("click:")) this.control(c.slice(6), cx);
     else if (c.startsWith("scroll:by:")) {
       const dy = Number(c.slice(10));
-      if (Number.isFinite(dy)) this.timeline.scrollBy(dy); else this.log(`scroll:by: not a number: ${c.slice(10)}`);
+      if (Number.isFinite(dy)) this.conversation.timeline.scrollBy(dy); else this.log(`scroll:by: not a number: ${c.slice(10)}`);
     }
-    else if (c === "scroll:up") this.timeline.scrollBy(600);
-    else if (c === "scroll:down") this.timeline.scrollBy(-600);
+    else if (c === "scroll:up") this.conversation.timeline.scrollBy(600);
+    else if (c === "scroll:down") this.conversation.timeline.scrollBy(-600);
     else if (c.startsWith("key:")) this.action(`pichat_${c.slice(4)}`, cx);
     else if (c.startsWith("drop:")) this.drop(c.slice(5).split(","), cx);
     else if (c.startsWith("hover:")) this.setHover(c.slice(6) || this.hover, Boolean(c.slice(6)), cx);
@@ -2519,7 +2642,7 @@ export default class HerdrChat extends View {
     const [, act, item] = what.split(":");
     if (act === "start") return this.fire("start_proposal", { item }, cx);
     if (act === "dismiss") return this.fire("dismiss_proposal", { item }, cx);
-    const d = this.store.get(item)?.detail;
+    const d = this.conversation.store.get(item)?.detail;
     // A chat whose tab was closed opens again, on the session that it had.
     if (d?.chat) this.goToChat(d.chat, cx, (cx) => this.newChat(cx, { cwd: d.folder, chat: d.chat }));
   }
@@ -2573,6 +2696,7 @@ export default class HerdrChat extends View {
     const host = this.conn.hostTerminal();
     const me = this.myPane();
     const m = this.composer.menu;
+    const { timeline } = this.conversation;
     // Built here too, not taken from the last render: a window that isn't drawn (locked screen) doesn't render.
     const rows = this.buildRows();
     const group = (r) => ({ items: r.items.map((x) => x.id), open: this.groups.get(r.id) ?? defaultOpen(r), live: r.live });
@@ -2590,9 +2714,10 @@ export default class HerdrChat extends View {
         ...(it.kind === "tool" ? { name: it.name, title: it.title, images: it.images ?? [] } : {}),
         ...(it.kind === "assistant" ? { len: it.text.length, stopReason: it.stopReason ?? null } : {}),
         ...(it.kind === "notice" ? { level: it.level, text: (it.text ?? "").slice(0, 200), source: it.source ?? null } : {}) })),
-      closingQuestion: this.closingQuestion(), hasOlder: this.store.hasOlder, held: this.store.held, page: this.store.page?.items.map((it) => it.id) ?? null, pin: this.timeline.pin, loadingOlder: this.loadingOlder || Boolean(this.olderWanted),
+      subagent: this.conversation.id ? { id: this.conversation.id, name: this.conversation.name, phase: this.conversation.store.state.phase, items: this.conversation.store.items.map((it) => ({ id: it.id, kind: it.kind, ...(it.status ? { status: it.status } : {}), text: (it.text ?? "").slice(0, 200) })) } : null,
+      closingQuestion: this.closingQuestion(), hasOlder: this.store.hasOlder, held: this.store.held, page: this.store.page?.items.map((it) => it.id) ?? null, pin: timeline.pin, loadingOlder: this.loadingOlder || Boolean(this.olderWanted),
       expanded: [...this.expanded], full: [...this.full.keys()],
-      minimap: this.minimap?.dump() ?? null, sticky: this.timeline.sticky, top: Math.round(this.timeline.top), viewH: this.timeline.viewH, scale: uiScale(), sizes: sizes(), rowsAt: this.timeline.rowsAt(), shown: this.timeline.shown,
+      minimap: this.minimap?.dump() ?? null, sticky: timeline.sticky, top: Math.round(timeline.top), viewH: timeline.viewH, scale: uiScale(), sizes: sizes(), rowsAt: timeline.rowsAt(), shown: timeline.shown,
       composer: { text: this.composer.value, pills: this.composer.tokens().map((x) => ({ ...x.range, id: x.token.id, label: x.token.label ?? null })), cursor: this.composer.cursor, message: this.composer.message(), chips: this.composer.chips.map((c) => c.path), pending: this.composer.chips.filter((c) => c.pending).length, chipImages: this.composer.chips.map((c) => homeRel(c.path, appHome())), chipSizes: this.composer.chips.map((c) => c.size), chipsDrawn: this.composer.drawn, focused: this.composer.focused, context: this.composer.context(), suggestion: this.composer.shownSuggestion(), history: this.composer.history ? this.composer.history.i : null },
       menu: m ? { kind: m.kind, query: m.query, start: m.start ?? null, sel: m.sel, top: m.top ?? 0, count: m.items.length,
         items: m.items.slice(0, 12).map((x) => (typeof x === "string" ? x : x.name)) } : null,
@@ -2624,7 +2749,7 @@ export default class HerdrChat extends View {
       statusesShown: this.visibleStatuses().map((x) => x.key), statusesHidden: this.prefs.hiddenStatuses, footerChips: this.footerChips, branch: this.branchShown,
       update: { ...this.updater.dump(this.conn.welcome), healing: this.healing ?? null },
       widgetsOpen: this.prefs.widgetsOpen, themeSent: Boolean(this.themeSent), themeOk: this.themeOk ?? null,
-      quote: this.quote.parts.size ? this.quote.text(this.store.shown.items) : null, quoteShown: this.quote.shown,
+      quote: this.quote.parts.size ? this.quote.text(this.conversation.store.shown.items) : null, quoteShown: this.quote.shown,
       enlarged: this.enlarged ?? null, svgHover: this.svgHover ?? null, svgSizes: Object.fromEntries(this.svgSizes),
       copies: [...this.copies.files.values()].map(({ path, to, state, why }) => ({ path, to, state, why })),
       heightsSeen: this.timeline.heightsSeen?.dump() ?? null, thumbsSeen: this.thumbsSeen?.dump() ?? null,
@@ -2695,16 +2820,16 @@ export default class HerdrChat extends View {
 
   // A new chat: nothing said yet (startup notices don't count).
   isEmpty() {
-    return this.store.loaded && !this.store.hasOlder && !this.store.items.some((it) => it.kind !== "notice") && !this.store.working();
+    return !this.conversation.id && this.store.loaded && !this.store.hasOlder && !this.store.items.some((it) => it.kind !== "notice") && !this.store.working();
   }
 
   // What the activity line says while Pi works or waits. A step at work has its group's row instead (rows.js).
   activity() {
-    const s = this.store.state;
+    const { items, state: s } = this.conversation.store;
     if (s.dialog) return { text: "Waiting for you", waiting: true };
     if (s.phase === "compacting") return { text: "Compacting…" };
     if (s.phase !== "working") return null;
-    const writing = this.store.items.filter((it) => it.kind === "user" || (it.kind === "assistant" && it.streaming)).at(-1);
+    const writing = items.filter((it) => it.kind === "user" || (it.kind === "assistant" && it.streaming)).at(-1);
     return { text: writing?.kind === "assistant" && writing.text ? "Writing" : "Working" };
   }
 
@@ -2735,7 +2860,7 @@ export default class HerdrChat extends View {
 
   ctx(t) {
     return {
-      t, mono: monoFont(), expanded: this.expanded, full: this.full, cwd: this.cwd, colW: this.colW(), now: Date.now(),
+      t, mono: monoFont(), expanded: this.expanded, full: this.full, cwd: this.folder, colW: this.colW(), now: Date.now(),
       hover: this.hover, activity: this.activity(),
       codeView: (key) => this.codeViews.get(key)?.entity ?? null, outputView: (id) => this.outputViews.get(id)?.entity ?? null,
       toggle: (id, cx) => this.toggle(id, cx), more: (id, cx) => this.more(id, cx), control: (name, cx) => this.control(name, cx),
@@ -2786,6 +2911,7 @@ export default class HerdrChat extends View {
     const rows = (this.rows = space(this.buildRows()));
     const c = this.ctx(t);
     const empty = this.isEmpty();
+    const sub = this.conversation.id ? this.conversation : null;
     const banner = this.banner(t);
     const above = s.widgets.filter((w) => w.placement !== "belowEditor");
     const below = s.widgets.filter((w) => w.placement === "belowEditor");
@@ -2803,27 +2929,29 @@ export default class HerdrChat extends View {
     const keyName = (a, plain) => (chordOf(a) === "enter" ? plain : keyHint(a));
     const sendKey = keyName("steer", "Enter");
     const followKey = keyName("followUp", null);
-    const hintText = this.flashText?.text ?? (s.dialog ? "Answer above · Esc cancels" : working
+    const hintText = this.flashText?.text ?? (s.dialog ? "Answer above · Esc cancels" : sub ? "Esc goes back to the chat" : working
       ? [sendKey && `${sendKey} steers`, followKey && `${followKey} after this run`, "Esc stops"].filter(Boolean).join(" · ")
       : this.composer.focused && !this.composer.value ? [this.composer.shownSuggestion() && "Tab takes the suggestion", sendKey && `${sendKey} sends`, "Shift+Enter new line", "/ commands", "@ files"].filter(Boolean).join(" · ") : null);
-    const composer = Popup.new("composer-anchor", this.composer.view(t, { ...c, working, footer, action: (a, cx) => this.action(a, cx) }))
+    // A subagent's conversation has no composer. A picker still opens at its place.
+    const composer = Popup.new("composer-anchor", sub ? div().w_full() : this.composer.view(t, { ...c, working, footer, action: (a, cx) => this.action(a, cx) }))
       .anchor("bottom_left").w_full()
       .when(Boolean(menu), (e) => e.content(div().w(this.colW()).pb(8).child(menu)));
     // Its height is in the dump: an open menu must not change it (an overlay, not the flow).
     const bottom = v_flex().id("chat-bottom").w_full().gap(8)
       .on_size_change((sz, cx) => { if (sz.height !== this.bottomH) { this.bottomH = sz.height; this.debug.mark(); } })
       .when(Boolean(s.dialog), (e) => e.child(this.dialog.view(s.dialog, s.dialogsPending, t, (k, v, cx) => this.answer(k, v, cx), c)))
-      .children([widgetTray(this, above, t), queueChips(this, s, t), closingQuestionView(this, closing, t)].filter(Boolean))
+      .children(sub ? [] : [widgetTray(this, above, t), queueChips(this, s, t), closingQuestionView(this, closing, t)].filter(Boolean))
       .child(composer)
-      .children([widgetTray(this, below, t)].filter(Boolean))
+      .children(sub ? [] : [widgetTray(this, below, t)].filter(Boolean))
       // The hint line, and the branch at its right end.
       .child(h_flex().h(boxPx(16)).px(6).gap(10).items_center()
         .child(div().flex_1().min_w(0).text_size(textPx(11)).truncate().text_color(this.flashText ? t.blocked : t.dim).child(hintText ?? ""))
-        .children([branchChip(this, t, { width: this.colW() })].filter(Boolean)));
+        .children(sub ? [] : [branchChip(this, t, { width: this.colW() })].filter(Boolean)));
     let root = v_flex().id("herdr-chat").key_context("PiChat").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(textPx(13))
       .on_size_change((sz, cx) => { if (Math.abs(sz.width - this.widthPt) > 0.5) { this.widthPt = sz.width; this.sized(this.width); cx.notify(); } })
-      .on_drop((e, cx) => this.drop(e.paths ?? [], cx))
-      .children(banner ? [div().flex_none().pt(10).child(this.column(div().child(banner)))] : []);
+      .when(!sub, (e) => e.on_drop((e, cx) => this.drop(e.paths ?? [], cx)))
+      .children(banner ? [div().flex_none().pt(10).child(this.column(div().child(banner)))] : [])
+      .children(sub ? [div().flex_none().border_b_1().border_color(t.border).child(this.column(subagentHeader(this, sub.name, t)))] : []);
     for (const a of Object.keys(SHORTCUTS)) root = root.on_action(actionName(a), (_e, cx) => this.shortcut(a, cx));
 
     if (empty) {
@@ -2836,13 +2964,14 @@ export default class HerdrChat extends View {
         .child(this.column(v_flex().min_h(0).gap(18).child(div().flex_none().child(emptyState(this, t))).child(bottom.min_h(0))
           .when(notes.length > 0, (e) => e.child(v_flex().flex_none().gap(2).children(notes.map((r) => row(r, c)))))).min_h(0))));
     }
-    const timeline = this.timeline.view(rows, (r) => this.column(row(r, c)), {
+    const { store, timeline } = this.conversation;
+    const rowsView = timeline.view(rows, (r) => this.column(row(r, c)), {
       onNearTop: () => this.wantOlder(),
-      onNearBottom: () => { this.newerWanted = true; }, more: Boolean(this.store.page),
+      onNearBottom: () => { this.newerWanted = true; }, more: Boolean(store.page),
       onScroll: () => { this.moved(); this.quote.clear(); },
       sizes: sizes(),
     });
-    this.quote.keep((id) => this.timeline.rowAt(id), this.timeline.viewH);
+    this.quote.keep((id) => timeline.rowAt(id), timeline.viewH);
     return this.hud(root
       // min_h: a dialog card taller than the chat gives way first (its list scrolls), and the chat keeps
       // a few lines to read (#52).
@@ -2853,19 +2982,20 @@ export default class HerdrChat extends View {
         .on_action("pichat_conversation_copy", (_e, cx) => this.copySelected(cx))
         .on_key_down((e, cx) => this.conversationKey(e, cx))
         .on_action("pichat_conversation_escape", (_e, cx) => {
-          if (this.store.working() || this.store.state.dialog) this.action("pichat_escape", cx);
+          if (sub && !this.store.state.dialog && !this.picker) this.control("back", cx);
+          else if (this.store.working() || this.store.state.dialog) this.action("pichat_escape", cx);
           else this.focusInput();
         })
-        .child(timeline)
+        .child(rowsView)
         // Scrolled up: a band of background at the bottom edge, so ↓ Latest sits on it, never on text.
-        .when(!this.timeline.sticky, (e) => e.child(div().absolute().bottom(0).left(0).right(0).h(boxPx(16)).bg(alpha(t.background, 0.92))))
+        .when(!timeline.sticky, (e) => e.child(div().absolute().bottom(0).left(0).right(0).h(boxPx(16)).bg(alpha(t.background, 0.92))))
         .child(this.minimapView(cx)))
       // ↓ Latest sits on the timeline's bottom edge, over the gap above the composer, not the text.
       // pt: room between the last output and the composer (feedback row 5)
       // It shrinks to the chat's height when a dialog card is taller than that (many or long
       // options): the card's list scrolls (dialogs.js), and the composer stays on screen.
       .child(div().relative().flex_shrink_1().min_h(0).flex().flex_col().pt(20).pb(6).child(this.column(bottom).min_h(0))
-        .when(!this.timeline.sticky, (e) => e.child(div().absolute().top(-14).left(0).right(0).flex().justify_center()
+        .when(!timeline.sticky, (e) => e.child(div().absolute().top(-14).left(0).right(0).flex().justify_center()
           .child(h_flex().id("latest").h(boxPx(26)).px(11).gap(6).items_center()
             .rounded(13).bg(t.popover).border_1().border_color(t.input).text_size(textPx(12)).text_color(t.foreground).cursor_pointer().shadow_md()
             .hover((x) => x.bg(t.hover)).on_click((_e, cx) => this.control("latest", cx))
@@ -2879,31 +3009,35 @@ export default class HerdrChat extends View {
 
   // From render: only notice; tick() fetches.
   wantOlder() {
-    if (this.store.shown.hasOlder && !this.loadingOlder && this.store.shown.items.length) this.olderWanted = true;
+    const { shown } = this.conversation.store;
+    if (shown.hasOlder && !this.loadingOlder && shown.items.length) this.olderWanted = true;
   }
 
   fetchOlder(cx) {
     this.olderWanted = false;
-    this.fetchPage("loadingOlder", { before: this.store.shown.items[0]?.id }, cx, (d) => {
-      this.timeline.prepended();
-      this.store.prepend(d?.items ?? [], d?.hasOlder);
+    const { store, timeline } = this.conversation;
+    this.fetchPage("loadingOlder", { before: store.shown.items[0]?.id }, cx, (d) => {
+      timeline.prepended();
+      store.prepend(d?.items ?? [], d?.hasOlder);
     });
   }
 
   fetchNewer(cx) {
     this.newerWanted = false;
-    if (!this.store.page) return;
-    this.fetchPage("loadingNewer", { after: this.store.page.items.at(-1)?.id }, cx, (d) => this.store.append(d?.items ?? []));
+    const { store } = this.conversation;
+    if (!store.page) return;
+    this.fetchPage("loadingNewer", { after: store.page.items.at(-1)?.id }, cx, (d) => store.append(d?.items ?? []));
   }
 
   // More items next to the shown ones, unless others are shown by the time they come.
   fetchPage(flag, next, cx, add) {
     this[flag] = true;
-    const { shown, snapshots } = this.store;
+    const { store } = this.conversation;
+    const { shown, snapshots } = store;
     cx.spawn(async (cx) => {
       try {
-        const d = await this.req("history", { ...next, limit: 100 }, cx);
-        if (shown !== this.store.shown || snapshots !== this.store.snapshots) return;
+        const d = await this.req("history", { ...this.subagentArg, ...next, limit: 100 }, cx);
+        if (store !== this.conversation.store || shown !== store.shown || snapshots !== store.snapshots) return;
         add(d);
         this.syncCode(cx);
       } catch (e) {
