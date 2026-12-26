@@ -66,7 +66,8 @@ export type ToolItem = {
   startedAt?: number;
   durationMs?: number; imageFiles?: ImageFile[]; outputLines?: Span[][]; detail: ToolDetail;
 };
-export type NoticeItem = { id: string; kind: "notice"; ts: number; level: "info" | "warning" | "error"; source: "notify" | "retry" | "compaction" | "extension_error" | "host"; text: string; spans?: Span[] };
+/** `summary`: Markdown that the notice opens to: what the agent wrote in place of the messages it no longer sees. */
+export type NoticeItem = { id: string; kind: "notice"; ts: number; level: "info" | "warning" | "error"; source: "notify" | "retry" | "compaction" | "extension_error" | "host"; text: string; spans?: Span[]; summary?: string };
 export type CustomItem = { id: string; kind: "custom"; ts: number; customType: string; text: string };
 export type Item = UserItem | AssistantItem | ThinkingItem | ToolItem | NoticeItem | CustomItem;
 
@@ -246,14 +247,14 @@ export class Timeline {
     return true;
   }
 
-  addNotice(level: NoticeItem["level"], source: NoticeItem["source"], text: string, ts = Date.now()): NoticeItem {
+  addNotice(level: NoticeItem["level"], source: NoticeItem["source"], text: string, ts = Date.now(), summary?: string): NoticeItem {
     const spans = toSpans(text);
     const plain = spans.map((s) => s.text).join("");
     const styled = spans.some((s) => Object.keys(s).length > 1);
-    return this.add({ id: newId("n"), kind: "notice", ts, level, source, text: bounded(plain), ...(styled ? { spans } : {}) });
+    return this.add({ id: newId("n"), kind: "notice", ts, level, source, text: bounded(plain), ...(styled ? { spans } : {}), ...(summary ? { summary: bounded(summary) } : {}) });
   }
 
-  updateNotice(id: string, patch: Partial<Pick<NoticeItem, "level" | "text">>): void {
+  updateNotice(id: string, patch: Partial<Pick<NoticeItem, "level" | "text" | "summary">>): void {
     const n = this.byId.get(id);
     if (!n || n.kind !== "notice") return;
     if (patch.level) n.level = patch.level;
@@ -263,6 +264,7 @@ export class Timeline {
       if (spans.some((s) => Object.keys(s).length > 1)) n.spans = spans;
       else delete n.spans;
     }
+    if (patch.summary) n.summary = bounded(patch.summary);
     this.dirty.add(id);
   }
 
@@ -358,7 +360,7 @@ export class Timeline {
         this.addCustom(ev.customType, ev.text, now);
         return true;
       case "notice":
-        this.addNotice(ev.level, ev.source, ev.text, now);
+        this.addNotice(ev.level, ev.source, ev.text, now, ev.summary);
         return true;
       case "assistant_start":
         this.msg = null;

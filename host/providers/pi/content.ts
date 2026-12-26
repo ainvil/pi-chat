@@ -17,6 +17,16 @@ export function contentText(content: unknown): string {
   return parts.join("\n");
 }
 
+/**
+ * The summary of a compaction or of a branch, as Markdown. Pi ends it with the files that the model read and changed, one
+ * a line in `<read-files>` and `<modified-files>`: Markdown would drop the tags, and join the paths into one line.
+ */
+export function summaryText(summary: unknown): string | undefined {
+  if (typeof summary !== "string") return undefined;
+  return summary.replace(/^<(read|modified)-files>\n([\s\S]*?)\n<\/\1-files>$/gm, (_all, which: string, files: string) =>
+    [which === "read" ? "Files read:" : "Files changed:", "", ...files.split("\n").map((f) => `- \`${f}\``)].join("\n"));
+}
+
 /** Only the text blocks (a live user echo). */
 export function echoText(content: unknown): string {
   if (typeof content === "string") return content;

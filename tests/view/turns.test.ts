@@ -1,7 +1,7 @@
 // Going from turn to turn: a prompt far above is reached without loading what is in between.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { answer, app, cx, dice, later, openChat, pass, refuse, settle, thinking, tool, user } from "./harness.ts";
+import { answer, app, cx, dice, later, notice, openChat, pass, refuse, settle, thinking, tool, user } from "./harness.ts";
 import type { Answer, Chat } from "./harness.ts";
 import type { WireItem } from "../../host/timeline.ts";
 
@@ -48,6 +48,33 @@ test("a jump to the first prompt asks for one page, and puts the prompt at the t
   assert.equal(y(chat, prompt(0)), 0);
   assert.match(chat.text, /question 0\./);
   assert.deepEqual(chat.host.requests("history"), [{ around: prompt(0), limit: 100 }]);
+});
+
+test("with a compaction's summary open at the end, a step back leads to the prompt above the view", async () => {
+  const { chat, say } = await longChat();
+  const compacted = notice("Compacted the conversation.", { level: "info", source: "compaction", summary: "The questions so far." });
+  await say(compacted);
+  await chat.click("Compacted the conversation.");
+  void chat.screen;
+  assert.equal(chat.view.timeline.pin, compacted.id);
+  const above = chat.view.timeline.promptFrom(-1);
+  assert.ok(above);
+  await step(chat, -1);
+  assert.equal(y(chat, above), 0);
+});
+
+test("with a compaction's summary open at the end, another session shows its end", async () => {
+  const { chat, say } = await longChat();
+  const compacted = notice("Compacted the conversation.", { level: "info", source: "compaction", summary: "The questions so far." });
+  await say(compacted);
+  await chat.click("Compacted the conversation.");
+  void chat.screen;
+  assert.equal(chat.view.timeline.sticky, false);
+  const items = Array.from({ length: 50 }, (_, i) => [user(`other ${i}.`), answer(`reply ${i}.`)]).flat();
+  chat.host.send({ t: "snapshot", seq: 1, state: chat.host.state, items, hasOlder: false });
+  await settle();
+  assert.match(chat.text, /reply 49\./);
+  assert.equal(chat.view.timeline.sticky, true);
 });
 
 test("while a person reads an earlier turn, new output doesn't move them, and Latest leads to it", async () => {

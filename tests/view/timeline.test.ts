@@ -181,6 +181,29 @@ test("a row that a person jumped to is at the top of the pane, or as near as the
   }
 });
 
+test("a row that opens at the end shows from its start, and once it closes, the view is at the end again", () => {
+  for (const { pane, roll, name, event } of runs(150, 25)) {
+    event();
+    pane.timeline.toBottom();
+    const before = pane.draw().filter((x) => x.top >= 0);
+    if (!before.length) continue; // one row covers the pane
+    const { id } = before[roll(before.length)]!;
+    const row = pane.rows.find((x) => x.id === id)!;
+    const { chars } = row;
+    pane.timeline.opening(id);
+    row.chars += 1 + roll(12_000);
+    const open = pane.draw().find((x) => x.id === id);
+    assert.ok(open && open.top >= -1, `${name}: ${id} starts at ${open?.top}`);
+    if (open.bottom > pane.height + 1) assert.ok(open.top <= 1, `${name}: ${id} doesn't fit, and starts at ${open.top}`);
+    if (roll(2)) pane.rows.push(pane.row());
+    pane.draw();
+    pane.timeline.closing(id);
+    row.chars = chars;
+    pane.draw();
+    assert.equal(pane.timeline.sticky, true, name);
+  }
+});
+
 /** A conversation taller than the pane, at its bottom. */
 function longChat(seed: number, zoom: number): Pane {
   const pane = new Pane(dice(seed));
