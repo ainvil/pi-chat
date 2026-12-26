@@ -2,7 +2,7 @@
 
 export const MAX_RECORD_BYTES = 8 * 1024 * 1024;
 /**
- * Pi's reply to a request can be far larger than a record (`get_messages` on a long
+ * Pi's reply to a request can be far larger than a record (`get_entries` on a long
  * session): rpc.ts frames up to this, and fails only the request a larger reply answered.
  */
 export const MAX_REPLY_BYTES = 64 * 1024 * 1024;

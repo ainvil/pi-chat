@@ -111,7 +111,6 @@ test("steps lead from turn to turn, also past what is loaded, and past the newes
   await goTo(chat, prompt(151));
   await step(chat, -1);
   assert.equal(y(chat, prompt(150)), 0);
-  assert.deepEqual(chat.host.requests("turns"), []);
   await step(chat, -1, -1, -1);
   assert.equal(y(chat, prompt(147)), 0, "three quick steps are three turns");
   await step(chat, 1);

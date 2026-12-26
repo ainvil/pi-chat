@@ -178,13 +178,16 @@ For ten seconds, that window closes the pane or the tab again if it comes back, 
 The script [`bin/install`](../../bin/install) installs pi-chat for chats on a server, and the [README](../../README.md#install) says how to run it.
 It runs on the Mac, from a checkout or from the archive of a release, and does this:
 
-1. It checks the versions of the Herdr app on the Mac, and of Node and pi on the server, before it changes anything.
-   With an older Node, a chat would show "Starting Pi…" for ever.
-   It looks up `node` and `pi` in a login shell on the server, because a command over `ssh` often lacks the `PATH` of an interactive shell.
-2. It takes the tree of the newest release's tag, or of `origin/main`, with `git archive`, and runs `npm ci --omit=dev` there.
-   In the archive of a release, it takes the archive's own files, which include the npm packages.
+1. From a checkout, it takes the tree of the newest release's tag, or of `origin/main`, with `git archive`, and runs `npm ci --omit=dev` there.
+   It writes the file `VERSION` in that tree, as [`bin/pack`](../../bin/pack) does for an archive, and runs the `bin/install` in the tree.
+   So the script always fits the files that it copies, also if the checkout is at another commit.
+   For `main`, `VERSION` holds `main` and the commit instead of a version.
+   The archive of a release has this file and the npm packages already, so the script starts with the next step.
    The script [`install.sh`](../../install.sh) downloads that archive, checks it and runs the `bin/install` in it.
    The host's npm packages are plain JavaScript, so the Mac can build them for a Linux server.
+2. It checks the versions of the Herdr app on the Mac, and of Node and pi on the server, before it changes anything.
+   With an older Node, a chat would show "Starting Pi…" for ever.
+   It looks up `node` and `pi` in a login shell on the server, because a command over `ssh` often lacks the `PATH` of an interactive shell.
 3. It copies the host, its npm packages and `extension/` to a new folder `~/.local/share/pi-chat/installs/<version>-<time>/` on the server.
    An update never changes the files of an earlier install, because a running host loads `highlight.js` and `beautiful-mermaid` only when it first needs them.
    The link `~/.local/share/pi-chat/current` names the newest install.
@@ -210,7 +213,7 @@ It runs on the Mac, from a checkout or from the archive of a release, and does t
    To let open chats offer a restart after an update, it also writes `build` (from `herdr-chat-host build`) and `installedAt` (ms; protocol.md v3.5).
    The server measures both, so that the clocks of the Mac and the server can't disagree.
    The chat names the update by `version`.
-   The script takes it from the tag of the [release](README.md#releases), or from the archive's file `VERSION`, because `package.json` doesn't have it.
+   The script takes it from the file `VERSION`, because `package.json` doesn't have it.
    For `main`, it leaves `version` out, and the chat calls the update "the new pi-chat".
    The script writes `config.json` after the earlier steps, so an install that fails leaves the chats on the previous install.
 7. It removes the earlier installs that no running process names in its command line.
