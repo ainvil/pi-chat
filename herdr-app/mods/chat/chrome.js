@@ -159,6 +159,25 @@ export function widgetSummary(w) {
   return line ?? w.key;
 }
 
+// A line of an open widget. The line of a subagent (`opens`, protocol.md v3.19) opens its conversation.
+function widgetLine(v, line, opens, t) {
+  const el = spans(line, t, t.muted);
+  if (opens === undefined) return el;
+  const row = div().id(opens === null ? "subagent" : `subagent-${opens}`).w_full().mx(-6).px(6).rounded(5).child(el);
+  if (opens === null) return row.tooltip("This subagent can't be opened: it hasn't started yet, or its conversation isn't saved.");
+  return row.cursor_pointer().hover((s) => s.bg(t.hover)).tooltip("Open its conversation").on_click((_e, cx) => v.control(`subagent:${opens}`, cx));
+}
+
+// Above a subagent's conversation: the way back, and which one it is.
+export function subagentHeader(v, name, t) {
+  return h_flex().h(boxPx(38)).gap(10).items_center()
+    .child(h_flex().id("subagent-back").flex_none().h(boxPx(26)).px(8).gap(5).items_center().rounded(7).cursor_pointer()
+      .text_size(textPx(12)).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .tooltip("Back to the chat (Esc)").on_click((_e, cx) => v.control("back", cx))
+      .child(icon("arrow-left", 13)).child("Back"))
+    .child(div().flex_1().min_w(0).truncate().text_size(textPx(13)).font_medium().text_color(t.foreground).child(name));
+}
+
 // Widgets (setWidget). All closed: one quiet line of their summaries.
 // One open: a tray, each widget a row (summary, key dim) that opens to its lines.
 export function widgetTray(v, list, t) {
@@ -179,7 +198,7 @@ export function widgetTray(v, list, t) {
           .child(icon(open ? "chevron-down" : "chevron-right", 11).text_color(t.dim))
           .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(open ? "" : widgetSummary(w)))
           .child(div().flex_none().text_size(textPx(10.5)).text_color(t.dim).child(w.key)))
-        .when(open, (e) => e.child(v_flex().px(10).pb(8).pl(29).gap(1).text_size(textPx(12)).children(w.lines.map((l) => spans(l, t, t.muted)))));
+        .when(open, (e) => e.child(v_flex().px(10).pb(8).pl(29).gap(1).text_size(textPx(12)).children(w.lines.map((l, k) => widgetLine(v, l, w.opens?.[k], t)))));
     }));
 }
 

@@ -558,15 +558,20 @@ export class Timeline {
   /** Rebuilds items from the adapter's `history()`, matching what live events produce. */
   load(events: NormalizedEvent[]): void {
     for (const ev of events) this.apply(ev, ev.ts ?? Date.now());
-    // A tool call with no result in history did not finish.
+    this.closeUnanswered();
+    this.msg = null;
+  }
+
+  /** The session has ended or belongs to an agent that isn't running: a tool call without a result did not finish. */
+  closeUnanswered(): void {
     for (const it of this.items) {
       if (it.kind === "tool" && it.status === "pending") {
         it.status = "error";
         it.output = it.output || "No result was recorded.";
+        this.dirty.add(it.id);
       }
       this.loaded.add(it.id);
     }
-    this.msg = null;
   }
 
   /**

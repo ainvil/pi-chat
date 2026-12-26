@@ -50,6 +50,10 @@ Esc gives it back too, if no run works and no question waits for you.
 Without a selection, Ctrl+C stops the run, as `stop` says.
 In the composer, ↑ and ↓ go through the messages you sent before, as long as you haven't typed anything.
 
+A subagent's conversation has no composer, so it keeps the keyboard, and what you type goes nowhere.
+Esc goes back to the chat, and so does `focusComposer`.
+If a question waits for you there, ↑, ↓ and Enter choose an answer, and Esc cancels the question.
+
 Both `steer` and `followUp` work in the composer only. In a menu Enter picks.
 Shift+Enter is always a new line. If you unbind `steer` (or move it to another
 chord), Enter in the composer types a new line.

@@ -11,13 +11,14 @@ import { PiProcess } from "./rpc.ts";
 import { withEnv } from "../../process.ts";
 import type { PiRecord, Oversized } from "./rpc.ts";
 import { contentText, echoText, countImages, imageBlocks, resultText, resultImages } from "./content.ts";
+import { PiSessionTail } from "./tail.ts";
 import { agentDir, describeSession, sessionDirs, tilde } from "./sessions.ts";
 import { jsonlFiles } from "../../jsonl.ts";
 import { newId } from "../../timeline.ts";
 import { EXTENSION_SENDER } from "../../sender.ts";
 import type {
   AdapterHost, AdapterOptions, StartInfo, NormalizedEvent, AssistantBlock, AskAnswer, ImageBlock,
-  ModelInfo, AgentCommand, AgentModel, SessionSource, UsageInfo, Prompt, Disposition, SkillLead, StopReason, Usage, EventOf, ForkPoint, ClosingQuestion,
+  ModelInfo, AgentCommand, AgentModel, SessionSource, UsageInfo, Prompt, Disposition, SkillLead, StopReason, Usage, EventOf, ForkPoint, ClosingQuestion, SessionTail,
 } from "../types.ts";
 import { AgentError } from "../types.ts";
 import { expandSkills, piSkillBlock, PiSkillFiles, userText } from "./skill.ts";
@@ -33,6 +34,18 @@ type Rec = Record<string, any>;
 
 /** The key of the status that carries the next prompt that extension/pi-chat-suggestions.ts suggests (its SUGGESTION_KEY). */
 const SUGGESTION_KEY = "pi-chat-suggestion";
+
+/** The key of the status that carries the list of subagents from extension/pi-chat-subagents-processes.ts (its SUBAGENTS_KEY). */
+const SUBAGENTS_KEY = "pi-chat-subagents";
+
+/** The list of subagents in that status, as a widget: a line for each subagent. */
+function subagentsWidget(statusText: unknown): EventOf<"widget"> {
+  const list: Rec[] = typeof statusText === "string" && statusText ? JSON.parse(statusText) : [];
+  return {
+    type: "widget", key: "subagents", placement: "aboveEditor", lines: list.length ? list.map((a) => String(a.line)) : null,
+    subagents: list.map((a) => ({ id: String(a.id), name: String(a.name), running: a.running === true, ...(typeof a.sessionFile === "string" ? { sessionFile: a.sessionFile } : {}) })),
+  };
+}
 
 /** The question that a call of extension/ask-closing-question.ts asked, from the call's result. */
 function closingQuestion(toolName: unknown, isError: unknown, result: Rec | undefined): { closingQuestion?: ClosingQuestion } {
@@ -212,21 +225,24 @@ export function branchMessages(entries: Rec[], leafId: string | null): Rec[] {
   const byId = new Map(entries.map((e) => [e.id, e]));
   const branch: Rec[] = [];
   for (let e = byId.get(leafId); e; e = byId.get(e.parentId)) branch.push(e);
-  return branch.reverse().flatMap((e) => {
-    const timestamp = Date.parse(e.timestamp);
-    switch (e.type) {
-      case "message":
-        return [e.message];
-      case "custom_message":
-        return [{ ...e, role: "custom", timestamp }];
-      case "compaction":
-        return [{ ...e, role: "compactionSummary", timestamp }];
-      case "branch_summary":
-        return [{ ...e, role: "branchSummary", timestamp }];
-      default: // a change of the model or the name, an extension's state, ...
-        return [];
-    }
-  });
+  return branch.reverse().map(entryMessage).filter((m) => m !== null);
+}
+
+/** The message that Pi makes of a session's entry, or null if the entry has none. */
+export function entryMessage(e: Rec): Rec | null {
+  const timestamp = Date.parse(e.timestamp);
+  switch (e.type) {
+    case "message":
+      return e.message;
+    case "custom_message":
+      return { ...e, role: "custom", timestamp };
+    case "compaction":
+      return { ...e, role: "compactionSummary", timestamp };
+    case "branch_summary":
+      return { ...e, role: "branchSummary", timestamp };
+    default: // a change of the model or the name, an extension's state, ...
+      return null;
+  }
 }
 
 /** Pi's messages → the events that rebuild the timeline. */
@@ -341,7 +357,7 @@ export class PiAdapter {
     const args = ["--mode", "rpc", ...this.opts.args, ...(session ? ["--session", session] : [])];
     for (const name of ["open-chat.ts", "ask-closing-question.ts"]) args.push("-e", join(import.meta.dirname, "../../../extension", name));
     const { chat, stateDir } = this.opts.registry;
-    const env = { ...process.env, HERDR_CHAT_HOST: "1", PI_CHAT_ID: chat, PI_CHAT_STATE_DIR: stateDir };
+    const env = { ...process.env, HERDR_CHAT_HOST: "1", PI_CHAT_ID: chat, PI_CHAT_STATE_DIR: stateDir, PI_CHAT_SUBAGENTS: "1" };
     host.log(`spawn ${this.opts.command} ${args.join(" ")}`);
     const pi = new PiProcess({ command: this.opts.command, args, cwd: this.opts.cwd, env });
     this.proc = pi;
@@ -612,6 +628,10 @@ export class PiAdapter {
           this.emitExtensionUi({ type: "suggestion", text: typeof ev.statusText === "string" && ev.statusText.trim() ? ev.statusText.trim() : null });
           return;
         }
+        if (ev.statusKey === SUBAGENTS_KEY) {
+          this.emitExtensionUi(subagentsWidget(ev.statusText));
+          return;
+        }
         this.emitExtensionUi({ type: "status", key: String(ev.statusKey ?? ""), text: typeof ev.statusText === "string" && ev.statusText.length ? ev.statusText : null });
         return;
       case "setWidget":
@@ -872,6 +892,11 @@ export class PiAdapter {
       const text = `The turns from before a compaction may be missing here: ${e.message}`;
       return [{ type: "notice", level: "warning", source: "host", text, ts: num(messages[0]?.timestamp) ?? Date.now() }, ...historyEvents(messages)];
     }
+  }
+
+  /** Reads the session file of an agent that isn't this one, such as a subagent, as it grows. */
+  follow(file: string): SessionTail {
+    return new PiSessionTail(file);
   }
 
   /**
