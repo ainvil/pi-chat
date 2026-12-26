@@ -284,7 +284,7 @@ export class Renderer {
     let out: { svg?: string; ascii?: Span[][]; error?: string };
     if ("svg" in r) {
       if (this.dir) {
-        const path = join(this.dir, `mermaid-${key}.svg`);
+        const path = join(this.dir, `mermaid-${hash(r.svg)}.svg`); // by its content: an update may draw the same source differently
         try {
           mkdirSync(this.dir, { recursive: true, mode: 0o700 });
           if (!existsSync(path)) writeFileSync(path, r.svg, { mode: 0o600 });

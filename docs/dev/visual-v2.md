@@ -13,13 +13,12 @@ repo at the commits in [`research/sources/COMMITS.txt`](research/sources/COMMITS
 ## 1. Composer owns the controls
 
 Every major app puts the session controls at the bottom with the input. The
-composer becomes a single rounded card:
+composer becomes a single rounded card. Its border keeps its color while the person types, and its send button is round:
 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
 │ Message Pi…                                                        │  textarea (grows 1–10 rows)
 │ [▣ ✕] [▣ ✕]                                                        │  image chips
-├──────────────────────────────────────────────────────────────────┤
 │ ◆ Claude Opus 5.5 ▾   ✦ high ▾   ◔ 23%   $0.42      ⋯ status   ⏎ │  footer row
 └──────────────────────────────────────────────────────────────────┘
 ```
@@ -35,11 +34,29 @@ composer becomes a single rounded card:
 
 - Timeline, dialogs, queue strip and composer share one column: `columnWidth` (720 px by default), centered, 24 px side padding. Below ~600 px it shrinks to the pane width with 12 px padding.
 - Assistant prose and code fill the column. User messages are right-aligned bubbles, at most 85% of the column.
-- The scrollbar stays at the pane's edge, not the column's.
+- The minimap (`minimap.js`) stays at the pane's right edge, not the column's, in the side padding, so it never covers text.
+  It takes the place of a scrollbar.
+  - It has one mark per turn (protocol.md `turns`), the oldest at the top.
+    The mark of the turn at the top of the pane is bright, or the newest turn's while the chat follows the conversation.
+  - Without room for a mark per turn, neighbouring turns share one.
+    The pointer still reaches each turn.
+  - While the pointer is on it, the marks are wider and brighter, and a card shows the prompt and the reply of one turn.
+    The wheel steps that preview by one turn.
+  - A click goes to the previewed turn.
+    A drag goes through the turns as the pointer moves.
+  - It is hidden while the whole conversation fits in the pane, or has no prompt.
 
 ## 3. Rich content: code, mermaid, diffs, output
 
-- **Code blocks** are cards:
+- **No frames:** empty space separates the parts of the timeline, not borders.
+  Code, output, diagrams, reports, dialogs and the lists above the composer sit on a soft background without a border: the text color at 3.5 % (`util.js` `soft`), and at 3 % for the composer, which keeps its border.
+  The steer and follow-up lanes keep the tint of their color.
+- **Tool calls** are plain lines, without a frame or a background.
+  The output opens below the line, on the soft background, from where the line's title starts.
+  - The names of files and commands are grey, so that the answer is the brightest text.
+  - A finished call or group has no status icon: only a running one (a spinner) and a failed one (✗) do.
+    A failed call's own icon and its name are red.
+- **Code blocks** are boxes on the soft background:
   - a top strip with the language label and a copy button (✓ for 1.5 s after copying);
   - a monospace body in `settings().font_family`, **syntax highlighted**, horizontal overflow scrollable or wrapped;
   - a cap of 30 lines collapsed, with "Show all N lines".
@@ -93,19 +110,24 @@ keyed, ANSI-to-theme, compact, and never in the way.
   - One drag can run over several paragraphs: the quote holds all of them, without the code cards between them.
   - The button goes when the selection does, on a press elsewhere, on a scroll, and once new text has pushed the end of the selection out of view.
 - Assistant messages also show a subtle **turn footer** after the last block of a run: `Claude Opus 5.5 · 12.4s · 1.2k tok · $0.03`, dim, 11 px (Paseo's `turn-footer`).
+  It shows only while the pointer is over the answer.
+  If a run ends without an answer, its footer is a row of its own, and shows while the pointer is over any row of that run.
 
 ## 6. More that makes it feel right
 
 - **Work groups** (Orca `work-runs`, T3 `TimelineWorkGroupRows`, and the user's own pi-declutter):
-  - consecutive tool cards and thinking inside one assistant response fold into one row, e.g. `Ran 3 commands · read 2 files · edited 1 file · 14s`, with the status icon of the worst result;
+  - consecutive tool cards and thinking inside one assistant response fold into one row, e.g. `Ran 3 commands · read 2 files · edited 1 file · 14s`, with a status icon while a call runs or if one failed;
   - click to expand the cards;
-  - the group that is running stays open and shows the live card;
-  - a finished group collapses unless it failed.
+  - while Pi works in the group, its row says what Pi does now, in one line: `Running npm test · 8s`, `Reading rows.js`, `Thinking… 8s`, and `Working` between two steps.
+    - If several tools run at once, it names the one that started last.
+    - The row turns into the summary, with the same id and height, once Pi writes its answer or the run ends.
+    - A single step has the same row while Pi works, and is a card of its own after that.
+    - Below a closed group, a command that has run for 3 seconds shows its last four lines of output until it ends.
+  - a group is closed until a click, also while Pi works. One in which a step failed opens once the work is done.
 - **Thinking:**
-  - while it streams, a shimmering "Thinking…" (native `.loop("opacity")`) with elapsed seconds;
+  - while it streams, the group's row says "Thinking…" with elapsed seconds, and so does its own row in an open group, shimmering (native `.loop("opacity")`);
   - once done, "Thought for 6s", collapsed and expandable, with the text in dim italic.
-- **A live activity line** at the bottom of the timeline while working: `● Running bash · 8s`, `● Waiting for you`, `● Compacting…`. Use the spinner and native animation, no timers.
-  - While a thinking streams, the line says `● Working` and the thinking's own row counts its seconds (`Thinking… 8s`).
+- **A live activity line** at the bottom of the timeline where no work group says what Pi does: `● Working` before the first step, `● Writing`, `● Compacting…`, `● Waiting for you`. Use the spinner and native animation, no timers.
 - **Empty state** for a new chat: "Pi" and the cwd, with the composer centered vertically.
 - **Clickable file paths** in tool cards (read/edit/write) open the file in an editor:
   - herdr-nvim when installed (look for `mods/herdr-nvim` and its CLI, the way gitview's `nvim.js` does);
@@ -117,9 +139,10 @@ keyed, ANSI-to-theme, compact, and never in the way.
   - A quote holds the path as the agent wrote it, without the link.
 - **Spacing and type:** prose 15 px on a 24 px line by default. The person sets the text size, the line height and the column width (README "Configuration", `herdr-app/mods/chat/sizes.js`).
   - The code and the numbers below give every size as it is with 14 px prose on a 22 px line: UI chrome 12–13 px, code 12.5 px in the terminal font. The functions `textPx()` and `boxPx()` scale the type, the icons and the rows that hold them with the text size, and `gapPx()` scales the spacing with the line height.
-  - One radius scale: 6, 10 and 14 px (the user's bubble: 16).
-  - Spacing is on one scale (4, 6, 8, 12, 16, 20, 28), in one place (`herdr-app/mods/chat/space.js`): 28 px above a user message, 16 px after it; 12 px between an answer's paragraphs, lists, code, tables and diagrams; headings 20 px above, 6 px below; 8 px between tool rows or groups and the prose around them; 6 px between cards in a group.
-  - The hover actions and the run's footer sit in a 20 px row inside the 28 px turn gap, so a turn has the same spacing with or without them. On an answer in the middle of a run they show over its last line instead.
+  - One radius scale: 6 and 8 px for controls and lines, 12 px for boxes, 20 px for the composer (the user's bubble: 16).
+  - Spacing is in one place (`herdr-app/mods/chat/space.js`): 44 px above a user message, 24 px after it; 16 px between an answer's paragraphs, lists, code, tables and diagrams; headings 28 px above, 8 px below; 18 px between tool rows or groups and the prose around them; 2 px between the lines of a group.
+  - The hover actions and the run's footer sit in a 20 px row inside the 44 px turn gap, so a turn has the same spacing with or without them.
+    On an answer in the middle of a run they show over its last line instead.
 - **Motion:** new items appear at once, in the frame that makes room for them. A fade-in would leave a blank space first, because the rows above move at once (#16). Group expand and collapse animate height (`.transition`). The stick-to-bottom scroll stays instant.
 
 ## Out of scope for v2

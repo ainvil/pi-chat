@@ -14,7 +14,7 @@ if want quote; then
     sleep 0.5
     # Window pt: the column's left edge, and the middle of the answer's first line. The pane ends 9 pt before the window does.
     X=$(d "round($E2E_WIN_W - 9 - (d['width'] + d['colW']) / 2)")
-    Y=$(d "[r['y'] for r in d['rowsAt']][-1] + 108")
+    Y=$(d "[r['y'] for r in d['rowsAt']][-1] + 117")
     composer() { d 'd["composer"]["text"]'; }
     drag $((X + 1)) "$Y" $((X + 300)) "$Y"
     expect '[ "$(d "d[\"quote\"]")" = "> Run \`npm test\` before **every push**" ]' "the selection is a quote with its markup, whole" 5
@@ -27,7 +27,7 @@ if want quote; then
     expect '[ "$(composer)" = "> Run \`npm test\` before **every push**"$'"'\n\n'"'why ]' "the composer has the keyboard: the reply goes under the quote" 5
 
     step "quote: one drag over a paragraph and a list, then a press elsewhere"
-    drag $((X + 166)) $((Y + 37)) $((X + 230)) $((Y + 102))
+    drag $((X + 166)) $((Y + 41)) $((X + 230)) $((Y + 110))
     expect '[ "$(d "d[\"quote\"]")" = "> [its notes](https://example.com/notes) for the reasons."$'"'\n>\n> - the tokenizer keeps **no state**\n> - both report the line number'"' ]' "both are quoted, the link with its address" 5
     shot quote-paragraphs 0.4
     click $((X + 600)) $((Y + 330))

@@ -89,6 +89,8 @@ const EFFECTS: Record<string, (args: any) => void> = {
   "terminal.pin": ({ terminal, pinned }) => void Object.assign(terminalAt(terminal) ?? {}, { pinned }),
   "pane.focus": ({ pane }) => void (app.focusedPane = pane),
   "pane.zoom": ({ pane }) => void (app.zoomedPane = pane),
+  "tab.close": ({ id }) => { for (const s of app.spaces) s.tabs = s.tabs.filter((t) => t.id !== id); },
+  "pane.close": ({ pane }) => { for (const { node, tab } of [...allPanes()]) if (node.id === pane) tab.root.children = tab.root.children!.filter((x) => x !== node); },
   "tab.rename": ({ id, name }) => void Object.assign(app.spaces.flatMap((s) => s.tabs).find((t) => t.id === id) ?? {}, { name, named: true }),
 };
 

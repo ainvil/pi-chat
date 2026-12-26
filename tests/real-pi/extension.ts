@@ -1,6 +1,6 @@
 // A pi extension for tests/host/real-pi.test.ts.
-// It does what an extension can do in a chat: it opens dialogs, sets a status and a widget, fails, sends messages
-// and holds up a compaction.
+// It does what an extension can do in a chat: it opens dialogs, sets a status and a widget, fails, sends messages,
+// goes back to an earlier message and holds up a compaction.
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 export default function extension(pi: ExtensionAPI) {
@@ -46,6 +46,13 @@ export default function extension(pi: ExtensionAPI) {
   pi.registerCommand("say", {
     description: "Sends a user message, which waits for the end of a run",
     handler: async (args) => pi.sendUserMessage(args, { deliverAs: "followUp" }),
+  });
+  pi.registerCommand("back", {
+    description: "Goes back to before the user message with this text, so that the next message starts another branch",
+    handler: async (args, ctx) => {
+      const target = ctx.sessionManager.getEntries().find((e) => e.type === "message" && e.message.role === "user" && JSON.stringify(e.message.content).includes(`"${args}"`));
+      await ctx.navigateTree(target!.id);
+    },
   });
   pi.on("session_before_compact", async ({ customInstructions }, { ui }) => ({ cancel: !(await ui.confirm("Compact now?", customInstructions ?? "")) }));
 }

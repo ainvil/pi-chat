@@ -1,0 +1,26 @@
+{
+  "description": "One run proposes three chats between other tool calls, with the results that our tool propose_chat gives (extension/open-chat.ts). Any other message gets a short answer.",
+  "prompts": [
+    {
+      "match": "^look around$",
+      "steps": [
+        { "assistant": { "text": "Let me look.", "tools": [
+          { "id": "p_ls", "name": "bash", "args": { "command": "ls" } },
+          { "id": "p_cat", "name": "bash", "args": { "command": "cat a.txt" } },
+          { "id": "p_one", "name": "propose_chat", "args": { "title": "Fix the login test", "reason": "It fails on every second run.", "folder": "/tmp", "message": "Fix the flaky login test in tests/login.ts." } },
+          { "id": "p_two", "name": "propose_chat", "args": { "title": "Update the docs", "reason": "The install page names an old version.", "folder": "/tmp", "message": "/skill:typo Update docs/install.md." } },
+          { "id": "p_pwd", "name": "bash", "args": { "command": "pwd" } },
+          { "id": "p_three", "name": "propose_chat", "args": { "title": "Look into the slow start", "reason": "The app takes ten seconds to open.", "folder": "/nowhere/at/all", "message": "Find out why the app starts slowly." } }
+        ] } },
+        { "tool": { "id": "p_ls", "output": "a.txt\n", "exitCode": 0 } },
+        { "tool": { "id": "p_cat", "output": "a\n", "exitCode": 0 } },
+        { "tool": { "id": "p_one", "output": "Proposed.", "details": { "proposal": { "id": "11111111-1111-4111-8111-111111111111", "title": "Fix the login test", "reason": "It fails on every second run.", "folder": "/tmp", "message": "Fix the flaky login test in tests/login.ts." } } } },
+        { "tool": { "id": "p_two", "output": "Proposed.", "details": { "proposal": { "id": "22222222-2222-4222-8222-222222222222", "title": "Update the docs", "reason": "The install page names an old version.", "folder": "/tmp", "message": "/skill:typo Update docs/install.md." } } } },
+        { "tool": { "id": "p_pwd", "output": "/tmp\n", "exitCode": 0 } },
+        { "tool": { "id": "p_three", "output": "Proposed.", "details": { "proposal": { "id": "33333333-3333-4333-8333-333333333333", "title": "Look into the slow start", "reason": "The app takes ten seconds to open.", "folder": "/nowhere/at/all", "message": "Find out why the app starts slowly." } } } },
+        { "assistant": { "text": "I proposed three chats." } }
+      ]
+    }
+  ],
+  "default": [ { "assistant": { "text": "On it." } } ]
+}

@@ -1,10 +1,12 @@
 import { createServer } from "node:net";
 import type { Server, Socket } from "node:net";
+import { stat } from "node:fs/promises";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
 import { LineFramer, MAX_RECORD_BYTES } from "./framing.ts";
 import type { Chat, ClientState, Patch, Sink } from "./chat.ts";
 import { readRegistry } from "./registry.ts";
+import { sendFirstMessage } from "./firstmessage.ts";
 import { hostBuild } from "./build.ts";
 import { deltaKind, makeDelta } from "./delta.ts";
 import type { SubagentState } from "./subagents.ts";
@@ -113,6 +115,8 @@ class Client {
   openChat = false;
   /** The subagent whose conversation this client shows. */
   subagent: string | null = null;
+  /** Aborted once the connection has closed. */
+  gone = new AbortController();
   /** The chat view's own id (hello `view`), the same when it reconnects. A client that sends none gets one for this connection. */
   view: string = randomUUID();
   /** The `editorText` that this client has. */
@@ -288,21 +292,46 @@ export class ChatServer implements Sink {
     const closed = (): void => {
       clearTimeout(timer);
       this.closeSubagent(client);
+      client.gone.abort(new Error("The connection closed."));
       if (this.clients.delete(client)) this.chat.viewDisconnected(client.view);
     };
     return { receive, closed };
   }
 
-  private openChat(cwd: unknown) {
+  /**
+   * A new chat in the folder `cwd`, and what asks a chat view to open its tab. Several Macs can show this chat, and only
+   * one of them should open the shared tab: the one of `asker`, if it can. With `background`, the person stays in this chat.
+   */
+  private async newTab(cwd: unknown, asker: Client, background: boolean): Promise<{ chat: string; open: () => void }> {
     if (typeof cwd !== "string" || !cwd.startsWith("/")) throw new Error("The new chat needs an absolute folder path.");
-    // Several Macs can show this chat. Only one of them should open the shared tab.
-    const view = [...this.clients].find((c) => c.openChat && c.peer.open);
+    if (!(await stat(cwd).catch(() => null))?.isDirectory()) throw new Error(`The folder ${cwd} doesn't exist.`);
+    const able = (c: Client) => c.openChat && c.peer.open;
+    const view = able(asker) ? asker : [...this.clients].find(able);
     if (!view) throw new Error("No chat view is connected that can open a tab. Open this chat in the latest pi-chat.");
     const { stateDir } = this.chat.opts;
     let chat: string;
     do { chat = `c-${randomBytes(4).toString("hex")}`; } while (stateDir && readRegistry(stateDir, chat));
-    view.send({ t: "open_chat", chat, cwd });
-    return { chat };
+    return { chat, open: () => view.send({ t: "open_chat", chat, cwd, ...(background ? { background } : {}) }) };
+  }
+
+  private async openChat(client: Client, rec: Record<string, unknown>) {
+    const { stateDir, chat: parent } = this.chat.opts;
+    const { cwd, text } = rec;
+    if (typeof text !== "string" || !text.trim()) throw new Error("The new chat needs a first message.");
+    if (!stateDir) throw new Error("This chat has no state folder.");
+    const { chat, open } = await this.newTab(cwd, client, false);
+    client.gone.signal.throwIfAborted();
+    open();
+    return { chat, disposition: await sendFirstMessage(stateDir, chat, text, parent, client.gone.signal) };
+  }
+
+  /** Runs a request. Those about what this one client shows or can do are the server's, the others the chat's. */
+  private async run(client: Client, op: string, rec: Record<string, unknown>): Promise<unknown> {
+    if (op === "open_chat") return this.openChat(client, rec);
+    if (op === "open_subagent") return this.openSubagent(client, String(rec.subagent));
+    if (op === "close_subagent") return this.closeSubagent(client);
+    if (op === "start_proposal") return this.chat.startProposal(String(rec.item ?? ""), client.view, (cwd) => this.newTab(cwd, client, true));
+    return this.chat.op(op, rec, client.view);
   }
 
   private openSubagent(client: Client, id: string): void {
@@ -321,24 +350,11 @@ export class ChatServer implements Sink {
     client.send({ t: "subagent", subagent: client.subagent, ...this.chat.subagentData(client.subagent!) });
   }
 
-  /** Runs a request. Those about what this one client shows or can do are the server's, the others the chat's. */
-  private op(client: Client, op: string, rec: Record<string, unknown>): unknown {
-    switch (op) {
-      case "open_chat":
-        return this.openChat(rec.cwd);
-      case "open_subagent":
-        return this.openSubagent(client, String(rec.subagent));
-      case "close_subagent":
-        return this.closeSubagent(client);
-    }
-    return this.chat.op(op, rec, client.view);
-  }
-
   private async request(client: Client, rec: Record<string, unknown>): Promise<void> {
     const id = rec.id;
     const op = String(rec.op ?? "");
     try {
-      const data = await this.op(client, op, rec);
+      const data = await this.run(client, op, rec);
       // An op's effects reach every client before its result.
       this.chat.flush();
       client.send({ t: "res", id, ok: true, data: data ?? {} });

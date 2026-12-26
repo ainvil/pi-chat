@@ -1,4 +1,4 @@
-// The conversations of subagents that chat views have open (protocol.md v3.17).
+// The conversations of subagents that chat views have open (protocol.md v3.19).
 // A subagent's session belongs to the agent's own process, so the host only reads its file.
 import type { SessionTail, Subagent } from "./providers/types.ts";
 import type { Item, Timeline } from "./timeline.ts";
@@ -27,6 +27,8 @@ type Open = {
 export type SubagentsOptions = {
   tail: (file: string) => SessionTail;
   newTimeline: () => Timeline;
+  /** The timeline got new events from the file. */
+  added: (t: Timeline) => void;
   /** The timeline isn't shown any more. */
   dropped: (t: Timeline) => void;
   /** The conversation went on: `items` are those that changed. */
@@ -138,6 +140,7 @@ export class Subagents {
     const events = open.tail.read();
     if (open.tail.cwd) open.timeline.cwd = open.tail.cwd;
     for (const ev of events) open.timeline.apply(ev);
+    if (events.length) this.o.added(open.timeline);
     this.update(id, open, tell);
   }
 

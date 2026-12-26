@@ -14,6 +14,7 @@ The chat view is a mod in the Herdr app.
 It draws the timeline and sends the host what you type.
 While the app is connected, the agent can use `open_chat` to open another tab in the same space.
 It gives the tool an absolute folder path on the same machine and a first message, such as `/skill:fix 142`.
+If the agent finds work for a chat of its own, it can propose one with `propose_chat`: you see a card with "Start" and "Dismiss", and nothing opens until you click.
 You need version 0.1.18 or later of the Herdr app, pi 1.5 or later, and Node 24 or later.
 For more about the host and the chat view, see [docs/dev/architecture.md](docs/dev/architecture.md).
 
@@ -43,10 +44,11 @@ A commit of `main` has passed the app tests only on Linux.
 
 The script `bin/install` does this:
 
-1. It checks the versions of the Herdr app on the Mac, and of Node and pi on the server.
+1. From a checkout, it builds pi-chat with its npm packages on the Mac, and runs the `bin/install` of that build.
+   A downloaded release has the packages already.
+2. It checks the versions of the Herdr app on the Mac, and of Node and pi on the server.
    It takes the `node` and `pi` that a login shell on the server finds, unless you name them with `--node` and `--pi`.
    If one is missing or too old, the script says so and changes nothing.
-2. From a checkout, it builds pi-chat with its npm packages on the Mac. A downloaded release has them already.
 3. It copies the host to a new folder in `~/.local/share/pi-chat/installs/` on the server, so the server doesn't need access to this repo.
    It writes `config.json` in `~/.local/state/pi-chat` there, and removes the earlier installs that no running host uses.
 4. It copies the pi extensions `pi-chat-subagents-processes.ts`, `pi-chat-suggestions.ts` and `pi-chat-ask-user.ts` to `~/.pi/agent/extensions/` on the server.

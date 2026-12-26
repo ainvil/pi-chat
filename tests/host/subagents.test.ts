@@ -1,4 +1,4 @@
-// Opening a subagent's conversation (protocol.md v3.17): the host reads the session file of a subagent that the chat lists,
+// Opening a subagent's conversation (protocol.md v3.19): the host reads the session file of a subagent that the chat lists,
 // and sends each chat view the conversation that it shows.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
@@ -234,4 +234,26 @@ test("a file that can't be read: opening it fails with the reason, and an open c
   await c.waitFor(() => /Couldn't read the rest.*EISDIR/.test(texts(c)!.at(-1)));
   await sleep(700);
   assert.equal(texts(c)!.length, 2, "it says so once");
+});
+
+test("a chat that the subagent proposed can be dismissed there, and stays dismissed when its conversation is read anew", async (t) => {
+  const file = join(tempDir("pich-sub-"), "a.jsonl");
+  const copy = join(tempDir("pich-sub-"), "b.jsonl");
+  const proposal = { id: "11111111-1111-4111-8111-111111111111", title: "Fix the lock", reason: "It hangs.", folder: "/tmp", message: "Fix it." };
+  const called = { role: "assistant", content: [{ type: "toolCall", id: "p", name: "propose_chat", arguments: {} }], timestamp: 1, stopReason: "toolUse" };
+  const lines = header() + says(called) + says({ ...result("p", "Proposed."), toolName: "propose_chat", details: { proposal } });
+  writeFileSync(file, lines);
+  writeFileSync(copy, lines);
+  const { h, list } = await chat(t, { one: [{ id: "a", sessionFile: file }], two: [{ id: "a", sessionFile: copy }] });
+  const c = h.client;
+  await list("one");
+  await c.req("open_subagent", { subagent: "a" });
+  const card = () => shown(c)!.items.at(-1);
+  assert.deepEqual([card().detail.type, card().detail.state], ["proposal", "open"]);
+  await c.req("dismiss_proposal", { item: card().id });
+  await c.waitFor(() => card().detail.state === "dismissed");
+  const before = card().id;
+  await list("two");
+  await c.waitFor(() => card().id !== before);
+  assert.equal(card().detail.state, "dismissed");
 });

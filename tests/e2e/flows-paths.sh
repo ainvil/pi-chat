@@ -53,8 +53,8 @@ if want paths; then
     step "paths: selected links are quoted as the agent wrote them"
     # Window pt, as in flows-quote.sh: the column's left edge, and the middle of the answer's first line.
     X=$(d "round($E2E_WIN_W - 9 - (d['width'] + d['colW']) / 2)")
-    Y=$(d "[r['y'] for r in d['rowsAt']][-1] + 108")
-    drag $((X + 1)) "$Y" $((X + 300)) $((Y + 37))
+    Y=$(d "[r['y'] for r in d['rowsAt']][-1] + 117")
+    drag $((X + 1)) "$Y" $((X + 300)) $((Y + 41))
     expect '[ "$(d "d[\"quote\"]")" = "> \`only-one-file-has-this-name.ts:7-9\`"$'"'\n>\n> \`index.ts\`'"' ]' "the paths are plain code in the quote" 5
     shot paths-1-quote 0.4
     click $((X + 600)) "$Y"

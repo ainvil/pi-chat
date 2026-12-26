@@ -121,6 +121,9 @@ export function duration(ms) {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m${s % 60}s`;
 }
 
+// Whole seconds from `ts` to `now`: never below 0, since a server's clock can be ahead of this computer's.
+export const secsSince = (ts, now) => Math.max(0, Math.floor((now - ts) / 1000));
+
 // 1234 → "1.2k", 1234567 → "1.2M".
 export function count(n) {
   if (n == null) return "";
@@ -228,6 +231,9 @@ export async function hcOutput(...args) {
   if (r.code === 0) return r.stdout;
   throw hcError(r, `hc ${args[0]}`);
 }
+
+// What holds code, output or a card: a soft background instead of a frame.
+export const soft = (t) => alpha(t.foreground, 0.035);
 
 // A one-line label button.
 export function pill(id, label, t, { onClick = null, active = false, title = null } = {}) {

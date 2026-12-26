@@ -152,3 +152,33 @@ test("text selected in a subagent's answer can be copied, but not quoted: there 
   await chat.press("escape");
   assert.equal(chat.view.quote.offered, true);
 });
+
+test("the minimap shows the turns of the conversation that is on screen", async () => {
+  const all = Array.from({ length: 40 }, (_, i) => user(`step ${i}`));
+  const own = talk(60);
+  const turns = ({ subagent }: any) => ({ turns: (subagent ? all : own).map((x) => ({ id: x.id, prompt: x.text })) });
+  const history = () => ({ items: all.slice(0, 20), hasOlder: false });
+  const chat: Chat = await listed([], { items: own, answers: { turns, history, open_subagent: () => chat.host.send(record(all.slice(20), { hasOlder: true })) } });
+  const settled = async () => {
+    for (let i = 0; i < 3; i++) {
+      void chat.screen;
+      await pass(600);
+    }
+  };
+  const seen = () => { const { turns, current } = chat.view.minimap.dump(); return { turns, current }; };
+  await settled();
+  assert.deepEqual(seen(), { turns: 60, current: 59 });
+  await open(chat);
+  await settled();
+  assert.deepEqual(seen(), { turns: 40, current: 39 });
+  assert.deepEqual(chat.host.requests("turns").at(-1), { subagent: "a:1" });
+  chat.view.dragTo(all[5]!.id, cx); // a turn that isn't loaded
+  await settled();
+  const [page, ...newer] = chat.host.requests("history");
+  assert.ok(newer.every((r) => r.subagent === "a:1"));
+  assert.deepEqual(page, { subagent: "a:1", around: all[5]!.id, limit: 100 });
+  assert.equal(seen().current, 5);
+  await chat.click("#subagent-back");
+  await settled();
+  assert.deepEqual(seen(), { turns: 60, current: 59 });
+});
