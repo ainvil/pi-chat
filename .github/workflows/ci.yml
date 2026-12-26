@@ -2,8 +2,6 @@ name: ci
 on:
   pull_request:
   merge_group:
-  push:
-    branches: [main]
 
 permissions:
   contents: read
@@ -44,8 +42,8 @@ jobs:
   e2e:
     # The tests of the chat view (tests/e2e) in the test box (tests/box), one job per suite.
     # On macOS they run before a release (release.yml). GitHub often has too few macOS runners, so no merge waits for one.
-    # A push to a pull request doesn't run them: the merge queue does, before every merge, and a push to main fills the
-    # cache of the box's image. The job has no name of its own, because a skipped job shows its name's template unexpanded.
+    # A push to a pull request doesn't run them: the merge queue does, before every merge.
+    # The job has no name of its own, because a skipped job shows its name's template unexpanded.
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30 # the flows have a limit of their own, so that a run cut short still keeps its artifact
@@ -59,9 +57,12 @@ jobs:
         with:
           node-version: 24
           cache: npm
+          cache-dependency-path: | # (as in the job test, so that caches.yml has one npm cache to fill)
+            package-lock.json
+            tests/real-pi/package-lock.json
       - run: npm ci --ignore-scripts # (the box has no network)
       # Building the test box's image downloads 200 MB from Ubuntu's package server, which can take over 10 minutes.
-      # So the image stays in GitHub's cache until one of its files changes.
+      # So the image stays in GitHub's cache until one of its files changes (caches.yml fills it).
       - name: make the cache's key from the image's files
         id: image
         # (hashFiles() doesn't notice if a file only gets a new name)
