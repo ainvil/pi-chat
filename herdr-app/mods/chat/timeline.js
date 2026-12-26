@@ -94,14 +94,23 @@ export class Timeline {
     this.anchor = null;
   }
 
+  // The prompts laid out, each with its y in the viewport.
+  prompts() {
+    const { items, offs } = this.laid ?? { items: [], offs: [] };
+    return items.map((it, i) => ({ it, y: offs[i] - this.top })).filter(({ it }) => it.kind === "item" && it.item.kind === "user");
+  }
+
   // The prompt nearest to the view's top, above it (dir < 0) or below it; null when none is laid out.
   // One that sits at the top is neither.
   promptFrom(dir) {
-    if (!this.laid) return null;
-    const { items, offs } = this.laid;
-    const prompts = items.map((it, i) => ({ it, y: offs[i] - this.top })).filter(({ it }) => it.kind === "item" && it.item.kind === "user");
+    const prompts = this.prompts();
     const found = dir < 0 ? prompts.filter(({ y }) => y < -1).at(-1) : prompts.find(({ y }) => y > 1);
     return found?.it.id ?? null;
+  }
+
+  // The last prompt that is at the view's top or above it: null when none is laid out.
+  promptAtTop() {
+    return this.prompts().filter(({ y }) => y <= 1).at(-1)?.it.id ?? null;
   }
 
   // Whether the rows from this one on are too short to fill the view: then it can't reach the top.
@@ -135,12 +144,12 @@ export class Timeline {
 
   /**
    * items: the rows (rows.js); row(r): its element; onNearTop(): page older
-   * items; onNearBottom(): page newer items, which exist when `more`; onScroll(): the mouse wheel moved the rows; thumb: the scrollbar's color (drawn at the pane's edge while scrolled up);
+   * items; onNearBottom(): page newer items, which exist when `more`; onScroll(): the mouse wheel moved the rows;
    * sizes: those the rows are drawn with (sizes.js).
    * @param {any[]} items @param {(r: any) => any} row
-   * @param {{onNearTop?: (() => void) | null, onNearBottom?: (() => void) | null, more?: boolean, onScroll?: (() => void) | null, thumb?: any, sizes?: object | null}} [options]
+   * @param {{onNearTop?: (() => void) | null, onNearBottom?: (() => void) | null, more?: boolean, onScroll?: (() => void) | null, sizes?: object | null}} [options]
    */
-  view(items, row, { onNearTop = null, onNearBottom = null, more = false, onScroll = null, thumb = null, sizes = null } = {}) {
+  view(items, row, { onNearTop = null, onNearBottom = null, more = false, onScroll = null, sizes = null } = {}) {
     // Other sizes lay every row out again, as another width does. The heights stay until then: a row
     // that comes out as tall as before reports nothing.
     if (sizes !== this.sizes) this.widths = new Map([...this.widths.keys()].map((id) => [id, 0]));
@@ -234,11 +243,6 @@ export class Timeline {
         onScroll?.();
         cx.notify();
       })
-      .child(place(v_flex().absolute().left(0).right(0)).children(rows.map((i) => measured(items[i]))))
-      .when(!this.sticky && total > this.viewH && Boolean(thumb), (e) => {
-        const h = Math.max(28, (this.viewH * this.viewH) / total);
-        const y = ((this.viewH - h) * this.top) / Math.max(1, total - this.viewH);
-        return e.child(div().absolute().right(3).top(y).w(5).h(h).rounded(3).bg(thumb));
-      });
+      .child(place(v_flex().absolute().left(0).right(0)).children(rows.map((i) => measured(items[i]))));
   }
 }

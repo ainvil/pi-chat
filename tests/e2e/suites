@@ -6,7 +6,7 @@
 composer: abort basic branch closing-question misc narrow paste reject skills suggestion thumb
 
 # Showing the conversation: streaming, scrolling, zoom, tool cards.
-timeline: extras paths quote reports sizes stream turns v2 zoom
+timeline: extras minimap paths quote reports sizes stream turns v2 zoom
 
 # The / menu, pickers, dialogs and shortcuts.
 menus: commands dialogs fork keymap keys long-dialog overlays
@@ -15,4 +15,4 @@ menus: commands dialogs fork keymap keys long-dialog overlays
 host: conflict core folder handoff handoff2 one-host remote sockets stall two-macs update
 
 # The chat's tab and the host's hidden pane in Herdr.
-panes: agent fallback pull-request race split tabs
+panes: agent fallback proposals pull-request race split tabs

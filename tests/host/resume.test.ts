@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { startHost, idle, Host, SCENARIOS, tempDir } from "./harness.ts";
+import { startHost, idle, Host, SCENARIOS, tempDir, text } from "./harness.ts";
 import { lockPath } from "../../host/registry.ts";
 
 /** What a user sees of an item, without ids, timestamps and live-only timing. */
@@ -57,28 +57,79 @@ test("resume from history: a restarted host on the same session shows the same t
   }
 });
 
-test("resume a session that holds more than prompts and answers: a compaction, a switched branch, a command run in Pi, an extension's messages", async () => {
-  const timestamp = Date.now();
-  const history = [
-    { role: "compactionSummary", summary: "The parser is fixed.", tokensBefore: 151_234, timestamp },
-    { role: "branchSummary", summary: "Tried a regex.", fromId: null, timestamp },
-    { role: "bashExecution", command: "npm test", output: "2 failed", exitCode: 1, cancelled: false, truncated: false, timestamp },
-    { role: "custom", customType: "ci", content: "Build 12 is red", display: true, timestamp },
-    { role: "custom", customType: "ci", content: "for the model only", display: false, timestamp },
-    { role: "user", content: "go on", timestamp },
-  ];
-  const h = await startHost({ name: "resume-other", scenario: { history, historyAlways: true } });
+/** A session file with these entries. Each follows the one before it, unless it names its own `parentId`. */
+function sessionOf(entries: Record<string, unknown>[]): { dir: string; session: string } {
+  const dir = realpathSync(tempDir("pich-entries-"));
+  const session = join(dir, "sessions", "entries.jsonl");
+  mkdirSync(dirname(session), { recursive: true });
+  const timestamp = "2026-01-01T00:00:00.000Z";
+  const lines = entries.map((e, i) => ({ id: `e${i}`, parentId: i ? (entries[i - 1]!.id ?? `e${i - 1}`) : null, timestamp, ...e }));
+  writeFileSync(session, [{ type: "session", version: 3, id: "entries", timestamp, cwd: join(dir, "cwd") }, ...lines].map((e) => JSON.stringify(e)).join("\n") + "\n");
+  return { dir, session };
+}
+const message = (role: string, t: string) => ({ type: "message", message: text(role, t) });
+
+test("resume a session that holds more than prompts and answers: compactions, another branch, a command run in Pi, an extension's messages", async () => {
+  const { dir, session } = sessionOf([
+    { ...message("user", "fix the parser"), id: "first" },
+    { ...message("assistant", "Fixed."), id: "fixed" },
+    message("user", "try a regex"), // a branch that the person left
+    { type: "compaction", summary: "In the other branch.", firstKeptEntryId: "first", tokensBefore: 99_000 },
+    { type: "branch_summary", parentId: "fixed", summary: "Tried a regex.", fromId: "first" },
+    { type: "model_change", provider: "anthropic", modelId: "claude-haiku-4-5" },
+    { ...message("user", "now the lexer"), id: "kept" },
+    { type: "compaction", summary: "The parser is fixed.", firstKeptEntryId: "kept", tokensBefore: 151_234 },
+    { type: "message", message: { role: "bashExecution", command: "npm test", output: "2 failed", exitCode: 1, cancelled: false, truncated: false, timestamp: 1 } },
+    { type: "custom_message", customType: "ci", content: "Build 12 is red", display: true },
+    { type: "custom_message", customType: "ci", content: "for the model only", display: false },
+    { type: "compaction", summary: "The lexer too.", firstKeptEntryId: "kept", tokensBefore: 120_000 },
+    message("user", "go on"),
+    { type: "session_info", name: "Parser" },
+  ]);
+  const h = await startHost({ name: "resume-other", dir, session, scenario: {} });
   try {
     const c = h.client;
     await c.waitFor((x) => idle(x) && x.items.some((i) => i.kind === "user"), 10_000, "history loaded");
-    assert.deepEqual(c.items.map((i) => [i.kind, i.kind === "tool" ? `${i.title}: ${i.status}: ${i.output}` : i.text]), [
-      ["notice", "Compacted the conversation (151k tokens before)."],
+    const items = () => c.items.map((i) => [i.kind, i.kind === "tool" ? `${i.title}: ${i.status}: ${i.output}` : i.text]);
+    const history = [
+      ["user", "fix the parser"],
+      ["assistant", "Fixed."],
       ["notice", "Continued from another branch."],
+      ["user", "now the lexer"],
+      ["notice", "Compacted the conversation (151k tokens before)."],
       ["tool", "$ npm test: error: 2 failed"],
       ["custom", "Build 12 is red"],
+      ["notice", "Compacted the conversation (120k tokens before)."],
       ["user", "go on"],
-    ]);
+    ];
+    assert.deepEqual(items(), history);
+    assert.equal(c.items[4].ts, Date.parse("2026-01-01T00:00:00.000Z"));
+    // The chat keeps its notices over a /reload, but not a second time those that the history has.
+    await c.req("send", { text: "/compact" });
+    await c.waitFor((x) => idle(x) && /^Compacted the conversation: /.test(x.items.at(-1).text), 10_000, "compacted");
+    for (let i = 0; i < 2; i++) {
+      await c.req("send", { text: "/reload" });
+      await c.waitFor(idle, 10_000, "reloaded");
+      assert.deepEqual(items(), [...history, ["notice", "Compacted the conversation (1k tokens before)."]]);
+    }
     h.artifact("resume-other");
+  } finally {
+    await h.stop();
+  }
+});
+
+test("resume a session that Pi can't send in one reply: the chat shows what the model still sees, and says so", async () => {
+  const { dir, session } = sessionOf([message("user", "hello"), message("assistant", "Hi.")]);
+  const h = await startHost({ name: "resume-too-large", dir, session, scenario: { startupBlocksStdin: true, startup: [{ failNext: "get_entries" }] } });
+  try {
+    const c = h.client;
+    await c.waitFor((x) => idle(x) && x.items.some((i) => i.kind === "user"), 10_000, "history loaded");
+    assert.deepEqual(c.items.map((i) => [i.kind, i.text]), [
+      ["notice", "The turns from before a compaction may be missing here: Failed: get_entries"],
+      ["user", "hello"],
+      ["assistant", "Hi."],
+    ]);
+    h.artifact("resume-too-large");
   } finally {
     await h.stop();
   }
@@ -86,7 +137,7 @@ test("resume a session that holds more than prompts and answers: a compaction, a
 
 test("resume a session whose history is over 8 MiB: every turn comes back, no warning", async () => {
   // A long working session as Pi writes it: 60 turns, each a bash call with ~190 KiB of output,
-  // so Pi's get_messages reply is ~11 MiB on one line (a real chat's was 11,149,836 bytes).
+  // so Pi's get_entries reply is ~11 MiB on one line (a real chat's was 11,149,836 bytes).
   const dir = realpathSync(tempDir("pich-big-history-"));
   const file = join(dir, "sessions", "big.jsonl");
   mkdirSync(dirname(file), { recursive: true });

@@ -17,7 +17,7 @@ export const EMPTY_STATE = {
 };
 
 // Ids are a letter and a number in base 36 that grows with each item of a host (host/timeline.ts `newId`).
-const older = (a, b) => parseInt(a.id.slice(1), 36) < parseInt(b.id.slice(1), 36);
+export const older = (a, b) => parseInt(a.id.slice(1), 36) < parseInt(b.id.slice(1), 36);
 
 export class Store {
   constructor() {
