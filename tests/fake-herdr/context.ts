@@ -8,7 +8,8 @@ type Task = (context: any) => unknown;
 const MODIFIERS = new Set(["cmd", "ctrl", "alt", "shift", "fn", "super", "win", "secondary"]);
 
 export const cx = {
-  notify(): void {
+  notify(target?: Entity): void {
+    target?.redraw();
     app.redraws++;
   },
   spawn(body: Task): Cancel {

@@ -17,9 +17,32 @@ import { codeLineH, outLineH } from "./sizes.js";
 
 export const owners = new Map(); // owner id → the chat view (main.js)
 
+// A retained view inside the chat, which `key` names there. A subclass draws itself in draw(). If the app stops that, the chat
+// has the view drawn again (stopped.js).
+export class RetainedView extends View {
+  /** @type {Record<string, any>} */
+  p = {};
+
+  get key() {
+    return this.p.key;
+  }
+
+  draw() {
+    return div();
+  }
+
+  render() {
+    const stopped = owners.get(this.p.owner)?.stopped;
+    stopped?.began(this.key);
+    const el = this.draw();
+    stopped?.ended(this.key);
+    return el;
+  }
+}
+
 const PAD_X = 12, PAD_Y = 8;
 
-export class CodeView extends View {
+export class CodeView extends RetainedView {
   init(props, cx) {
     this.p = props ?? {};
     if (this.p.markdown != null) return;
@@ -43,7 +66,7 @@ export class CodeView extends View {
       onCopy: (text, cx) => owner()?.copySelection(text, cx), onClear: () => owner()?.focusInput() });
   }
 
-  render() {
+  draw() {
     const p = this.p;
     if (p.markdown != null) {
       return markdown(p.id, p.markdown, (url, cx) => owners.get(p.owner)?.openLink(url, cx), (...part) => owners.get(p.owner)?.quote.selected(p.key, ...part));
@@ -70,7 +93,7 @@ export class CodeView extends View {
 // It holds the output box's side padding (OUT_PAD_X) inside, as a code card does.
 // Props: {owner, key ("out:<tool id>"), lines, first, color (a theme key)}.
 const OUT_PAD_X = 10, OUT_CAP = 400; // lines shown (the rest: "Show all" fetches the whole output, the copy button copies it)
-export class OutputView extends View {
+export class OutputView extends RetainedView {
   init(props, cx) {
     this.p = props ?? {};
     this.select = new LineSelect(cx, (cx) => this.changed(cx));
@@ -90,7 +113,7 @@ export class OutputView extends View {
     owners.get(this.p.owner)?.debug?.mark();
   }
 
-  render() {
+  draw() {
     const p = this.p, t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
     const owner = () => owners.get(p.owner);
     const { shown, from, gutterW } = outputLines(p.lines ?? [], p.first, OUT_CAP);

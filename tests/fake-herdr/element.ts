@@ -1,4 +1,5 @@
 // The elements that a view draws, kept as data that a test can read.
+import { app } from "./app.ts";
 
 type Handler = (event: any, cx: any) => unknown;
 type Child = Element | Entity | string | number | null | undefined;
@@ -33,11 +34,15 @@ export class Element {
   }
 }
 
-/** A view inside a view (cx.new). It draws itself each time someone looks at it. */
+/**
+ * A view inside a view (cx.new). It draws itself each time someone looks at it.
+ * If the app stopped its render, it shows an error card until it gets props or `cx.notify(entity)` asks for it.
+ */
 export class Entity {
   readonly view: any;
   readonly cx: any;
   released = false;
+  private card: Child = null;
 
   constructor(view: any, props: any, cx: any) {
     this.view = view;
@@ -47,6 +52,11 @@ export class Entity {
 
   set_props(props: any): void {
     this.view.update?.(props, this.cx);
+    this.redraw();
+  }
+
+  redraw(): void {
+    this.card = null;
   }
 
   release(): void {
@@ -54,7 +64,17 @@ export class Entity {
   }
 
   draw(): Child {
-    return unwrap(this.view.render(this.cx));
+    if (this.card) return this.card;
+    app.stopping = app.stops(this.view);
+    try {
+      return unwrap(this.view.render(this.cx));
+    } catch (e) {
+      if (!app.stopping) throw e;
+      app.stopping = false;
+      return (this.card = unwrap(element("div").child("This view could not be rendered")));
+    } finally {
+      app.stopping = false;
+    }
   }
 }
 
@@ -66,6 +86,7 @@ export const unwrap = (child: any): Child => child?.[DATA] ?? child;
  * A method that Herdr doesn't have is taken too. The type check finds those (herdr-app/tsconfig.json).
  */
 export function element(type: string, ...args: any[]): any {
+  if (app.stopping) throw new Error("interrupted");
   const data = new Element(type, args);
   const self: any = new Proxy({}, {
     get(_target, name) {
