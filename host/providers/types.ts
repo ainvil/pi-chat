@@ -134,8 +134,8 @@ export type NormalizedEvent = Common &
     /** The old session's extensions have ended: every status, the suggestion, every widget, the title and every open ask go. What the new session's have set and asked comes after it. */
     | { type: "extension_ui_cleared" }
     | { type: "editor_text"; text: string | null }
-    /** `once: "run"`: at most one such notice per run. */
-    | { type: "notice"; level: NoticeItem["level"]; source: NoticeItem["source"]; text: string; once?: "run" }
+    /** `once: "run"`: at most one such notice per run. `summary`: Markdown that the notice opens to. */
+    | { type: "notice"; level: NoticeItem["level"]; source: NoticeItem["source"]; text: string; summary?: string; once?: "run" }
 
     // ---- session
     /** Omitted fields are unchanged. `file` is what the session lock and hand-off use. */
@@ -146,8 +146,8 @@ export type NormalizedEvent = Common &
     | { type: "thinking"; level: string }
     | { type: "version"; version: string | null }
     | { type: "compaction"; phase: "start"; reason: "manual" | "overflow" | "auto" }
-    /** The agent's `error` is a message for the user that says the compaction failed, as "Compaction failed: Nothing to compact". */
-    | { type: "compaction"; phase: "end"; outcome: "done" | "aborted" | "failed"; tokensBefore?: number; tokensAfter?: number; error?: string }
+    /** `summary`: what the agent wrote in place of the older messages, as Markdown. The agent's `error` is a message for the user that says the compaction failed, as "Compaction failed: Nothing to compact". */
+    | { type: "compaction"; phase: "end"; outcome: "done" | "aborted" | "failed"; tokensBefore?: number; tokensAfter?: number; summary?: string; error?: string }
     | { type: "retry"; phase: "start"; attempt: number; maxAttempts: number | null; delayMs: number; error: string }
     | { type: "retry"; phase: "end"; success: boolean; attempt: number | null; error?: string }
 

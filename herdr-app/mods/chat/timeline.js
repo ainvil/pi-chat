@@ -37,6 +37,8 @@ export class Timeline {
     this.top = 0;
     this.total = 0;
     this.pin = null; // the id of the row held at the top
+    this.opened = null; // the id of the row that is pinned because it opened at the end of the conversation
+    this.growing = false; // that row isn't measured yet since it opened
     this.more = false;
     this.shown = [];
     this.viewPt = 0; // the viewport's height as reported (window pt)
@@ -91,7 +93,28 @@ export class Timeline {
   pinTo(id) {
     this.sticky = false;
     this.pin = id;
+    this.opened = null;
+    this.growing = false;
     this.anchor = null;
+  }
+
+  // A row is about to open to more text. At the end of the conversation it would grow upward, and its start would leave the view.
+  opening(id) {
+    if (!this.sticky) return;
+    this.pinTo(id);
+    this.opened = id;
+    this.growing = true;
+  }
+
+  // The row closes again. Unless the person has scrolled since it opened, the view goes back to the end.
+  closing(id) {
+    if (this.pin === id) this.toBottom();
+  }
+
+  // The pinned row is gone. If it was pinned because it opened, the person never left the end, so the view goes back there.
+  unpin() {
+    if (this.pin !== null && this.pin === this.opened) this.toBottom();
+    this.pin = null;
   }
 
   // The prompts laid out, each with its y in the viewport.
@@ -170,9 +193,10 @@ export class Timeline {
     this.laid = { items, offs };
     if (this.pin !== null) {
       const i = items.findIndex((it) => it.id === this.pin);
-      if (i < 0) this.pin = null;
+      if (i < 0) this.unpin();
       // The whole conversation fits: there is nowhere to scroll, so it goes on following.
-      else if (!more && total <= this.viewH && items.every((it) => this.heights.has(it.id))) this.toBottom();
+      // A row that opens may take it past the view's height, which shows once the row is measured.
+      else if (!this.growing && !more && total <= this.viewH && items.every((it) => this.heights.has(it.id))) this.toBottom();
       else this.top = offs[i];
     }
     const rows = [];
@@ -207,6 +231,7 @@ export class Timeline {
       if (old !== undefined && Math.abs(old - h) < 0.01) return;
       const was = this.h(it); // the height it was laid out with: its last measure, else the estimate
       this.heights.set(it.id, h);
+      if (this.opened === it.id) this.growing = false;
       const fitted = this.total <= this.viewH; // the rows were placed from the top
       this.total += h - was;
       this.heightsSeen?.add(it.id, Math.round(h));

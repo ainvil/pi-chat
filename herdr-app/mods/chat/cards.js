@@ -475,12 +475,20 @@ function activity(c) {
     .child(div().flex_none().child(a.text));
 }
 
+// With a summary (of a compaction, or of the branch that the conversation left), a click opens and closes it.
 function notice(it, c) {
   const t = c.t;
+  const open = Boolean(it.summary) && c.expanded.has(it.id);
   const color = it.level === "error" ? t.ansi1 : it.level === "warning" ? t.blocked : t.dim;
-  return h_flex().gap(8).items_start().text_size(textPx(12))
+  const line = h_flex().gap(8).items_start().text_size(textPx(12))
     .child(div().pt(2).child(icon(it.level === "info" ? "info" : "alert", 12).text_color(color)))
     .child(div().flex_1().min_w(0).text_color(t.muted).child(it.spans?.length ? spansOrText(it, c, t.muted) : it.text ?? ""));
+  if (!it.summary) return line;
+  return v_flex()
+    .child(line.id(`notice-${it.id}`).rounded(6).cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => c.toggle(it.id, cx))
+      .child(div().pt(2).child(icon(open ? "chevron-down" : "chevron-right", 12).text_color(t.dim))))
+    .when(open, (e) => e.child(div().ml(5).mt(6).pl(14).border_l_1().border_color(t.border).text_size(textPx(14)).line_height(`${SPACE.lineH}px`)
+      .child(markdown(`notice-md-${it.id}`, it.summary, c.openLink))));
 }
 
 function spansOrText(it, c, base) {
