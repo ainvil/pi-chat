@@ -56,13 +56,17 @@ PY
     [ "$b" = "$a" ] || note "the view was still moving after 6 renders ($b)"
     "$APP" shot "$1/$(printf %03d "$2").png" >/dev/null 2>>"$LOG"; zstate >>"$1/steps.jsonl"
   }
-  # zsteps CASE N WANT MOVE: frame 0 where it is, then N steps of MOVE (a command line), a frame
-  # after each; every step must move the transcript WANT pt.
+  # zsteps CASE N WANT MOVE [UNTIL]: frame 0 where it is, then N steps of MOVE (a command line), a
+  # frame after each; every step must move the transcript WANT pt. With UNTIL (a command line), the
+  # steps end 5 after it first holds, or at N if it never does.
   zsteps() {
-    local dir="$ART/zoom-z$Z-$1" i
+    local dir="$ART/zoom-z$Z-$1" i end=$2
     rm -rf "$dir"; mkdir -p "$dir"
     frame "$dir" 0
-    for i in $(seq 1 "$2"); do eval "$4" || fail "zoom $Z, $1: step $i couldn't be made ($4)"; frame "$dir" "$i"; done
+    for i in $(seq 1 "$2"); do eval "$4" || fail "zoom $Z, $1: step $i couldn't be made ($4)"; frame "$dir" "$i"
+      if [ -n "${5:-}" ] && [ "$end" = "$2" ] && eval "$5"; then end=$((i + 5)); fi
+      [ "$i" -lt "$end" ] || break
+    done
     if "$PY" "$E2E/shift.py" steps "$dir" "$3" "$ART/zoom-z$Z-$1.json" >"$dir/shift.txt"; then
       ok "zoom $Z, $1: every step moved the transcript $3 pt ($(tail -1 "$dir/shift.txt"))"
     else
@@ -155,7 +159,8 @@ PY
       fi
 
       # Into a band near the top of the 200 items (first measures move top as it goes),
-      # then enough steps to cross the history load (top < 300 pages it in) and go on a bit.
+      # then steps until the history loads (top < 300 pages it in), and a few more. How many it takes
+      # depends on the rows above: each is measured as it nears the screen, which moves top.
       for _ in $(seq 1 60); do
         t=$(d 'd["top"]')
         if [ "$t" -gt 1300 ]; then cmd "scroll:by:$(( t - 1200 < 3000 ? t - 1200 : 3000 ))"
@@ -166,7 +171,7 @@ PY
       t=$(d 'd["top"]')
       [ "$t" -ge 1100 ] && [ "$t" -le 1300 ] || fail "zoom $Z: couldn't settle near the top of the snapshot (top $t)"
       sleep 0.5
-      zsteps history $(( (t - 250 + ZSTEP - 1) / ZSTEP + 5 )) "$(python3 -c "print($ZSTEP * $Z)")" by
+      zsteps history 80 "$(python3 -c "print($ZSTEP * $Z)")" by '[ "$(d "len(d[\"items\"])")" -gt 200 ]'
       [ "$(d 'len(d["items"])')" -gt 200 ] && ok "zoom $Z: older history paged in during the steps ($(d 'len(d["items"])') items)" || fail "zoom $Z: no history paged in"
 
       if [ "$Z" = 1.2 ]; then
