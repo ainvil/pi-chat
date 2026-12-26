@@ -810,6 +810,7 @@ So `state.editorText` differs per client: the host (`host/editortext.ts`) gives 
   If the tab can't open, such as when the folder is gone, the request fails and the state stays `open`.
 - **The new chat's host.** Herdr doesn't run a mod in a tab that it hasn't shown yet.
   So the mod that opens the tab in the background also starts the new chat's host, and disconnects once the host answers.
+  It then adds the host's hidden pane to the new tab and labels the host, so that Herdr shows the new chat's status before anybody opens the tab.
 - **A started card** leads to the new chat's tab.
   If the tab was closed, it opens the chat again.
 

@@ -665,10 +665,8 @@ export default class HerdrChat extends View {
     }
     const sig = panes().filter((p) => p.tab === me.tab).map((p) => p.pane).sort().join(",");
     if (sig !== this.tabSig) { this.tabSig = sig; this.tabSigAt = Date.now(); h.stale = true; }
-    // Quiet: no pane moved in this tab in the last 400 ms, and no pane or tab anywhere in the last second (see beforeAppRead).
-    const world = `${spaces().flatMap((s) => s.tabs.map((t) => t.id)).join(",")}|${panes().map((p) => p.pane).join(",")}`;
-    if (world !== this.worldSig) { this.worldSig = world; this.worldSigAt = Date.now(); }
-    const quiet = Date.now() - (this.tabSigAt ?? 0) > 400 && Date.now() - (this.worldSigAt ?? 0) > 1000;
+    // Quiet: no pane moved in this tab in the last 400 ms, and none anywhere in the last second.
+    const quiet = this.layoutQuiet() && Date.now() - (this.tabSigAt ?? 0) > 400;
     // Another client can drop the flag without moving a pane: checked every 5 s while the tab shows.
     const period = focused()?.tab === me.tab ? 5000 : 30000;
     const due = h.stale || h.hidden !== true || Date.now() - h.checkedAt > period;
@@ -718,12 +716,8 @@ export default class HerdrChat extends View {
         // (A host labeled for another tab is healHost's.)
         if (!term.labels?.["herdr.tab"] && !h.labeling) {
           h.labeling = true;
-          const { space, tab } = this.place;
-          // Labels on a server leave its prefix out.
-          const r = await hc(["label", term.address, `herdr.space=${bare(space)}`, `herdr.tab=${bare(tab)}`]);
+          await this.labelHost(term.address, this.place).catch((e) => this.log(message(e)));
           h.labeling = false;
-          if (r.code !== 0) this.log(`hc label ${term.address}: ${hcError(r, "hc label").message}`);
-          else this.log(`host ${term.address}: labeled for tab ${tab}`);
         }
       } catch (e) {
         this.log(`hiding the host ${term.address}: ${message(e)}`);
@@ -741,6 +735,20 @@ export default class HerdrChat extends View {
         cx.notify();
       }
     });
+  }
+
+  // Whether no pane or tab moved anywhere in the last second (see beforeAppRead).
+  layoutQuiet() {
+    const world = `${spaces().flatMap((s) => s.tabs.map((t) => t.id)).join(",")}|${panes().map((p) => p.pane).join(",")}`;
+    if (world !== this.worldSig) { this.worldSig = world; this.worldSigAt = Date.now(); }
+    return Date.now() - (this.worldSigAt ?? 0) > 1000;
+  }
+
+  // Labels a host for the tab that holds its hidden pane, or throws. Labels on a server leave its prefix out.
+  async labelHost(address, { space, tab }) {
+    const r = await hc(["label", address, `herdr.space=${bare(space)}`, `herdr.tab=${bare(tab)}`]);
+    if (r.code !== 0) throw new Error(`hc label ${address}: ${hcError(r, "hc label").message}`);
+    this.log(`host ${address}: labeled for tab ${tab}`);
   }
 
   // The app reads the layout document once per loop of its own (500 ms
@@ -1808,7 +1816,9 @@ export default class HerdrChat extends View {
   }
 
   // Herdr runs a chat's mod only once its tab is shown. So this chat starts the host of a tab that it opened in the
-  // background, as that tab's own chat would, and lets go of it once it answers. The new chat hides and labels it when it shows.
+  // background, as that tab's own chat would, and lets go of it once it answers. It also gives the host its hidden pane
+  // and its labels, so that Herdr counts the new chat among its agents at once. What this chat can't do, such as when
+  // it closes first, the new chat does when it shows (keepHostHidden).
   startHostOf({ chat, cwd, hostEnv }, cx) {
     let place = null;
     const conn = new Connection({
@@ -1821,17 +1831,40 @@ export default class HerdrChat extends View {
     conn.start(cx);
     cx.spawn(async (cx) => {
       const until = Date.now() + BACKGROUND_HOST_MS;
-      while (!conn.closed && Date.now() < until) {
-        // The new tab reaches the layout document a moment late.
-        if (!place) {
-          const { docs } = await readDocs();
-          place = docs.flatMap(({ machine, doc }) => modPanes(doc, MOD, machine)).find((x) => x.props?.chat === chat) ?? null;
+      let listed = false, error = null;
+      while (!(conn.closed && (listed || conn.status === "failed")) && Date.now() < until) {
+        try {
+          // The new tab reaches the layout document a moment late.
+          if (!place) {
+            const { docs } = await readDocs();
+            place = docs.flatMap(({ machine, doc }) => modPanes(doc, MOD, machine)).find((x) => x.props?.chat === chat) ?? null;
+          }
+          if (place && !spaces().some((s) => s.tabs.some((t) => t.id === place.tab))) {
+            this.log(`${chat}: its tab was closed`);
+            return conn.close();
+          }
+          const host = place && !listed ? conn.hostTerminal() : null;
+          if (host && this.layoutQuiet()) listed = await this.listHost(host.address, place, cx);
+        } catch (e) {
+          if (message(e) !== error) this.log(`${chat}: hiding its host: ${message(e)}`);
+          error = message(e);
         }
         await cx.sleep(place ? 1000 : 120);
       }
       if (!conn.closed) this.log(`${chat}: gave up on its host (${conn.error ?? conn.status}${place ? "" : ", no tab"})`);
+      else if (!listed && conn.status !== "failed") this.log(`${chat}: its host has no hidden pane yet: the new chat adds it when it shows`);
       conn.close();
     });
+  }
+
+  // One step to put the host of a chat in a background tab among Herdr's agents: whether it is done. First the hidden
+  // pane, then the labels: the app would show a labeled terminal without a pane. hideHost says "already" only once the
+  // app has taken the pane in (inStep), so a write of ours that the app overwrote is made again.
+  async listHost(address, place, cx) {
+    const r = await hideHost(place.tab, address, { machine: place.machine, beforeWrite: () => this.beforeAppRead(address, cx) });
+    if (r.did !== "already") return false;
+    await this.labelHost(address, place);
+    return true;
   }
 
   openModelPicker(cx) {

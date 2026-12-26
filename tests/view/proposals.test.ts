@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ProposalDetail } from "../../host/timeline.ts";
 import { Host, answer, app, chatPane, cx, openChat, pass, refuse, tab, tool, user } from "./harness.ts";
+import { allPanes, failed } from "../fake-herdr/app.ts";
 
 const proposal = (title: string, more: Partial<ProposalDetail> = {}) => tool(title, { name: "propose_chat", detail: {
   type: "proposal", state: "open", id: "11111111-1111-4111-8111-111111111111", title, reason: `Why ${title}.`, folder: "/work/api", message: `Do ${title}.`, ...more } });
@@ -108,6 +109,71 @@ test("a chat opened in the background gets its host from this chat, since Herdr 
   other.stop();
   await pass(70_000);
   assert.equal(hosts().length, 1, "this chat let go of it");
+});
+
+/** Opens a chat in a background tab of this one's space, up to the point where its host has registered. */
+async function openInBackground(options: Parameters<typeof openChat>[0] = {}) {
+  const chat = await openChat(options);
+  const here = (id: string) => (options.server ? `${options.server}/${id}` : id);
+  chat.host.send(background({ background: true }));
+  await pass(1_000);
+  app.spaces[0]!.tabs.push(tab(here("tab2"), "pi", chatPane(here("p9"), "c-9")));
+  await pass(1_000);
+  const terminal = app.terminals.at(-1)!;
+  const host = new Host({ chat: "c-9", ...(options.server ? { server: options.server } : {}) });
+  host.port = 4200;
+  host.start(terminal.address.replace(/^.*\//, ""));
+  return { terminal, log: () => (chat.view.logLines as string[]).join("\n"), panes: () => [...allPanes()].filter(({ node }) => node.content?.terminal === terminal.address).map(({ node, tab: at }) => [at.id, node.hidden]) };
+}
+
+for (const server of [undefined, "box"]) {
+  test(`a chat opened in the background ${server ? "on a server " : ""}counts among Herdr's agents before its tab is shown`, async () => {
+    // Herdr shows a labeled terminal that has no pane yet as a pane of its own, so the hidden pane has to come first.
+    const atLabel: unknown[] = [];
+    const chat = await openInBackground({ ...(server ? { server } : {}) });
+    const { onHc } = app;
+    app.onHc = (args) => {
+      if (args[0] === "label" && args.some((x) => x.startsWith("herdr.tab="))) atLabel.push(chat.panes());
+      return onHc(args);
+    };
+    await pass(8_000);
+    const tab2 = server ? `${server}/tab2` : "tab2";
+    assert.deepEqual(chat.panes(), [[tab2, true]]);
+    assert.deepEqual([chat.terminal.labels["herdr.space"], chat.terminal.labels["herdr.tab"]], ["s1", "tab2"]);
+    assert.deepEqual(atLabel, [[[tab2, true]]]);
+    const version = app.docVersion;
+    await pass(70_000);
+    assert.equal(app.docVersion, version, "once is enough");
+  });
+}
+
+test("a background chat's host gets no labels while its hidden pane can't be written", async () => {
+  const chat = await openInBackground();
+  app.onExec = (_command, args) => (args.at(-1)!.includes("doc.set") ? failed("read-only") : undefined);
+  await pass(8_000);
+  assert.deepEqual([chat.panes(), chat.terminal.labels["herdr.tab"]], [[], undefined]);
+  app.onExec = () => undefined;
+  await pass(5_000);
+  assert.deepEqual([chat.panes(), chat.terminal.labels["herdr.tab"]], [[["tab2", true]], "tab2"]);
+});
+
+test("if hc can't label a background chat's host, the chat tries again and logs it once", async () => {
+  const chat = await openInBackground();
+  app.onHc = (args) => (args[0] === "label" && args.some((x) => x.startsWith("herdr.tab=")) ? failed("busy") : undefined);
+  await pass(20_000);
+  assert.equal(chat.log().match(/hc label/g)?.length, 1);
+  app.onHc = () => undefined;
+  await pass(3_000);
+  assert.equal(chat.terminal.labels["herdr.tab"], "tab2");
+});
+
+test("a background tab that the person already closed gets no pane", async () => {
+  const chat = await openInBackground();
+  app.spaces[0]!.tabs.pop();
+  await pass(3_000);
+  assert.match(chat.log(), /c-9: its tab was closed/);
+  await pass(70_000);
+  assert.deepEqual([chat.panes(), chat.terminal.labels["herdr.tab"]], [[], undefined]);
 });
 
 test("the card of an earlier turn, reached by a jump, leads to the new chat too", async () => {

@@ -280,6 +280,18 @@ for s in doc.get("spaces", []):
 # Terminal $2 has one pane, in tab $1, hidden.
 hidden_in() { [ "$(node_of "$2" | awk -v t="$1" '$1 == t && $3 == "hidden"' | wc -l | tr -d ' ')" = 1 ] && [ "$(node_of "$2" | wc -l | tr -d ' ')" = 1 ]; }
 app_ls() { "$APP" ls; }
+# "<program> <status>" that Herdr shows for terminal $1 (`herdr-app ls`), or nothing while the terminal has no pane.
+listed() {
+  app_ls | python3 -c '
+import json, sys
+def walk(n):
+    if isinstance(n, dict):
+        if n.get("terminal") == sys.argv[1] and "app" in n: print(n["app"], n["status"])
+        for v in n.values(): walk(v)
+    elif isinstance(n, list):
+        for v in n: walk(v)
+walk(json.load(sys.stdin))' "$1" | sort -u
+}
 active_tab() { "$APP" ls | python3 -c "import json,sys; d=json.load(sys.stdin); print([t['id'] for s in d['spaces'] for t in s['tabs'] if t['active'] and s['active']][0])"; }
 # $1 file name: the app's current frame (`herdr-app shot` draws it, even for
 # a hidden window, since herdr-app 0.1.16); $2: a moment to settle first.

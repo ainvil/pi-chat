@@ -162,6 +162,9 @@ around Herdr's own half-second reads of the document. If a Herdr version
 drops the flag, the chat falls back to a 0 px pane and says so once. The
 whole story: [research/split-glitch.md](research/split-glitch.md).
 
+A chat that opens another chat in a background tab adds that chat's hidden pane too (`main.js` `startHostOf`).
+Herdr runs the new chat's view only once its tab is shown, and without the pane it wouldn't count the new chat among its agents until then.
+
 Closing the chat's pane closes the tab: the host watches the layout document
 on herdr-core's event stream and, once its chat's pane is gone, closes its
 own pane and exits ([`host/panewatch.ts`](../../host/panewatch.ts)). A host
