@@ -41,6 +41,10 @@ const fresh = () => ({
   appHome: "/home/me/.config/herdr-app",
   files: new Map<string, string>(),
   props: {} as Record<string, any>,
+  /** Whether the app stops this render of a view inside a view, as it does with a script that runs too long. */
+  stops: (_view: any): boolean => false,
+  /** The render that runs now is one that the app stops. */
+  stopping: false,
   settings: { zoom: 1, dark: true, font_family: "Mono" } as Record<string, unknown>,
   /** Every color has a value of its own, so a test can tell which one was used. */
   theme: Object.fromEntries(COLORS.map((name, i) => [name, `#0000${(i + 16).toString(16)}`])) as Record<string, string>,

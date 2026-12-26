@@ -7,10 +7,10 @@
 // leaves it alone unless its props change.
 // Heights here are in layout px. A pointer event's are in window pt, and are converted as they are read (util.js uiScale).
 
-import { View, div } from "gpui-kit";
+import { div } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { theme } from "herdr";
-import { owners } from "./codeview.js";
+import { RetainedView, owners } from "./codeview.js";
 import { boxPx, textPx } from "./sizes.js";
 import { alpha, uiScale } from "./util.js";
 
@@ -31,7 +31,11 @@ export const turnAt = (y, h, n) => Math.max(0, Math.min(n - 1, Math.floor((y / h
  * Props: {owner, rev (of the host's list of turns, which it reads from the chat; null: there is nothing to show), current
  * (the id of the turn being read), width and viewH (of the pane), strip (the width that no text reaches), text (its size: another one draws the marks' preview anew)}.
  */
-export class Minimap extends View {
+export class Minimap extends RetainedView {
+  get key() {
+    return "minimap";
+  }
+
   init(props) {
     this.p = props ?? {};
     this.h = 0; // the stack's height
@@ -150,7 +154,7 @@ export class Minimap extends View {
   }
 
   // The strip with the marks, and the preview while there is one, in a box as high as the pane.
-  render() {
+  draw() {
     const { turns } = this;
     const { current, viewH, strip } = this.p;
     const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());

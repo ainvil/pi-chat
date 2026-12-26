@@ -38,6 +38,7 @@ import { getDoc, hideHost, locate } from "./hostpane.js";
 import { SHORTCUTS, actionName, chordOf, errors as keyErrors, keyHint, loadShortcuts, shortcuts, withKey } from "./shortcuts.js";
 import { keepKeys } from "./keymap.js";
 import { Connection, NotTaken, loadSizes, protocolGap, readConfig, readRegistry, registeredHost, runsHost, serverState } from "./connection.js";
+import { Stopped } from "./stopped.js";
 import { Store, older } from "./store.js";
 import { rememberWords } from "./spell.js";
 import { Timeline } from "./timeline.js";
@@ -141,6 +142,7 @@ export default class HerdrChat extends View {
     this.codeViews = new Map(); // "<item>:<block>" → {entity, props, block}: finished code blocks (codeview.js)
     this.outputViews = new Map(); // tool item id → {entity, src}: an open tool card's output (codeview.js OutputView)
     this.codeSel = new Map(); // view key ("<item>:<block>", "out:<tool id>") → its LineSelect (selection.js): the E2E's pi-chat.codesel
+    this.stopped = new Stopped((key, cx) => this.redraw(key, cx), (m) => this.log(m));
     this.uid = `v${++VIEWS}`;
     this.sizes = sizes(); // those that its retained views were last drawn with (takeSizes)
     owners.set(this.uid, this);
@@ -259,6 +261,23 @@ export default class HerdrChat extends View {
     for (const { entity } of [...this.codeViews.values(), ...this.outputViews.values()]) cx.notify(entity);
     this.debug.mark();
     cx.notify();
+  }
+
+  // The view with this key: "<item>:<block>", "out:<tool id>" or "minimap".
+  viewOf(key) {
+    if (key === "minimap") return this.mapView;
+    return (key.startsWith("out:") ? this.outputViews.get(key.slice(4)) : this.codeViews.get(key))?.entity;
+  }
+
+  // Draws one of the chat's views again, or the chat itself ("chat"). False: that view is gone.
+  redraw(key, cx) {
+    if (key === "chat") cx.notify();
+    else {
+      const view = this.viewOf(key);
+      if (!view) return false;
+      cx.notify(view);
+    }
+    return true;
   }
 
   log(m) {
@@ -482,6 +501,7 @@ export default class HerdrChat extends View {
   }
 
   tick(cx) {
+    this.stopped.retry(cx);
     this.takeSizes(cx);
     if (!this.findPlace()) this.lookupPlace(cx);
     this.applyZoom();
@@ -2416,7 +2436,7 @@ export default class HerdrChat extends View {
       const [r0, c0, r1, c1] = c.split(":").slice(-4).map(Number);
       const key = c.slice(8).split(":").slice(0, -4).join(":");
       const v = this.codeSel.get(key);
-      if (v) { v.sel = { a: { r: r0, c: c0 }, b: { r: r1, c: c1 } }; v.focus.focus(); cx.notify((key.startsWith("out:") ? this.outputViews.get(key.slice(4)) : this.codeViews.get(key))?.entity); }
+      if (v) { v.sel = { a: { r: r0, c: c0 }, b: { r: r1, c: c1 } }; v.focus.focus(); cx.notify(this.viewOf(key)); }
       else this.log(`codesel: no code block ${key}`);
       return;
     }
@@ -2892,14 +2912,17 @@ export default class HerdrChat extends View {
     this.focusOnShow(cx);
     if (fp && fp === this.hide?.pane && !this.handoff) cx.spawn(async (cx) => { await cx.sleep(1); if (this.redirectFocus(cx)) { this.redirectsFromRender = (this.redirectsFromRender ?? 0) + 1; this.debug.mark(); cx.notify(); } });
     let el;
+    this.stopped.began("chat");
     try {
       el = this.renderChat(cx);
     } catch (e) {
+      this.stopped.ended("chat");
       // A render that throws keeps the last frame: say why in the dump (and on screen).
       this.renderError = `${message(e)} ${String(e?.stack ?? "").split("\n").slice(0, 4).join(" | ")}`;
       this.debug.mark();
       return div().p(16).text_color(/** @type {Record<string, import("gpui-kit").Color>} */ (theme()).ansi1).child(`render failed: ${this.renderError}`);
     }
+    this.stopped.ended("chat");
     this.renderError = null;
     return el;
   }
