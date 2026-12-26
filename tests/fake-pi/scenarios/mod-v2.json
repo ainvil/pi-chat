@@ -81,6 +81,14 @@
  ],
  "prompts": [
   {
+   "match": "build",
+   "steps": [
+    {"assistant": {"thinking": "Build it first.", "tools": [{"id": "b1", "name": "bash", "args": {"command": "npm run build"}}]}},
+    {"tool": {"name": "bash", "updates": ["compile 1\n", "compile 1\ncompile 2\n", "compile 1\ncompile 2\ncompile 3\n", "compile 1\ncompile 2\ncompile 3\ncompile 4\n", "compile 1\ncompile 2\ncompile 3\ncompile 4\ncompile 5\n", "compile 1\ncompile 2\ncompile 3\ncompile 4\ncompile 5\ncompile 6\n"], "every": 3000, "exitCode": 0}},
+    {"assistant": {"text": "Built."}}
+   ]
+  },
+  {
    "match": "long",
    "steps": [
     {

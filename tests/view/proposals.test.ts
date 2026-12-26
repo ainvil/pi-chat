@@ -17,6 +17,15 @@ test("several cards in one run, between other tool calls: each stands alone, and
   assert.deepEqual(chat.host.requests("dismiss_proposal"), [{ item: one!.id }]);
 });
 
+test("while Pi works on after a card, the last line says so, until a step has its own row", async () => {
+  const card = proposal("alpha");
+  const chat = await openChat({ items: [user("go"), tool("ls"), card], state: { phase: "working" } });
+  assert.match(chat.text, /ls .*alpha Why alpha\. First message Start Dismiss Working/);
+  await chat.host.patch({ upsert: [tool("npm test", { title: "$ npm test", status: "running" })] });
+  assert.match(chat.text, /Start Dismiss Running npm test/);
+  assert.doesNotMatch(chat.text, /Working/);
+});
+
 test("a card opens to the full first message", async () => {
   const message = `${"word ".repeat(2_000)}end`;
   const card = proposal("alpha", { message });

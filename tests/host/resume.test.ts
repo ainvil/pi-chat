@@ -10,8 +10,8 @@ function seen(items: any[]): any[] {
   return items
     .filter((i) => i.kind !== "notice")
     .map((i) => {
-      const { id, ts, durationMs, source, ...rest } = i;
-      void id, ts, source;
+      const { id, ts, startedAt, durationMs, source, ...rest } = i;
+      void id, ts, startedAt, source;
       if (i.kind === "tool") return { ...rest, ran: durationMs !== undefined };
       return rest;
     });
