@@ -168,6 +168,11 @@ own pane and exits ([`host/panewatch.ts`](../../host/panewatch.ts)). A host
 on a server only exits (above).
 Quitting the app doesn't change the document, so the host keeps running.
 
+The app can lose a close: if somebody else has written the document since the app last read it, the app drops its own change, and the tab is open again.
+The other writer can be a chat that hides its host's pane, or another app on the same server.
+So a chat whose pane closes opens a window that draws nothing ([`reclose.js`](../../herdr-app/mods/chat/reclose.js)).
+For ten seconds, that window closes the pane or the tab again if it comes back, and then closes itself.
+
 ## What an install has to do
 
 The script [`bin/install`](../../bin/install) installs pi-chat for chats on a server, and the [README](../../README.md#install) says how to run it.
