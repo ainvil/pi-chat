@@ -60,7 +60,9 @@ If a flow fails there, the run keeps its screenshots and logs as an artifact.
 The flows form five suites by what they test: `composer`, `timeline`, `menus`, `host` and `panes`.
 The file [tests/e2e/suites](../../tests/e2e/suites) lists the flows of each suite.
 CI has one job per suite, such as `e2e (composer)`, and fails if a flow is in no suite.
-These jobs run in the merge queue and on a push to `main`, but not on a push to a pull request.
+These jobs run in the merge queue, but not on a push to a pull request.
+A push to `main` doesn't run any tests, because the merge queue has just tested the same commit.
+It only fills the caches that the other runs use ([caches.yml](../../.github/workflows/caches.yml)).
 
 - **On a Mac:** `tests/e2e/run.sh [artifacts dir] [flows…]` starts a private Herdr app with its own app home and its own herdr-core session, and installs the mods there.
   The private app stays hidden, and your own app, its data and your keyboard focus stay as they are.
