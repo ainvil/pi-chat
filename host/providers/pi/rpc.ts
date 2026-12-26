@@ -47,7 +47,7 @@ export class PiProcess {
   constructor(opts: SpawnOptions) {
     this.child = spawn(opts.command, opts.args, { cwd: opts.cwd, env: opts.env, stdio: ["pipe", "pipe", "pipe"], detached: true });
     this.pid = this.child.pid;
-    // Replies frame up to MAX_REPLY_BYTES (get_messages carries a whole session); events keep
+    // Replies frame up to MAX_REPLY_BYTES (get_entries carries a whole session); events keep
     // the record cap, as a larger one couldn't be shown anyway.
     const framer = new LineFramer(MAX_REPLY_BYTES);
     framer.onLine = (line) => {

@@ -1,5 +1,5 @@
 // Pi, through `pi --mode rpc`. Spawns and supervises Pi, turns its RPC events
-// and `get_messages` history into normalized events, and carries out the
+// and its session's entries into normalized events, and carries out the
 // core's commands. The settle fallback (a `get_state` probe after a quiet
 // spell) lives here because it is Pi's.
 import { execFile } from "node:child_process";
@@ -204,7 +204,32 @@ export function assistantEnd(m: Rec): EventOf<"assistant_end"> {
   };
 }
 
-/** `get_messages` → the events that rebuild the timeline. */
+/**
+ * `get_entries` → the messages of the current branch, oldest first, with each compaction at the place where it happened.
+ * Pi's `get_messages` has only what the model still sees: it leaves out what a compaction summarized.
+ */
+export function branchMessages(entries: Rec[], leafId: string | null): Rec[] {
+  const byId = new Map(entries.map((e) => [e.id, e]));
+  const branch: Rec[] = [];
+  for (let e = byId.get(leafId); e; e = byId.get(e.parentId)) branch.push(e);
+  return branch.reverse().flatMap((e) => {
+    const timestamp = Date.parse(e.timestamp);
+    switch (e.type) {
+      case "message":
+        return [e.message];
+      case "custom_message":
+        return [{ ...e, role: "custom", timestamp }];
+      case "compaction":
+        return [{ ...e, role: "compactionSummary", timestamp }];
+      case "branch_summary":
+        return [{ ...e, role: "branchSummary", timestamp }];
+      default: // a change of the model or the name, an extension's state, ...
+        return [];
+    }
+  });
+}
+
+/** Pi's messages → the events that rebuild the timeline. */
 export function historyEvents(messages: Rec[]): NormalizedEvent[] {
   const out: NormalizedEvent[] = [];
   for (const m of messages) {
@@ -836,8 +861,17 @@ export class PiAdapter {
 
   /** The normalized events that rebuild the current session's timeline. */
   async history(): Promise<NormalizedEvent[]> {
-    const data = (await this.require().request("get_messages", {}, 30_000)) as Rec;
-    return historyEvents(Array.isArray(data?.messages) ? data.messages : []);
+    const pi = this.require();
+    try {
+      const { entries, leafId } = (await pi.request("get_entries", {}, 30_000)) as Rec;
+      return historyEvents(branchMessages(entries, leafId));
+    } catch (e) {
+      if (!(e instanceof AgentError) || e.agentExited) throw e;
+      // The entries of a very long session can be too large for one reply (MAX_REPLY_BYTES). What the model still sees is smaller.
+      const { messages } = (await pi.request("get_messages", {}, 30_000)) as Rec;
+      const text = `The turns from before a compaction may be missing here: ${e.message}`;
+      return [{ type: "notice", level: "warning", source: "host", text, ts: num(messages[0]?.timestamp) ?? Date.now() }, ...historyEvents(messages)];
+    }
   }
 
   /**

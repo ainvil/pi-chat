@@ -1,11 +1,11 @@
 // Timeline rows → elements: user bubbles, assistant prose and rich blocks,
 // thinking, tool cards (bash, read, edit diff, write, search, generic),
-// work groups, notices, the turn footer, the hover action row and the live
+// proposed chats, work groups, notices, the turn footer, the hover action row and the live
 // activity line (visual-v2.md §2, §3, §5, §6).
 //
 // `c` is the render context from main.js: theme `t`, `mono`, sets/maps of
 // UI state (`expanded`, `full`), the column width `colW`, and the actions
-// (toggle, more, copy, copied, enlarge, svgSize, copies, openFile, openLink, editResend, quote (quote.js),
+// (toggle, more, control, copy, copied, enlarge, svgSize, copies, openFile, openLink, editResend, quote (quote.js),
 // hover, setHover, svgHover, setSvgHover, groupOpen, modelName, now), and
 // traceThumb, debug only: the box each thumbnail is drawn at (the dump's thumbsSeen);
 // traceActions, debug only: the buttons the hovered message shows (the dump's hoverActions).
@@ -290,6 +290,7 @@ function toolTitle(it, d, c) {
 export function tool(it, c) {
   const t = c.t;
   const d = it.detail ?? { type: "generic", tool: it.name };
+  if (d.type === "proposal") return proposal(it, d, c);
   const open = c.expanded.has(it.id);
   const title = toolTitle(it, d, c);
   const added = d.added ?? null, removed = d.removed ?? null;
@@ -314,6 +315,47 @@ export function tool(it, c) {
   return v_flex()
     .child(head).children(body ? [below().mt(2).mb(6).rounded(12).overflow_hidden().bg(soft(t)).child(body)] : [])
     .children(it.images?.length ? [below().mt(2).mb(6).child(images(it.images, it.imageSizes, it.id, c))] : []);
+}
+
+// A chat that the agent proposed (protocol.md v3.17): its title, the reason, the first message once opened,
+// and Start and Dismiss. Once started, a click on the card goes to the new chat. Once dismissed, it is one dim line.
+function proposal(it, d, c) {
+  const t = c.t;
+  const key = `proposal:${it.id}`;
+  const open = c.expanded.has(key);
+  const message = () => v_flex().id(`proposal-message-${it.id}`).gap(4).pl(10).border_l_1().border_color(t.border).on_click((_e, cx) => cx.stop_propagation())
+    .child(h_flex().gap(8).items_center().text_size(textPx(11.5)).text_color(t.dim)
+      .child(div().flex_1().min_w(0).truncate().child(shortPath(d.folder, c.cwd)))
+      .child(copyButton(`proposal:${it.id}`, d.message, c, { label: "Copy message" })))
+    .child(div().text_size(textPx(13)).line_height(`${boxPx(20)}px`).text_color(t.muted).child(markdown(`pm-${it.id}`, d.message, c.openLink)));
+  if (d.state === "dismissed") {
+    return v_flex().gap(6)
+      .child(h_flex().id(`proposal-${it.id}`).h(boxPx(22)).px(4).gap(6).items_center().rounded(6).cursor_pointer().text_size(textPx(12)).text_color(t.dim)
+        .hover((s) => s.bg(t.hover)).on_click((_e, cx) => c.toggle(key, cx))
+        .child(icon("message", 12)).child(div().min_w(0).truncate().child(`Dismissed: ${d.title}`)))
+      .children(open ? [message()] : []);
+  }
+  const button = (id, label, primary, what) => h_flex().id(`proposal-${id}-${it.id}`).flex_none().h(boxPx(26)).px(12).items_center().rounded(6).cursor_pointer()
+    .border_1().border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.raised).text_color(primary ? t.solid_foreground : t.foreground)
+    .text_size(textPx(12)).font_medium().hover((s) => s.opacity(0.85)).on_click((_e, cx) => { cx.stop_propagation(); c.control(what, cx); }).child(label);
+  const status = (mark, text) => h_flex().gap(6).items_center().text_size(textPx(12)).text_color(t.muted).child(mark).child(text);
+  const started = d.state === "started";
+  // An open card with a problem: the host can't read whether the person has chosen already.
+  const foot = d.state === "open"
+    ? !d.problem && h_flex().gap(8).child(button("start", "Start", true, `proposal:start:${it.id}`)).child(button("dismiss", "Dismiss", false, `proposal:dismiss:${it.id}`))
+    : started ? status(icon("check", 13).text_color(t.ansi2), "Started") : status(spinner(12, t.working), "Starting…");
+  return v_flex().id(`proposal-${it.id}`).w_full().px(12).py(10).gap(8).rounded(10).border_1().border_color(t.border).bg(t.surface)
+    .when(started, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)).tooltip("Go to the new chat").on_click((_e, cx) => c.control(`proposal:go:${it.id}`, cx)))
+    .child(h_flex().gap(8).items_center().child(icon("message", 13).text_color(t.dim))
+      .child(div().flex_1().min_w(0).text_size(textPx(13.5)).font_medium().text_color(t.foreground).child(d.title)))
+    .child(div().text_size(textPx(13)).line_height(`${boxPx(19)}px`).text_color(t.muted).child(d.reason))
+    .child(h_flex().child(h_flex().id(`proposal-more-${it.id}`).flex_none().gap(5).items_center().rounded(6).cursor_pointer().text_size(textPx(12)).text_color(t.dim)
+      .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => { cx.stop_propagation(); c.toggle(key, cx); })
+      .child(icon(open ? "chevron-down" : "chevron-right", 12)).child("First message")))
+    .children(open ? [message()] : [])
+    .children(d.problem ? [h_flex().gap(6).items_start().text_size(textPx(12)).text_color(t.blocked)
+      .child(div().pt(2).child(icon("alert", 12))).child(div().flex_1().min_w(0).child(started ? `${d.problem} The message is still on this card.` : d.problem))] : [])
+    .children(foot ? [foot] : []);
 }
 
 // A bash command in full, wrapped: "$ <command>".

@@ -299,6 +299,8 @@ A chat whose host started before an install runs older code (protocol.md v3.5).
 | A chat restarts before the person asks | E2E `update`: the host pids of A and B unchanged until Restart |
 | A restart loses the conversation | E2E `update`: the same session file and the same messages after the restart |
 | A restart blanks the chat while the new host reads the history (an empty snapshot first) | `resume.test.ts` "a restarted host that is still reading the history": pending snapshots are marked, the first unmarked one has it all; E2E `update`: A's Pi takes 3 s to read its history, and every debug dump from Restart to the new host shows all its messages (`update-restart-frames.tsv`) |
+| After a restart, the turns from before a compaction are missing, or another branch's turns show | `real-pi.test.ts` "a compaction, the user's or pi's own"; `resume.test.ts` "a session that holds more than prompts and answers" |
+| A session too large for one `get_entries` reply loads nothing | `resume.test.ts` "a session that Pi can't send in one reply": what the model still sees, and a notice |
 | A long session's history (over 8 MiB) doesn't load after a restart | `resume.test.ts` "a session whose history is over 8 MiB": an 11 MiB session, every turn back, no warning |
 | A restart unpins the chat in the agents list (the pin was the old host terminal's) | E2E `update`: A pinned, restarted on a new host terminal, still pinned |
 | A working chat is cut off mid-turn | E2E `update`: B, asked while it works, keeps its old host and restarts once stopped |

@@ -34,7 +34,17 @@ composer becomes a single rounded card. Its border keeps its color while the per
 
 - Timeline, dialogs, queue strip and composer share one column: `columnWidth` (720 px by default), centered, 24 px side padding. Below ~600 px it shrinks to the pane width with 12 px padding.
 - Assistant prose and code fill the column. User messages are right-aligned bubbles, at most 85% of the column.
-- The scrollbar stays at the pane's edge, not the column's.
+- The minimap (`minimap.js`) stays at the pane's right edge, not the column's, in the side padding, so it never covers text.
+  It takes the place of a scrollbar.
+  - It has one mark per turn (protocol.md `turns`), the oldest at the top.
+    The mark of the turn at the top of the pane is bright, or the newest turn's while the chat follows the conversation.
+  - Without room for a mark per turn, neighbouring turns share one.
+    The pointer still reaches each turn.
+  - While the pointer is on it, the marks are wider and brighter, and a card shows the prompt and the reply of one turn.
+    The wheel steps that preview by one turn.
+  - A click goes to the previewed turn.
+    A drag goes through the turns as the pointer moves.
+  - It is hidden while the whole conversation fits in the pane, or has no prompt.
 
 ## 3. Rich content: code, mermaid, diffs, output
 
