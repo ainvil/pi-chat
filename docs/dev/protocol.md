@@ -294,6 +294,7 @@ type Item =
       args: string;               // pretty JSON, bounded
       output: string;             // text output, bounded (tail kept); ANSI stripped
       outputTruncated: boolean;   // full text via op "tool_output"
+      startedAt?: number;         // v3.18: when it began to run; ts is when the agent began to write the call
       durationMs?: number;
       images?: string[];          // absolute paths of images in the result, saved by the host
       imageSizes?: ({ w: number; h: number } | null)[];   // v3.7: pixel size of each of images
@@ -808,3 +809,12 @@ So `state.editorText` differs per client: the host (`host/editortext.ts`) gives 
   So the mod that opens the tab in the background also starts the new chat's host, and disconnects once the host answers.
 - **A started card** leads to the new chat's tab.
   If the tab was closed, it opens the chat again.
+
+## v3.18: when a tool call began to run (additive)
+
+- **`startedAt`** on a tool item is set once the call runs, and stays after it ended.
+  The item's `ts` is earlier: it is when the agent began to write the call.
+  A call may also wait for the calls before it.
+  Calls from the session's history have no `startedAt`.
+- **The mod** counts the seconds of a running call from `startedAt`, and names the call that started last if several run.
+- **An older host** doesn't send it, and the mod takes `ts`.

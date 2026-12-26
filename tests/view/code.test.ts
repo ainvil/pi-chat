@@ -52,7 +52,8 @@ test("output: what was read keeps the file's line numbers, and a running command
   await chat.click(`#tool-${chat.host.items[1]!.id}`);
   assert.match(chat.text, /41 42 x y Copy output/);
   await chat.host.patch({ state: { phase: "working" }, upsert: [tool("make", { status: "running", output: numbered(9, "step") })] });
-  assert.match(chat.text, /make step 6 step 7 step 8 step 9/);
+  await pass(3_000);
+  assert.match(chat.text, /Running make · 3s step 6 step 7 step 8 step 9 Message/);
 });
 
 test("diagrams: one that can't be drawn shows as text, with its source on a click", async () => {

@@ -12,13 +12,11 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { absTime, alpha, baseName, count, duration, fileChip, icon, money, plural, relTime, shortPath, skillsOf, spinner, thumbnail, typedText } from "./util.js";
+import { absTime, alpha, baseName, count, duration, fileChip, icon, money, plural, relTime, secsSince, shortPath, skillsOf, spinner, thumbnail, typedText } from "./util.js";
 import { blocks, copyButton, diffView, markdown, outputTail, prose, textDiff } from "./rich.js";
-import { defaultOpen, groupCards, groupSummary } from "./rows.js";
+import { currentWork, defaultOpen, groupSummary } from "./rows.js";
 import { SPACE } from "./space.js";
 import { boxPx, textPx } from "./sizes.js";
-
-const secsSince = (ts, c) => Math.max(0, Math.floor((c.now - ts) / 1000));
 
 function mono(text, c, color, size = 12) {
   return div().font_family(c.mono).text_size(textPx(size)).line_height(`${boxPx(18)}px`).text_color(color ?? c.t.muted).child(text);
@@ -223,7 +221,7 @@ function assistant(it, c, footer, slot) {
 export function thinking(it, c) {
   const t = c.t;
   const open = c.expanded.has(it.id);
-  const secs = it.streaming ? secsSince(it.ts, c) : null;
+  const secs = it.streaming ? secsSince(it.ts, c.now) : null;
   const label = it.streaming ? "Thinking…" : it.durationMs != null ? `Thought for ${duration(Math.max(1000, it.durationMs)).replace(/\.\d+s$/, "s")}` : "Thought";
   return v_flex()
     .child(h_flex().id(`think-${it.id}`).h(boxPx(28)).gap(6).items_center().rounded(6).px(4).cursor_pointer().text_size(textPx(12.5)).text_color(t.dim)
@@ -276,6 +274,9 @@ function toolTitle(it, d, c) {
   }
 }
 
+// The last lines of a running call's output, so a long command shows life.
+const lastLines = (it, c) => outputTail(`${it.id}-tail`, (it.outputLines?.length ? it.outputLines : asLines(it.output)).slice(-4), c);
+
 export function tool(it, c) {
   const t = c.t;
   const d = it.detail ?? { type: "generic", tool: it.name };
@@ -295,9 +296,7 @@ export function tool(it, c) {
   let body = null;
   if (open) body = toolBody(it, d, c);
   else if (it.status === "running" && it.output) {
-    // Running: the output's last lines, so a long command shows life.
-    const lines = it.outputLines?.length ? it.outputLines.slice(-4) : asLines(it.output).slice(-4);
-    body = div().border_t_1().border_color(c.line).px(10).py(6).child(outputTail(`${it.id}-tail`, lines, c));
+    body = div().border_t_1().border_color(c.line).px(10).py(6).child(lastLines(it, c));
   }
   return v_flex().rounded(10).overflow_hidden().border_1()
     .border_color(it.status === "error" ? alpha(t.ansi1, 0.45) : t.border).bg(t.surface)
@@ -402,27 +401,32 @@ function toolBody(it, d, c) {
   return box.children(parts.map((x) => (padded.has(x) ? x : div().px(10).child(x))));
 }
 
-// A work group: one summary row; open, its cards (6 px apart). The running
-// group shows its live card; a finished one is closed unless it failed.
+// How long a command runs before its last lines show below a closed group.
+const TAIL_AFTER_S = 3;
+
+// A work group: one row, which says what Pi does now while the group is live, and then
+// sums up what it did. Open, its cards come below (6 px apart).
 function group(r, c) {
   const t = c.t;
-  const s = groupSummary(r.items);
+  const work = r.live ? currentWork(r.items, c.now) : null;
+  const s = work ? null : groupSummary(r.items);
   const open = c.groupOpen(r.id) ?? defaultOpen(r);
-  const members = groupCards(r, open);
+  const step = work?.step;
+  const tail = !open && step?.detail?.type === "bash" && step.status === "running" && step.output && work.secs >= TAIL_AFTER_S;
   const head = h_flex().id(`grp-${r.id}`).h(boxPx(30)).px(6).gap(7).items_center().rounded(8).cursor_pointer()
     .text_size(textPx(12.5)).text_color(t.muted).hover((x) => x.bg(t.hover).text_color(t.foreground))
     .on_click((_e, cx) => c.toggle(r.id, cx))
     .child(icon(open ? "chevron-down" : "chevron-right", 12).text_color(t.dim))
-    .child(div().min_w(0).truncate().child(s.text))
-    .when(s.ms != null && s.ms >= 1000 && !s.running, (e) => e.child(div().flex_none().text_size(textPx(11.5)).text_color(t.dim).child(duration(s.ms))))
-    .child(statusIcon(s.failed ? "error" : s.running ? "running" : "done", t, 12));
+    .child(div().min_w(0).truncate().child(work ? work.text : s.text))
+    .when(work?.secs > 0, (e) => e.child(div().flex_none().text_color(t.dim).child(`${step.kind === "thinking" ? "" : "· "}${work.secs}s`)))
+    .when(s?.ms >= 1000, (e) => e.child(div().flex_none().text_size(textPx(11.5)).text_color(t.dim).child(duration(s.ms))))
+    .child(statusIcon(work ? "running" : s.failed ? "error" : "done", t, 12));
   // Opening and closing animate the cards' height (main.js `groupAnim`):
   // an explicit height that changes once, with a native transition.
   const anim = c.groupAnim(r.id);
-  const shownMembers = anim?.target === "close" ? r.items : members;
-  let body = shownMembers.length
+  let body = open || anim?.target === "close"
     ? v_flex().id(`grp-cards-${r.id}`).flex_none().gap(SPACE.card).pt(SPACE.card).on_size_change((sz, cx) => c.groupMeasured(r.id, sz.height, cx))
-      .children(shownMembers.map((m) => (m.kind === "thinking" ? thinking(m, c) : tool(m, c))))
+      .children(r.items.map((m) => (m.kind === "thinking" ? thinking(m, c) : tool(m, c))))
     : null;
   if (body && anim) {
     const h = anim.step === 0 ? (anim.target === "open" ? 0 : anim.h ?? 0) : anim.target === "open" ? anim.h ?? 0 : 0;
@@ -431,10 +435,10 @@ function group(r, c) {
   }
   return v_flex()
     .child(head)
-    .children(body ? [body] : []);
+    .children(body ? [body] : tail ? [div().pl(25).pr(6).pb(4).child(lastLines(step, c))] : []);
 }
 
-// While Pi works: what it's doing now, at the bottom of the timeline.
+// While Pi works, or waits: what no live group says, at the bottom of the timeline.
 function activity(c) {
   const t = c.t;
   const a = c.activity;
@@ -443,8 +447,7 @@ function activity(c) {
     .child(a.waiting
       ? div().flex_none().w(8).h(8).rounded_full().bg(t.blocked).loop("opacity", { from: 0.35, to: 1, period: 1200 })
       : spinner(12, t.working))
-    .child(div().flex_none().child(a.text))
-    .when(a.since != null, (e) => e.child(div().flex_none().text_color(t.dim).child(`· ${secsSince(a.since, c)}s`)));
+    .child(div().flex_none().child(a.text));
 }
 
 function notice(it, c) {
