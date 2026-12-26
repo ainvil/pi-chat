@@ -325,6 +325,7 @@ type ToolDetail =
   | { type: "write"; path: string; bytes?: number }
   | { type: "search"; tool: string; query?: string; path?: string } // grep, find, ls
   | { type: "generic"; server?: string; tool: string }              // MCP (mcp__server__tool) and anything else
+  | { type: "question"; question: string; answer: string | null }   // an ended call of our ask_user; null: the person skipped it
   | { type: "proposal"; state: "open" | "starting" | "started" | "dismissed"; chat?: string; problem?: string;   // v3.17
       id: string; title: string; reason: string; folder: string; message: string };
 ```

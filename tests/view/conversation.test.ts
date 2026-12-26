@@ -28,8 +28,7 @@ test("tools: a group's time holds the wait of a call for the one before it", asy
 test("tools: a group in which a call failed is open from the start", async () => {
   const chat = await openChat({ items: [user("go"), tool("ls"), tool("make", { status: "error", detail: { type: "bash", command: "make", exitCode: 2 } })] });
   assert.match(chat.text, /Ran 2 commands.*make exit 2/);
-  const marks = (icon: string) => chat.screen.all((el) => el.type === "svg" && el.args[0].endsWith(`/${icon}.svg`)).length;
-  assert.deepEqual([marks("x"), marks("check")], [2, 0], "the group and the call that failed have a ✕, and the finished call has no mark");
+  assert.deepEqual([chat.marks("x"), chat.marks("check")], [2, 0], "the group and the call that failed have a ✕, and the finished call has no mark");
   await chat.click("Ran 2 commands");
   await pass(300);
   assert.doesNotMatch(chat.text, /exit 2/);

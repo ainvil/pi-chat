@@ -31,6 +31,7 @@ export type ToolDetail =
   | { type: "write"; path: string; bytes?: number }
   | { type: "search"; tool: string; query?: string; path?: string }
   | { type: "generic"; server?: string; tool: string }
+  | { type: "question"; question: string; answer: string | null }
   | ProposalDetail;
 
 /**

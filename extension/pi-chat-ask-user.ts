@@ -44,8 +44,12 @@ export default function askUser(pi: ExtensionAPI) {
         let answer;
         if (choice === other) answer = await ctx.ui.input(`Your answer\n${question}`, undefined, { signal });
         else if (choice !== undefined) answer = labels[rows.indexOf(choice)];
-        if (!answer?.trim()) throw new Error("No answer. Do not assume a choice or reopen the dialog.");
-        return { content: [{ type: "text", text: answer }], details: {} };
+        if (signal?.aborted) throw new Error("The run was stopped before the user answered.");
+        // The chat draws a card from the details. A skipped question isn't a failure, so it doesn't throw.
+        if (!answer?.trim()) {
+          return { content: [{ type: "text", text: "No answer. Do not assume a choice or reopen the dialog." }], details: { question, answer: null } };
+        }
+        return { content: [{ type: "text", text: answer }], details: { question, answer } };
       },
     });
   });

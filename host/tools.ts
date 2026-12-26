@@ -123,8 +123,19 @@ function exitCode(result: unknown, isError: boolean, output: string): number | n
   return isError ? null : 0;
 }
 
-/** Updates a tool card's detail from the tool's native result: the exit code for shells, the real patch for edits, the proposed chat. */
+/**
+ * The question and the answer in a result of extension/pi-chat-ask-user.ts, where null means that the person skipped it.
+ * The `ask_user` of another extension has a result of another shape, and its card stays generic.
+ */
+function questionOf(result: unknown): ToolDetail | null {
+  const d = (result as Rec | null | undefined)?.details;
+  if (typeof d?.question !== "string" || (d.answer !== null && typeof d.answer !== "string")) return null;
+  return { type: "question", question: d.question, answer: d.answer };
+}
+
+/** Updates a tool card's detail from the tool's native result: the exit code for shells, the real patch for edits, a question's answer, the proposed chat. */
 export function applyResult(detail: ToolDetail, result: unknown, isError: boolean, output: string): ToolDetail {
+  if (detail.type === "generic" && detail.tool === "ask_user" && !isError) return questionOf(result) ?? detail;
   if (detail.type === "generic" && detail.tool === "propose_chat" && !isError) {
     const proposal = proposalOf(result);
     if (proposal) return { type: "proposal", state: "open", ...proposal };

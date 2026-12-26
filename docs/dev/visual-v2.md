@@ -118,6 +118,7 @@ keyed, ANSI-to-theme, compact, and never in the way.
 - **Work groups** (Orca `work-runs`, T3 `TimelineWorkGroupRows`, and the user's own pi-declutter):
   - consecutive tool cards and thinking inside one assistant response fold into one row, e.g. `Ran 3 commands · read 2 files · edited 1 file · 14s`, with a status icon while a call runs or if one failed;
   - click to expand the cards;
+  - a question that the model asked with `ask_user` is a card of its own, never in a group: the question, and below it the answer or "Skipped". While the question is open, only its dialog shows it;
   - while Pi works in the group, its row says what Pi does now, in one line: `Running npm test · 8s`, `Reading rows.js`, `Thinking… 8s`, and `Working` between two steps.
     - If several tools run at once, it names the one that started last.
     - The row turns into the summary, with the same id and height, once Pi writes its answer or the run ends.

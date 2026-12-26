@@ -1552,11 +1552,12 @@ export class Chat {
     const isFor = (t: Returned) => view !== undefined && this.editorTexts.recipient(t.view) === view;
     this.returnToComposer(texts.filter((t) => !isFor(t)));
     this.publishQueue();
-    this.clearDialogs(true);
+    // Before the dialogs' cancels: a tool that waits on one then knows that the run was stopped, not its question skipped.
     if (this.busy || this.expectRun > 0) {
       this.runAborted = true;
       this.adapter.abort();
     }
+    this.clearDialogs(true);
     return { restored: texts.filter(isFor).map((t) => t.text) };
   }
 

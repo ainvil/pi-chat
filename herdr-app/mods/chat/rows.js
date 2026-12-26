@@ -1,10 +1,11 @@
 // Timeline items → the rows the timeline draws (visual-v2.md §5, §6):
 // - consecutive tool and thinking items of one response fold into a work
 //   group (`g-<first id>`); a lone one is a row of its own once the work is done,
-//   and so is each chat that the agent proposed, which waits for a click;
+//   and so are each chat that the agent proposed, which waits for a click, and each
+//   question that the model asked, once it is over;
 // - while Pi works, the group it works in is `live`: its row says what Pi does now;
 // - assistant messages that only carried tool calls (no text) are hidden,
-//   and so are info notifies (the toast says it);
+//   and so are info notifies (the toast says it), and a question still open (its dialog shows it);
 // - the last assistant row of a finished run carries the run's footer
 //   (model · time · tokens · cost), or a footer row follows the run: `run` has the
 //   ids of its rows, which are `footed`, since it shows while the pointer is over any of them;
@@ -20,10 +21,12 @@ export function visible(it) {
     return it.stopReason === "aborted" || it.stopReason === "length" || it.stopReason === "error";
   }
   if (it.kind === "notice" && it.source === "notify" && it.level === "info") return false;
+  // Also another extension's tool of that name: until it ends, nothing tells the two apart. The row of the current work then says "Working".
+  if (it.kind === "tool" && it.name === "ask_user" && atWork(it)) return false;
   return true;
 }
 
-const isWork = (it) => it.kind === "thinking" || (it.kind === "tool" && it.detail?.type !== "proposal");
+const isWork = (it) => it.kind === "thinking" || (it.kind === "tool" && it.detail?.type !== "question" && it.detail?.type !== "proposal");
 
 // A work group's open state when the person hasn't chosen: open when a step
 // failed (the cards say what), else closed. A live one stays closed: Pi often

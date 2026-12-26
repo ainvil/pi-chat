@@ -438,6 +438,7 @@ test("real pi: an image reaches the model, and the card shows an image that the 
 
 test("real pi: ask_user returns the label, a typed answer or no answer, and the model continues", real, async () => {
   const h = await start("ask-user", {}, { piArgs: [...PI_ARGS, ...extension("extension", "pi-chat-ask-user.ts")] });
+  let sessionFile: string, before: unknown[];
   try {
     const c = h.client;
     const question = "Which branch should I build?";
@@ -459,6 +460,8 @@ test("real pi: ask_user returns the label, a typed answer or no answer, and the 
       const tool = h.items("tool").at(-1);
       if (expected === null) assert.match(tool.output, /No answer/);
       else assert.equal(tool.output, expected);
+      assert.equal(tool.status, "done");
+      assert.deepEqual(tool.detail, { type: "question", question, answer: expected });
       assert.equal(h.items("assistant").at(-1).text, "Done.");
     }
     const next = step("ask_user", { question: "Which branch should I test?", options });
@@ -478,9 +481,24 @@ test("real pi: ask_user returns the label, a typed answer or no answer, and the 
     ] as const) {
       await ask(h, step("ask_user", { question, options: [options[0], { label }] }));
       assert.match(h.items("tool").at(-1).output, error);
+      assert.equal(h.items("tool").at(-1).status, "error");
     }
+
+    await c.req("send", { text });
+    await c.waitFor((x) => x.state.dialog?.method === "select", 10_000, "a question to stop at");
+    await c.req("abort");
+    await c.waitFor(idle, 10_000, "the end of the stopped run");
+    assert.equal(h.items("tool").at(-1).status, "error", "a stopped run is not a skipped question");
+    sessionFile = c.state.sessionFile;
+    before = h.items("tool").map((t) => [t.status, t.detail]);
   } finally {
     await h.stop();
+  }
+  const again = await start("ask-user-again", {}, { dir: h.dir, session: sessionFile });
+  try {
+    assert.deepEqual(again.items("tool").map((t) => [t.status, t.detail]), before, "a chat that reopens the session shows the same");
+  } finally {
+    await again.stop();
   }
 });
 

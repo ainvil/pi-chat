@@ -310,6 +310,11 @@ export class Chat {
     return this.screen.text;
   }
 
+  /** How often an icon of the chat's own is drawn. */
+  marks(icon: string): number {
+    return this.screen.all((el) => el.type === "svg" && el.args[0].endsWith(`/${icon}.svg`)).length;
+  }
+
   /** What is typed in the composer. */
   get typed(): string {
     return this.view.composer.value;
