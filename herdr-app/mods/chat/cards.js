@@ -1,24 +1,22 @@
 // Timeline rows → elements: user bubbles, assistant prose and rich blocks,
 // thinking, tool cards (bash, read, edit diff, write, search, generic),
-// questions, work groups, notices, the turn footer, the hover action row and the live
+// questions, proposed chats, work groups, notices, the turn footer, the hover action row and the live
 // activity line (visual-v2.md §2, §3, §5, §6).
 //
 // `c` is the render context from main.js: theme `t`, `mono`, sets/maps of
 // UI state (`expanded`, `full`), the column width `colW`, and the actions
-// (toggle, more, copy, copied, enlarge, svgSize, copies, openFile, openLink, editResend, quote (quote.js),
+// (toggle, more, control, copy, copied, enlarge, svgSize, copies, openFile, openLink, editResend, quote (quote.js),
 // hover, setHover, svgHover, setSvgHover, groupOpen, modelName, now), and
 // traceThumb, debug only: the box each thumbnail is drawn at (the dump's thumbsSeen);
 // traceActions, debug only: the buttons the hovered message shows (the dump's hoverActions).
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { absTime, alpha, baseName, count, duration, fileChip, icon, money, plural, relTime, shortPath, skillsOf, spinner, thumbnail, typedText } from "./util.js";
+import { absTime, alpha, baseName, count, duration, fileChip, icon, money, plural, relTime, secsSince, shortPath, skillsOf, soft, spinner, thumbnail, typedText } from "./util.js";
 import { blocks, copyButton, diffView, markdown, outputTail, prose, textDiff } from "./rich.js";
-import { defaultOpen, groupCards, groupSummary } from "./rows.js";
+import { currentWork, defaultOpen, groupSummary } from "./rows.js";
 import { SPACE } from "./space.js";
 import { boxPx, textPx } from "./sizes.js";
-
-const secsSince = (ts, c) => Math.max(0, Math.floor((c.now - ts) / 1000));
 
 function mono(text, c, color, size = 12) {
   return div().font_family(c.mono).text_size(textPx(size)).line_height(`${boxPx(18)}px`).text_color(color ?? c.t.muted).child(text);
@@ -33,9 +31,17 @@ export function row(r, c) {
   return div().pt(r.gap ?? 0).child(rowBody(r, c));
 }
 
+const MESSAGE = new Set(["user", "assistant"]);
+
 function rowBody(r, c) {
+  // Messages take the hover themselves. The run's other rows do it for the footer row after them.
+  if (r.footed && !MESSAGE.has(r.item?.kind)) return hoverable(div(), r, c).child(plainRow(r, c));
+  return plainRow(r, c);
+}
+
+function plainRow(r, c) {
   if (r.kind === "group") return group(r, c);
-  if (r.kind === "footer") return actions(null, r.footer, c);
+  if (r.kind === "footer") return hoverable(div(), r, c).child(actions(r, r.footer, c));
   if (r.kind === "activity") return activity(c);
   return item(r.item, c, r.footer, r.slot);
 }
@@ -71,16 +77,17 @@ function images(paths, sizes, owner, c) {
   }));
 }
 
-// Under a message: when it was, copy, and edit and resend (the person's own messages only:
-// not a report card, another agent's). Fades in on hover; the run's footer, when given, stays.
+// Under a message: the run's footer, when it was, copy, and edit and resend (the person's own messages only:
+// not a report card, another agent's). It fades in on hover. A footer row of its own (rows.js) has only the footer.
 function actions(it, footer, c, { align = "start", text = null } = {}) {
   const t = c.t;
-  const on = it && c.hover === it.id;
-  const editable = it?.kind === "user" && !it.from;
-  if (on) c.traceActions(it.id, editable ? ["copy", "edit"] : ["copy"]);
+  const on = c.hover === it.id || Boolean(it.run?.includes(c.hover)), message = it.kind !== "footer";
+  const editable = it.kind === "user" && !it.from;
+  if (on && message) c.traceActions(it.id, editable ? ["copy", "edit"] : ["copy"]);
   const btn = (id, ic, tip, fn) => h_flex().id(id).h(boxPx(22)).w(boxPx(24)).items_center().justify_center().rounded(6).cursor_pointer()
     .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(tip).on_click(fn).child(icon(ic, 12.5));
-  const acts = it ? h_flex().gap(2).items_center().opacity(on ? 1 : 0).transition("opacity", { duration: 120, easing: "ease-out" })
+  const fade = (el) => el.opacity(on ? 1 : 0).transition("opacity", { duration: 120, easing: "ease-out" });
+  const acts = message ? fade(h_flex().gap(2).items_center())
     .child(div().id(`ts-${it.id}`).px(4).text_size(textPx(11)).text_color(t.dim).tooltip(absTime(it.ts)).child(relTime(it.ts, c.now)))
     .when(on, (e) => e.child(copyButton(`msg:${it.id}`, text ?? it.text ?? "", c, { size: 12.5 }))
       .when(editable, (x) => x.child(btn(`edit-${it.id}`, "pencil", "Edit and resend", (_e, cx) => c.editResend(it, cx)))))
@@ -94,7 +101,7 @@ function actions(it, footer, c, { align = "start", text = null } = {}) {
     if (footer.cost != null && c.showCost !== false) parts.push(money(footer.cost));
     const tip = [`in ${count(footer.input)} · out ${count(footer.output)}`, footer.cache ? `cache ${count(footer.cache)}` : null]
       .filter(Boolean).join(" · ");
-    foot = div().id(`foot-${it?.id ?? "run"}`).text_size(textPx(11)).text_color(t.dim).tooltip(tip).child(parts.join(" · "));
+    foot = fade(div().id(`foot-${it.id}`)).text_size(textPx(11)).text_color(t.dim).tooltip(tip).child(parts.join(" · "));
   }
   return h_flex().h(SPACE.slot).gap(8).items_center().when(align === "end", (e) => e.justify_end())
     .children(foot ? [foot] : []).children(acts ? [acts] : []);
@@ -182,7 +189,7 @@ function report(it, c) {
   const acts = h_flex().id(`report-acts-${it.id}`).flex_none().on_click((_e, cx) => cx.stop_propagation()).child(actions(it, null, c, { text: typedText(it) }));
   const pics = images(it.imagePaths, it.imageSizes, it.id, c);
   return hoverable(v_flex(), it, c)
-    .child(v_flex().id(`report-${it.id}`).w_full().rounded(10).border_1().border_color(t.border).bg(t.surface).overflow_hidden()
+    .child(v_flex().id(`report-${it.id}`).w_full().rounded(12).bg(soft(t)).overflow_hidden()
       .child(h_flex().id(`report-head-${it.id}`).h(boxPx(30)).px(10).gap(7).items_center().text_size(textPx(12)).text_color(t.muted)
         .when(long, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => c.toggle(`report:${it.id}`, cx)))
         .child(icon("corner-up-right", 12).text_color(t.dim))
@@ -191,7 +198,7 @@ function report(it, c) {
         .child(acts)
         .when(long, (e) => e.child(h_flex().flex_none().gap(4).items_center().text_size(textPx(11.5)).text_color(t.dim)
           .child(open ? "Fold" : plural(lines.length, "line")).child(icon(open ? "chevron-up" : "chevron-down", 11)))))
-      .child(v_flex().border_t_1().border_color(c.line).px(12).py(8).gap(6).text_size(textPx(13.5)).line_height(`${boxPx(20)}px`)
+      .child(v_flex().px(12).pt(4).pb(8).gap(6).text_size(textPx(13.5)).line_height(`${boxPx(20)}px`)
         .when(skills.length > 0, (e) => e.child(skillPills(it, c)).children(skillBodies(it, c)))
         // One TextView per paragraph, like an answer: a single one thousands of px tall flickers while it scrolls.
         .when(Boolean(text) || !skills.length, (e) => e.child(markdown(`rp-${it.id}-${open ? 1 : 0}`, shown || " ", c.openLink)))
@@ -223,7 +230,7 @@ function assistant(it, c, footer, slot) {
 export function thinking(it, c) {
   const t = c.t;
   const open = c.expanded.has(it.id);
-  const secs = it.streaming ? secsSince(it.ts, c) : null;
+  const secs = it.streaming ? secsSince(it.ts, c.now) : null;
   const label = it.streaming ? "Thinking…" : it.durationMs != null ? `Thought for ${duration(Math.max(1000, it.durationMs)).replace(/\.\d+s$/, "s")}` : "Thought";
   return v_flex()
     .child(h_flex().id(`think-${it.id}`).h(boxPx(28)).gap(6).items_center().rounded(6).px(4).cursor_pointer().text_size(textPx(12.5)).text_color(t.dim)
@@ -240,10 +247,11 @@ export function thinking(it, c) {
 const TOOL_ICON = { bash: "terminal", read: "file-text", edit: "pencil", write: "file-plus", search: "search", generic: "wrench" };
 const VERB = { read: "Read", edit: "Edit", write: "Write" };
 
+// A finished call or group has none.
 export function statusIcon(status, t, size = 13) {
   if (status === "running" || status === "pending") return spinner(size - 1, t.working);
   if (status === "error") return icon("x", size).text_color(t.ansi1);
-  return icon("check", size).text_color(t.ansi2);
+  return null;
 }
 
 function chip(text, color, t) {
@@ -261,48 +269,94 @@ export function lineOf(d) {
 // "mcp server · tool".
 function toolTitle(it, d, c) {
   const t = c.t;
+  const color = it.status === "error" ? t.ansi1 : t.muted;
   if (VERB[d.type] && d.path) {
     const rest = (it.title ?? "").replace(/^\S+\s+/, "").slice(String(d.path).length);
     const shown = shortPath(d.path, c.cwd);
     return h_flex().flex_1().min_w(0).gap(6).items_center()
-      .child(div().flex_none().text_size(textPx(12.5)).text_color(t.muted).child(VERB[d.type]))
-      .child(div().id(`path-${it.id}`).min_w(0).truncate().font_family(c.mono).text_size(textPx(12.5)).text_color(t.foreground).cursor_pointer()
+      .child(div().flex_none().text_size(textPx(12)).text_color(color).child(VERB[d.type]))
+      .child(div().id(`path-${it.id}`).min_w(0).truncate().font_family(c.mono).text_size(textPx(12)).text_color(color).cursor_pointer()
         .hover((s) => s.text_color(t.accent).text_decoration_1()).tooltip(`Open ${shown}`)
         .on_click((_e, cx) => { cx.stop_propagation(); c.openFile(d.path, lineOf(d), cx); })
         .child(shown))
       .when(Boolean(rest) && !/^\s*$/.test(rest), (e) => e.child(div().flex_none().font_family(c.mono).text_size(textPx(12)).text_color(t.dim).child(rest.trim())));
   } else {
-    return div().flex_1().min_w(0).truncate().font_family(c.mono).text_size(textPx(12.5)).text_color(t.foreground).child(it.title || it.name);
+    return div().flex_1().min_w(0).truncate().font_family(c.mono).text_size(textPx(12)).text_color(color).child(it.title || it.name);
   }
 }
+
+// The last lines of a running call's output, so a long command shows life.
+const lastLines = (it, c) => outputTail(`${it.id}-tail`, (it.outputLines?.length ? it.outputLines : asLines(it.output)).slice(-4), c);
 
 export function tool(it, c) {
   const t = c.t;
   const d = it.detail ?? { type: "generic", tool: it.name };
   if (d.type === "question") return question(d, c);
+  if (d.type === "proposal") return proposal(it, d, c);
   const open = c.expanded.has(it.id);
   const title = toolTitle(it, d, c);
   const added = d.added ?? null, removed = d.removed ?? null;
-  const head = h_flex().id(`tool-${it.id}`).h(boxPx(34)).px(10).gap(8).items_center().cursor_pointer()
+  const head = h_flex().id(`tool-${it.id}`).h(boxPx(30)).px(6).gap(8).items_center().rounded(8).cursor_pointer()
     .hover((s) => s.bg(t.hover)).on_click((_e, cx) => c.toggle(it.id, cx))
-    .child(icon(TOOL_ICON[d.type] ?? "wrench", 13).text_color(t.dim))
+    .child(icon(TOOL_ICON[d.type] ?? "wrench", 13).text_color(it.status === "error" ? t.ansi1 : t.dim))
     .child(title)
     .when(d.type === "edit" && (added != null || removed != null), (e) => e.child(h_flex().flex_none().gap(6).font_family(c.mono).text_size(textPx(11.5))
       .child(div().text_color(t.ansi2).child(`+${added ?? 0}`)).child(div().text_color(t.ansi1).child(`−${removed ?? 0}`))))
     .when(d.type === "bash" && d.exitCode != null && d.exitCode !== 0, (e) => e.child(chip(`exit ${d.exitCode}`, t.ansi1, t)))
     .when(it.durationMs != null && it.durationMs >= 100, (e) => e.child(div().flex_none().text_size(textPx(11)).text_color(t.dim).child(duration(it.durationMs))))
-    .child(statusIcon(it.status, t));
+    .children([statusIcon(it.status, t)].filter(Boolean));
   let body = null;
   if (open) body = toolBody(it, d, c);
   else if (it.status === "running" && it.output) {
     // Running: the output's last lines, so a long command shows life.
-    const lines = it.outputLines?.length ? it.outputLines.slice(-4) : asLines(it.output).slice(-4);
-    body = div().border_t_1().border_color(c.line).px(10).py(6).child(outputTail(`${it.id}-tail`, lines, c));
+    body = div().px(10).py(6).child(lastLines(it, c));
   }
-  return v_flex().rounded(10).overflow_hidden().border_1()
-    .border_color(it.status === "error" ? alpha(t.ansi1, 0.45) : t.border).bg(t.surface)
-    .child(head).children(body ? [body] : [])
-    .children(it.images?.length ? [div().px(10).pb(10).child(images(it.images, it.imageSizes, it.id, c))] : []);
+  // Below the line, from where its title starts: the head's padding, its icon and the gap after it.
+  const below = () => div().ml(6 + textPx(13) + 8);
+  return v_flex()
+    .child(head).children(body ? [below().mt(2).mb(6).rounded(12).overflow_hidden().bg(soft(t)).child(body)] : [])
+    .children(it.images?.length ? [below().mt(2).mb(6).child(images(it.images, it.imageSizes, it.id, c))] : []);
+}
+
+// A chat that the agent proposed (protocol.md v3.17): its title, the reason, the first message once opened,
+// and Start and Dismiss. Once started, a click on the card goes to the new chat. Once dismissed, it is one dim line.
+function proposal(it, d, c) {
+  const t = c.t;
+  const key = `proposal:${it.id}`;
+  const open = c.expanded.has(key);
+  const message = () => v_flex().id(`proposal-message-${it.id}`).gap(4).pl(10).border_l_1().border_color(t.border).on_click((_e, cx) => cx.stop_propagation())
+    .child(h_flex().gap(8).items_center().text_size(textPx(11.5)).text_color(t.dim)
+      .child(div().flex_1().min_w(0).truncate().child(shortPath(d.folder, c.cwd)))
+      .child(copyButton(`proposal:${it.id}`, d.message, c, { label: "Copy message" })))
+    .child(div().text_size(textPx(13)).line_height(`${boxPx(20)}px`).text_color(t.muted).child(markdown(`pm-${it.id}`, d.message, c.openLink)));
+  if (d.state === "dismissed") {
+    return v_flex().gap(6)
+      .child(h_flex().id(`proposal-${it.id}`).h(boxPx(22)).px(4).gap(6).items_center().rounded(6).cursor_pointer().text_size(textPx(12)).text_color(t.dim)
+        .hover((s) => s.bg(t.hover)).on_click((_e, cx) => c.toggle(key, cx))
+        .child(icon("message", 12)).child(div().min_w(0).truncate().child(`Dismissed: ${d.title}`)))
+      .children(open ? [message()] : []);
+  }
+  const button = (id, label, primary, what) => h_flex().id(`proposal-${id}-${it.id}`).flex_none().h(boxPx(26)).px(12).items_center().rounded(6).cursor_pointer()
+    .border_1().border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.raised).text_color(primary ? t.solid_foreground : t.foreground)
+    .text_size(textPx(12)).font_medium().hover((s) => s.opacity(0.85)).on_click((_e, cx) => { cx.stop_propagation(); c.control(what, cx); }).child(label);
+  const status = (mark, text) => h_flex().gap(6).items_center().text_size(textPx(12)).text_color(t.muted).child(mark).child(text);
+  const started = d.state === "started";
+  // An open card with a problem: the host can't read whether the person has chosen already.
+  const foot = d.state === "open"
+    ? !d.problem && h_flex().gap(8).child(button("start", "Start", true, `proposal:start:${it.id}`)).child(button("dismiss", "Dismiss", false, `proposal:dismiss:${it.id}`))
+    : started ? status(icon("check", 13).text_color(t.ansi2), "Started") : status(spinner(12, t.working), "Starting…");
+  return v_flex().id(`proposal-${it.id}`).w_full().px(12).py(10).gap(8).rounded(10).border_1().border_color(t.border).bg(t.surface)
+    .when(started, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)).tooltip("Go to the new chat").on_click((_e, cx) => c.control(`proposal:go:${it.id}`, cx)))
+    .child(h_flex().gap(8).items_center().child(icon("message", 13).text_color(t.dim))
+      .child(div().flex_1().min_w(0).text_size(textPx(13.5)).font_medium().text_color(t.foreground).child(d.title)))
+    .child(div().text_size(textPx(13)).line_height(`${boxPx(19)}px`).text_color(t.muted).child(d.reason))
+    .child(h_flex().child(h_flex().id(`proposal-more-${it.id}`).flex_none().gap(5).items_center().rounded(6).cursor_pointer().text_size(textPx(12)).text_color(t.dim)
+      .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => { cx.stop_propagation(); c.toggle(key, cx); })
+      .child(icon(open ? "chevron-down" : "chevron-right", 12)).child("First message")))
+    .children(open ? [message()] : [])
+    .children(d.problem ? [h_flex().gap(6).items_start().text_size(textPx(12)).text_color(t.blocked)
+      .child(div().pt(2).child(icon("alert", 12))).child(div().flex_1().min_w(0).child(started ? `${d.problem} The message is still on this card.` : d.problem))] : [])
+    .children(foot ? [foot] : []);
 }
 
 // A question that the model asked, and what the person answered (null: they skipped it). As plain text, like its dialog.
@@ -320,7 +374,7 @@ function question(d, c) {
 function commandLine(command, c) {
   const t = c.t;
   return h_flex().gap(8).font_family(c.mono).text_size(textPx(12.5)).line_height(`${boxPx(19)}px`)
-    .child(div().flex_none().text_color(t.dim).child("$")).child(div().flex_1().min_w(0).text_color(t.foreground).child(command ?? ""));
+    .child(div().flex_none().text_color(t.dim).child("$")).child(div().flex_1().min_w(0).text_color(t.muted).child(command ?? ""));
 }
 
 // What an open tool card shows as output (null: none, or its diff): the lines, the
@@ -340,9 +394,9 @@ function toolBody(it, d, c) {
   const fullText = c.full.get(it.id);
   const out = fullText ?? it.output ?? "";
   const truncated = it.outputTruncated && fullText == null;
-  // The card's side padding is each part's: the output's is inside its selectable box
+  // The box's side padding is each part's: the output's is inside its selectable box
   // (codeview.js OutputView), so a press just left of the text selects from its start.
-  const box = v_flex().border_t_1().border_color(c.line).py(8).gap(8).max_w_full();
+  const box = v_flex().py(8).gap(8).max_w_full();
   const parts = [], padded = new Set();
   if (d.type === "bash") {
     parts.push(commandLine(d.command, c));
@@ -372,27 +426,32 @@ function toolBody(it, d, c) {
   return box.children(parts.map((x) => (padded.has(x) ? x : div().px(10).child(x))));
 }
 
-// A work group: one summary row; open, its cards (6 px apart). The running
-// group shows its live card; a finished one is closed unless it failed.
+// How long a command runs before its last lines show below a closed group.
+const TAIL_AFTER_S = 3;
+
+// A work group: one row, which says what Pi does now while the group is live, and then
+// sums up what it did. Open, its cards come below.
 function group(r, c) {
   const t = c.t;
-  const s = groupSummary(r.items);
+  const work = r.live ? currentWork(r.items, c.now) : null;
+  const s = work ? null : groupSummary(r.items);
   const open = c.groupOpen(r.id) ?? defaultOpen(r);
-  const members = groupCards(r, open);
+  const step = work?.step;
+  const tail = !open && step?.detail?.type === "bash" && step.status === "running" && step.output && work.secs >= TAIL_AFTER_S;
   const head = h_flex().id(`grp-${r.id}`).h(boxPx(30)).px(6).gap(7).items_center().rounded(8).cursor_pointer()
     .text_size(textPx(12.5)).text_color(t.muted).hover((x) => x.bg(t.hover).text_color(t.foreground))
     .on_click((_e, cx) => c.toggle(r.id, cx))
     .child(icon(open ? "chevron-down" : "chevron-right", 12).text_color(t.dim))
-    .child(div().min_w(0).truncate().child(s.text))
-    .when(s.ms != null && s.ms >= 1000 && !s.running, (e) => e.child(div().flex_none().text_size(textPx(11.5)).text_color(t.dim).child(duration(s.ms))))
-    .child(statusIcon(s.failed ? "error" : s.running ? "running" : "done", t, 12));
+    .child(div().min_w(0).truncate().child(work ? work.text : s.text))
+    .when(work?.secs > 0, (e) => e.child(div().flex_none().text_color(t.dim).child(`${step.kind === "thinking" ? "" : "· "}${work.secs}s`)))
+    .when(s?.ms >= 1000, (e) => e.child(div().flex_none().text_size(textPx(11.5)).text_color(t.dim).child(duration(s.ms))))
+    .children([statusIcon(work ? "running" : s.failed ? "error" : "done", t, 12)].filter(Boolean));
   // Opening and closing animate the cards' height (main.js `groupAnim`):
   // an explicit height that changes once, with a native transition.
   const anim = c.groupAnim(r.id);
-  const shownMembers = anim?.target === "close" ? r.items : members;
-  let body = shownMembers.length
+  let body = open || anim?.target === "close"
     ? v_flex().id(`grp-cards-${r.id}`).flex_none().gap(SPACE.card).pt(SPACE.card).on_size_change((sz, cx) => c.groupMeasured(r.id, sz.height, cx))
-      .children(shownMembers.map((m) => (m.kind === "thinking" ? thinking(m, c) : tool(m, c))))
+      .children(r.items.map((m) => (m.kind === "thinking" ? thinking(m, c) : tool(m, c))))
     : null;
   if (body && anim) {
     const h = anim.step === 0 ? (anim.target === "open" ? 0 : anim.h ?? 0) : anim.target === "open" ? anim.h ?? 0 : 0;
@@ -401,10 +460,10 @@ function group(r, c) {
   }
   return v_flex()
     .child(head)
-    .children(body ? [body] : []);
+    .children(body ? [body] : tail ? [div().pl(25).pr(6).pb(4).child(lastLines(step, c))] : []);
 }
 
-// While Pi works: what it's doing now, at the bottom of the timeline.
+// While Pi works, or waits: what no live group says, at the bottom of the timeline.
 function activity(c) {
   const t = c.t;
   const a = c.activity;
@@ -413,8 +472,7 @@ function activity(c) {
     .child(a.waiting
       ? div().flex_none().w(8).h(8).rounded_full().bg(t.blocked).loop("opacity", { from: 0.35, to: 1, period: 1200 })
       : spinner(12, t.working))
-    .child(div().flex_none().child(a.text))
-    .when(a.since != null, (e) => e.child(div().flex_none().text_color(t.dim).child(`· ${secsSince(a.since, c)}s`)));
+    .child(div().flex_none().child(a.text));
 }
 
 function notice(it, c) {
@@ -432,7 +490,7 @@ function spansOrText(it, c, base) {
 function custom(it, c) {
   const t = c.t;
   return v_flex()
-    .child(v_flex().gap(4).px(12).py(8).rounded(10).border_1().border_color(t.border)
+    .child(v_flex().gap(4).px(12).py(8).rounded(12).bg(soft(t))
       .child(div().text_size(textPx(11)).text_color(t.dim).child(it.customType ?? "message"))
       .child(div().text_size(textPx(13.5)).child(prose(`cu-${it.id}`, it.text || " ", c.openLink))));
 }

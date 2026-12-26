@@ -26,14 +26,14 @@ FAKE_PI_SCENARIO=tests/fake-pi/scenarios/tools.json \
 - `FAKE_PI_LOG=<file>`: appends every command fake-pi receives, one JSON per line, after a first `{"type":"_start", pid, ppid, argv, env: {HERDR_CHAT_HOST, HC_TERMINAL_ID}, cwd}` line (`ppid`: the host that started it). Fake-pi appends a last `{"type":"_exit", pid}` line as it exits, unless a signal kills it. Use the log to assert what the host sent, such as `clear_queue` before `abort`.
 
 Like Pi, fake-pi persists messages to its session file (a session header,
-then `message` entries, plus `session_info`, `model_change` and
-`thinking_level_change`). So a restarted fake-pi with `--session` resumes the
-conversation, and `get_messages` returns it.
+then `message` entries, plus `session_info`, `model_change`,
+`thinking_level_change` and, for the `compact` command, `compaction`). So a restarted fake-pi with `--session` resumes the
+conversation, and `get_entries` returns it.
 
 ## Commands it answers
 
 `prompt` (with `images` and `streamingBehavior`), `steer`, `follow_up`,
-`abort`, `clear_queue`, `get_state`, `get_messages`, `get_commands`,
+`abort`, `clear_queue`, `get_state`, `get_entries`, `get_messages`, `get_commands`,
 `get_available_models`, `set_model`, `get_available_thinking_levels`,
 `set_thinking_level`,
 `get_session_stats`, `compact`, `new_session`, `switch_session`,
@@ -78,7 +78,7 @@ Behaviour that mirrors Pi 1.5:
   "sessions": {"/abs/path.jsonl": {"history": [...], "name": "x"}},  // extra sessions for switch_session
   "startup": [Step, ...],                   // runs at start
   "startupBlocksStdin": false,              // true: stdin is read only after "startup" ends (Pi runs session_start first)
-  "historyDelayMs": 0,                      // get_messages answers after this long (not scaled): a long session being read
+  "historyDelayMs": 0,                      // get_entries answers after this long (not scaled): a long session being read
   "exitDelayMs": 0,                         // fake-pi exits this long after its stdin closes (not scaled), as when an extension's session_shutdown handler is slow
   "timers": [{"after": 300, "steps": [Step, ...]}],  // after startup; use {"run": [...]} for an autonomous run
   "sessionShutdown": [Step, ...],           // what the old session's extensions do as new_session, switch_session or fork ends them
@@ -162,6 +162,6 @@ sent, `out` is what Pi wrote.
 
 - `out` records before the first gating command play at start, with their original gaps divided by `FAKE_PI_SPEED`.
 - Gating commands (`prompt`, `steer`, `follow_up`, `abort`, `extension_ui_response`, `compact`, `new_session`, `switch_session`, `set_model`, `set_thinking_level`, `set_session_name`): playback stops at each recorded one until the client sends a command of the same type. Then the records after it play. The response to it carries the client's `id`.
-- Query commands (`get_state`, `get_messages`, `get_commands`, `get_session_stats`, …) are answered at once from the recording: the latest recorded answer at the current playback position, with the client's `id`. Their recorded responses are skipped during playback. If a recording has no answer to `get_available_thinking_levels`, the fake works it out from the recorded model.
+- Query commands (`get_state`, `get_messages`, `get_commands`, `get_session_stats`, …) are answered at once from the recording: the latest recorded answer at the current playback position, with the client's `id`. Their recorded responses are skipped during playback. If a recording has no answer to `get_available_thinking_levels`, the fake works it out from the recorded model. If it has no answer to `get_entries`, the fake makes the entries from the recorded messages.
 - Dialog ids are the recorded ones, so answering the replayed `extension_ui_request` by its id works.
 - The recorded session folder, `/tmp/pi-fixture/sessions`, becomes the `--session-dir` that `fake-pi` got. Two test runs at the same time then don't share a session's lock.

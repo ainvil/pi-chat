@@ -48,6 +48,16 @@ test("tool cards: the args grow with each piece the model writes, until the call
   assert.equal(card().args, JSON.stringify(args, null, 2));
 });
 
+test("tool cards: a call began when it ran, not when the model wrote it or while it waited for another", () => {
+  const tl = new Timeline("/w");
+  const card = () => tl.items.find((i) => i.kind === "tool") as ToolItem;
+  tl.apply({ type: "tool_call", index: 0, callId: "c1", name: "bash", args: { command: "make" } }, 1_000);
+  assert.deepEqual([card().ts, card().startedAt], [1_000, undefined]);
+  tl.apply({ type: "tool_started", callId: "c1", name: "bash" }, 21_000);
+  tl.apply({ type: "tool_progress", callId: "c1", name: "bash", output: "cc\n" }, 22_000);
+  assert.deepEqual([card().ts, card().startedAt], [1_000, 21_000]);
+});
+
 test("tool cards: the partial args stop growing at the args limit", () => {
   const tl = new Timeline("/w");
   tl.apply({ type: "tool_call_start", index: 0, callId: "c1", name: "write" });

@@ -136,13 +136,14 @@ export function flattenSvg(svg: string, bg: string): string {
 }
 
 export function svgColors(t: Theme) {
+  const card = mix(t.foreground, 0.035, t.background); // the chat draws the diagram on a card of this color (util.js soft)
   return {
-    bg: t.background,
+    bg: card,
     fg: t.foreground,
     line: mix(t.foreground, 0.5, t.background),
     accent: t.accent,
     muted: t.muted,
-    surface: mix(t.foreground, t.dark ? 0.06 : 0.04, t.background),
+    surface: mix(t.foreground, t.dark ? 0.06 : 0.04, card),
     border: t.border,
   };
 }
@@ -161,8 +162,9 @@ export function renderMermaid(source: string, theme: Theme): MermaidResult {
   try {
     if (!lib) throw new Error("the diagram renderer is still loading");
     if (source.length > MAX_SOURCE) throw new Error(`diagram too large (${Math.round(source.length / 1024)} KiB)`);
-    const svg = lib.renderMermaidSVG(source, { ...svgColors(theme), font: "sans-serif" });
-    return { svg: flattenSvg(svg, theme.background) };
+    const colors = svgColors(theme);
+    const svg = lib.renderMermaidSVG(source, { ...colors, font: "sans-serif" });
+    return { svg: flattenSvg(svg, colors.bg) };
   } catch (e) {
     error = e instanceof Error ? e.message : String(e);
   }

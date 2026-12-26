@@ -298,7 +298,7 @@ export class Connection {
     });
     // Requests nobody answered within their time: fail them, keep the loop.
     // The error doesn't name the request: whoever shows it adds the name.
-    cx.timer.every(1000, () => {
+    this.deadlines = cx.timer.every(1000, () => {
       const now = Date.now();
       for (const [id, p] of this.pending) {
         if (now > p.deadline) {
@@ -504,6 +504,7 @@ export class Connection {
 
   close() {
     this.closed = true;
+    this.deadlines?.cancel();
     this.resync();
   }
 }

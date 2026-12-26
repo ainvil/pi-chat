@@ -128,7 +128,7 @@ test("on a server, /login, /settings and /scoped-models: each is typed into a te
     await pass(1_000);
     await tuiEnds();
     assert.equal(resumes(chat), 1);
-    chat.view.close();
+    chat.view.close(cx);
   }
 });
 

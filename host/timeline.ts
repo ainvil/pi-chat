@@ -3,6 +3,7 @@
 import { stripAnsi, toSpans } from "./ansi.ts";
 import type { Span } from "./ansi.ts";
 import { presentTool, applyResult, prettyArgs } from "./tools.ts";
+import type { Proposal } from "./proposals.ts";
 import type { NormalizedEvent, EventOf, ImageBlock, AssistantBlock, SkillRef, ClosingQuestion } from "./providers/types.ts";
 import { imageSize, type ImageFile, type ImageSize } from "./imagesize.ts";
 import { senderOf } from "./sender.ts";
@@ -30,7 +31,14 @@ export type ToolDetail =
   | { type: "write"; path: string; bytes?: number }
   | { type: "search"; tool: string; query?: string; path?: string }
   | { type: "generic"; server?: string; tool: string }
-  | { type: "question"; question: string; answer: string | null };
+  | { type: "question"; question: string; answer: string | null }
+  | ProposalDetail;
+
+/**
+ * A chat that the agent proposed (proposals.ts). `starting`: the tab is open, and its first message is on the way.
+ * `chat`: the chat that the start opened. `problem`: why the first message may be missing there.
+ */
+export type ProposalDetail = { type: "proposal"; state: "open" | "starting" | "started" | "dismissed"; chat?: string; problem?: string } & Proposal;
 
 /**
  * `skills`: the skills the message invokes, in order, drawn as pills; `text` is then what the person wrote after them.
@@ -54,6 +62,8 @@ export type ThinkingItem = { id: string; kind: "thinking"; ts: number; text: str
 export type ToolItem = {
   id: string; kind: "tool"; ts: number; toolCallId: string; name: string; title: string;
   status: "pending" | "running" | "done" | "error"; args: string; output: string; outputTruncated: boolean;
+  /** When it began to run: `ts` is when the agent began to write the call. */
+  startedAt?: number;
   durationMs?: number; imageFiles?: ImageFile[]; outputLines?: Span[][]; detail: ToolDetail;
 };
 export type NoticeItem = { id: string; kind: "notice"; ts: number; level: "info" | "warning" | "error"; source: "notify" | "retry" | "compaction" | "extension_error" | "host"; text: string; spans?: Span[] };
@@ -322,6 +332,11 @@ export class Timeline {
     this.dirty.add(item.id);
   }
 
+  private static markRunning(t: ToolItem, now: number): void {
+    t.status = "running";
+    t.startedAt ??= now;
+  }
+
   private static finished(t: ToolItem): boolean {
     return t.status === "done" || t.status === "error";
   }
@@ -408,14 +423,14 @@ export class Timeline {
         if (Timeline.finished(t)) return true; // late or duplicate
         if (known && t.status === "running" && ev.args === undefined) return true; // nothing new
         if (ev.args !== undefined) this.setToolArgs(t, ev.args);
-        t.status = "running";
+        Timeline.markRunning(t, now);
         this.dirty.add(t.id);
         return true;
       }
       case "tool_progress": {
         const t = this.toolItem(ev.callId, ev.name, ev.args, now);
         if (Timeline.finished(t)) return true;
-        if (t.status === "pending") t.status = "running";
+        Timeline.markRunning(t, now);
         if (ev.output !== undefined && (ev.output || t.output)) this.setToolOutput(t, ev.output);
         this.dirty.add(t.id);
         return true;
@@ -438,7 +453,7 @@ export class Timeline {
     const ran = t.status !== "pending";
     t.status = ev.isError ? "error" : "done";
     if (ev.durationMs !== undefined) t.durationMs = ev.durationMs;
-    else if (ran) t.durationMs ??= Math.max(0, Date.now() - t.ts);
+    else if (ran) t.durationMs ??= Math.max(0, Date.now() - (t.startedAt ?? t.ts));
     t.detail = applyResult(t.detail, ev.result, ev.isError, text);
     this.dirty.add(t.id);
   }
@@ -528,7 +543,7 @@ export class Timeline {
         it.status = "error";
         const note = reason === "exited" ? "Pi exited before this tool finished." : reason === "aborted" ? "Aborted." : "This tool did not report a result.";
         this.setToolOutput(it, (this.fullOutput.get(it.id) ?? it.output) + (it.output ? "\n" : "") + note);
-        it.durationMs ??= Math.max(0, Date.now() - it.ts);
+        it.durationMs ??= Math.max(0, Date.now() - (it.startedAt ?? it.ts));
         this.dirty.add(it.id);
       }
     }
@@ -536,6 +551,9 @@ export class Timeline {
   }
 
   // ---------------- history ----------------
+
+  /** The IDs of the items that `load` made. */
+  readonly loaded = new Set<string>();
 
   /** Rebuilds items from the adapter's `history()`, matching what live events produce. */
   load(events: NormalizedEvent[]): void {
@@ -546,6 +564,7 @@ export class Timeline {
         it.status = "error";
         it.output = it.output || "No result was recorded.";
       }
+      this.loaded.add(it.id);
     }
     this.msg = null;
   }

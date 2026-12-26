@@ -2,6 +2,7 @@
 // Names that aren't in PI_TOOLS become a generic card, never an error.
 import { relative, isAbsolute } from "node:path";
 import type { ToolDetail } from "./timeline.ts";
+import { proposalOf } from "./proposals.ts";
 import { PI_TOOLS } from "./providers/pi/tools.ts";
 
 export const ARGS_LIMIT = 4 * 1024;
@@ -132,9 +133,13 @@ function questionOf(result: unknown): ToolDetail | null {
   return { type: "question", question: d.question, answer: d.answer };
 }
 
-/** Updates a tool card's detail from the tool's native result: the exit code for shells, the real patch for edits, a question's answer. */
+/** Updates a tool card's detail from the tool's native result: the exit code for shells, the real patch for edits, a question's answer, the proposed chat. */
 export function applyResult(detail: ToolDetail, result: unknown, isError: boolean, output: string): ToolDetail {
   if (detail.type === "generic" && detail.tool === "ask_user" && !isError) return questionOf(result) ?? detail;
+  if (detail.type === "generic" && detail.tool === "propose_chat" && !isError) {
+    const proposal = proposalOf(result);
+    if (proposal) return { type: "proposal", state: "open", ...proposal };
+  }
   if (detail.type === "edit") {
     const patch = str((result as Rec | null | undefined)?.details?.patch);
     if (patch) detail.diff = patch;

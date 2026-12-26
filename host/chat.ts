@@ -6,7 +6,7 @@ import { execFile } from "node:child_process";
 import { commandLinesWithEnv, hasWord, programName, unwrapEnv } from "./process.ts";
 import { randomUUID } from "node:crypto";
 import { Timeline, toWire } from "./timeline.ts";
-import type { Item, WireItem, UserSource, ImageBlock, NoticeItem } from "./timeline.ts";
+import type { Item, WireItem, UserSource, ImageBlock, NoticeItem, ProposalDetail } from "./timeline.ts";
 import { toSpans, toSpanLines, stripAnsi } from "./ansi.ts";
 import type { Span } from "./ansi.ts";
 import { mergeCommands, parseBuiltin, builtins } from "./commands.ts";
@@ -20,6 +20,9 @@ import { ChatClient, Refused } from "./client.ts";
 import { PROTOCOL_VERSION } from "./server.ts";
 import { EditorTexts } from "./editortext.ts";
 import type { Returned } from "./editortext.ts";
+import { sendFirstMessage } from "./firstmessage.ts";
+import { Outcomes } from "./proposals.ts";
+import type { Outcome } from "./proposals.ts";
 import { FileIndex } from "./files.ts";
 import { GitWatch } from "./git.ts";
 import type { GitState } from "./git.ts";
@@ -244,12 +247,16 @@ export class Chat {
   private git: GitWatch;
   private workDir: WorkDir;
   private catalog: SessionCatalog;
+  private outcomes: Outcomes | null;
+  /** The proposed chats that this host is starting, by the proposal's id, each with the new chat. */
+  private starting = new Map<string, string>();
   /** Goes up each time the host starts or stops the agent. An event or a wait that began with a lower number is out of date. */
   private generation = 0;
 
   constructor(opts: ChatOptions) {
     this.opts = opts;
     this.adapter = opts.adapter;
+    this.outcomes = opts.stateDir ? new Outcomes(opts.stateDir) : null;
     this.timeline = this.newTimeline();
     this.render = new Renderer(opts.imageDir ?? null, (id) => this.timeline.rawOutput.get(id), opts.log);
     this.files = new FileIndex(opts.cwd);
@@ -418,6 +425,80 @@ export class Chat {
     if (level === "error") this.urgent();
     this.schedule();
     return n.id;
+  }
+
+  // ---------------------------------------------------------------- proposed chats (proposals.ts)
+
+  /** Puts what the person did with each proposed chat on its item, or only for the proposal `id`. */
+  private showOutcomes(t: Timeline, id?: string): void {
+    for (const it of t.items) {
+      if (it.kind !== "tool" || it.detail.type !== "proposal" || (id !== undefined && it.detail.id !== id)) continue;
+      const { type, id: own, title, reason, folder, message } = it.detail;
+      const chat = this.starting.get(own);
+      let outcome: Outcome | { problem: string } | null = null;
+      try {
+        outcome = this.outcomes?.read(own) ?? null;
+      } catch (e) {
+        this.opts.log(`can't read what became of the proposal ${own}: ${errText(e)}`);
+        outcome = { problem: "The host can't read whether you started or dismissed this chat." };
+      }
+      it.detail = { type, id: own, title, reason, folder, message, state: "open", ...(chat ? { state: "starting", chat } : outcome) };
+      t.touch(it.id);
+    }
+  }
+
+  private proposal(item: string): ProposalDetail {
+    const it = this.timeline.byId.get(item);
+    if (it?.kind !== "tool" || it.detail.type !== "proposal") throw new Error("No such proposal");
+    return it.detail;
+  }
+
+  /** Records the outcome and shows it. Throws if the proposal has one already. */
+  private settleProposal(p: ProposalDetail, outcome: Outcome): void {
+    if (!this.outcomes) throw new Error("This chat has no state folder.");
+    const first = this.outcomes.claim(p.id, outcome);
+    if (first && outcome.state === "started") this.starting.set(p.id, outcome.chat);
+    this.showOutcomes(this.timeline, p.id);
+    this.urgent();
+    if (first) return;
+    const before = this.outcomes.read(p.id);
+    throw new Error(before?.state === "dismissed" ? "This chat was dismissed already." : "This chat was started already.");
+  }
+
+  /**
+   * Starts a proposed chat for the chat view `view`: `open` opens its tab, once the outcome is on disk. So a second click, a host that ends
+   * now, or another chat with the same proposal never opens a second tab. Resolves as soon as the tab opens: the
+   * item then says how the first message goes.
+   */
+  async startProposal(item: string, view: string, prepare: (cwd: string) => Promise<{ chat: string; open: () => void }>): Promise<{ chat: string }> {
+    this.editorTexts.asked(view);
+    const p = this.proposal(item);
+    const { chat, open } = await prepare(p.folder);
+    const unsure: Outcome = { state: "started", chat, problem: "The first message may not have reached the new chat." };
+    this.settleProposal(p, unsure);
+    open();
+    void this.deliver(p, chat);
+    return { chat };
+  }
+
+  private async deliver(p: ProposalDetail, chat: string): Promise<void> {
+    const outcome: Outcome = { state: "started", chat };
+    try {
+      const disposition = await sendFirstMessage(this.opts.stateDir!, chat, p.message, this.opts.chat);
+      if (disposition === "pending") outcome.problem = "Pi hasn't confirmed the first message.";
+    } catch (e) {
+      outcome.problem = `The first message wasn't sent. ${errText(e)}`;
+      const cause = e instanceof Error && e.cause ? ` (${errText(e.cause)})` : "";
+      this.opts.log(`proposal ${p.id}, chat ${chat}: ${errText(e)}${cause}`);
+    }
+    try {
+      this.outcomes!.update(p.id, outcome);
+    } catch (e) {
+      this.opts.log(`can't save what became of the proposal ${p.id}: ${errText(e)}`);
+    }
+    this.starting.delete(p.id);
+    this.showOutcomes(this.timeline, p.id);
+    this.schedule();
   }
 
   // ---------------------------------------------------------------- agent lifecycle
@@ -615,8 +696,10 @@ export class Chat {
   private loadHistory(events: NormalizedEvent[]): void {
     const t = this.newTimeline();
     t.load(this.historyWithSkills(events));
-    // Keep what arrived during startup (extension notices) after the history.
-    const keep = this.timeline.items.filter((i) => i.kind === "notice");
+    this.showOutcomes(t);
+    // Keep what arrived during startup (extension notices) after the history, and what the chat showed before a /reload.
+    // The history has its own notices again, such as those of the compactions.
+    const keep = this.timeline.items.filter((i) => i.kind === "notice" && i.source !== "compaction" && !this.timeline.loaded.has(i.id));
     for (const it of keep) {
       t.items.push(it);
       t.byId.set(it.id, it);
@@ -1582,6 +1665,7 @@ export class Chat {
     } catch {}
     const t = this.newTimeline();
     t.load(this.historyWithSkills(events));
+    this.showOutcomes(t);
     this.replaceTimeline(t);
     if (!this.adapter.alive) return; // onExit(), or the request that stopped the agent, sets the phase
     this.changeEditorTexts((t) => t.clear());
@@ -2027,6 +2111,9 @@ export class Chat {
         return { turns: this.timeline.turns() };
       case "tool_output":
         return this.toolOutput(a.item);
+      case "dismiss_proposal":
+        this.settleProposal(this.proposal(String(a.item ?? "")), { state: "dismissed" });
+        return {};
       case "handoff":
         return this.handoff();
       case "handoff_started":

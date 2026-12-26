@@ -1,5 +1,5 @@
 {
- "description": "tools.json, with Pi taking 3 s to read the session's history (get_messages): a long session's restart.",
+ "description": "tools.json, with Pi taking 3 s to read the session's history (get_entries): a long session's restart.",
  "startup": [
   {
    "ui": {
