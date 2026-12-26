@@ -10,7 +10,7 @@
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme } from "herdr";
-import { alpha, codeLine, monoFont, spansText } from "./util.js";
+import { codeLine, monoFont, spansText } from "./util.js";
 import { codeCard, markdown, outputFrame, outputLines } from "./rich.js";
 import { LineSelect } from "./selection.js";
 import { codeLineH, outLineH } from "./sizes.js";
@@ -52,8 +52,7 @@ export class CodeView extends View {
     const key = p.key;
     const owner = () => owners.get(p.owner);
     const c = {
-      t, mono: monoFont(), line: alpha(t.border, 0.7), codeBg: t.background,
-      expanded: new Set(p.full ? [`code:${key}`] : []),
+      t, mono: monoFont(),      expanded: new Set(p.full ? [`code:${key}`] : []),
       copied: () => Boolean(p.copied),
       copy: (id, text, cx) => owner()?.copy(id, text, cx),
       toggle: (id, cx) => owner()?.toggle(id, cx),
@@ -68,7 +67,7 @@ export class CodeView extends View {
 // across the chat's renders. The gutter and the "… earlier lines" note stay out
 // of the selection: only the output's own text copies. A new output (more lines,
 // "Show all", a snapshot) clears the selection: its rows may be other lines now.
-// It holds the tool card's side padding (OUT_PAD_X) inside, as a code card does.
+// It holds the output box's side padding (OUT_PAD_X) inside, as a code card does.
 // Props: {owner, key ("out:<tool id>"), lines, first, color (a theme key)}.
 const OUT_PAD_X = 10, OUT_CAP = 400; // lines shown (the rest: "Show all" fetches the whole output, the copy button copies it)
 export class OutputView extends View {

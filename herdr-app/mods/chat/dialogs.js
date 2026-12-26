@@ -6,7 +6,7 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
 import * as base from "gpui-base"; // ScrollHandle: Herdr 0.1.15+, so looked up, not imported
-import { icon } from "./util.js";
+import { icon, soft } from "./util.js";
 import { prose } from "./rich.js";
 import { boxPx, textPx } from "./sizes.js";
 
@@ -91,7 +91,7 @@ export class DialogCard {
     // own options.
     const [head, ...rest] = String(d.title ?? "").split("\n");
     const more = rest.join("\n").trim();
-    return v_flex().min_h(0).gap(8).p(12).rounded(10).border_1().border_color(t.blocked).bg(t.popover)
+    return v_flex().min_h(0).gap(8).p(12).rounded(12).bg(soft(t))
       .child(h_flex().flex_none().gap(8).items_center()
         .child(icon("alert", 13).text_color(t.blocked))
         .child(div().flex_1().min_w(0).text_size(textPx(13)).font_semibold().text_color(t.foreground).truncate().child(head))
