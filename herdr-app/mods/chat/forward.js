@@ -92,7 +92,7 @@ function refusals(text) {
 }
 
 /** The server as `hc machine ls` lists it ({id, target, …}). Throws if Herdr doesn't reach it over SSH. */
-async function findServer(name) {
+export async function findServer(name) {
   const r = await hc(["machine", "ls", "--json"]);
   if (r.code !== 0) throw new Error(`Herdr can't list its servers: ${hcError(r, "hc machine ls").message}`);
   const server = JSON.parse(r.stdout).machines.find((m) => m.name === name);

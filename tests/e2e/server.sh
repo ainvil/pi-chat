@@ -1,4 +1,4 @@
-# The server of the flows `remote` and `two-macs`, sourced by run.sh.
+# The server of the flows `remote`, `two-macs` and `release`, sourced by run.sh.
 #
 # The server is a second private herdr-core session on this computer, with a home folder of its own. A script takes
 # the place of ssh (fake-ssh.mjs): herdr-core finds it through HC_SSH, and the chat's forward through PI_CHAT_SSH

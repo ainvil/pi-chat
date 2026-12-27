@@ -258,6 +258,7 @@ fi
 . "$E2E/server.sh"
 . "$E2E/flows-remote.sh"
 . "$E2E/flows-two-macs.sh"
+. "$E2E/flows-release.sh"
 . "$E2E/flows-zoom.sh"
 . "$E2E/flows-sizes.sh"
 . "$E2E/flows-quote.sh"

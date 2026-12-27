@@ -46,6 +46,12 @@ export HERDR_RELEASES_URL=http://127.0.0.1:9 # never update the installed app or
 # A script in place of ssh, for herdr-core (HC_SSH) and the chat's forward (PI_CHAT_SSH): it reaches the private core
 # that the flows `remote` and `two-macs` start as a server, with the environment in FAKE_SSH_SERVER (server.sh).
 export HC_SSH="$E2E/fake-ssh.mjs" PI_CHAT_SSH="$E2E/fake-ssh.mjs" FAKE_SSH_SERVER="$BASE/server.json"
+# A folder in place of GitHub, for a chat's look for a release and its install (releases.js, install.sh): curl reads file:// too.
+# The newest release is 9.9.9. No chat offers it, because the installs of the flows have no version. The flow `release` gives them one.
+GITHUB="$BASE/github"
+export PI_CHAT_API="file://$GITHUB/api" PI_CHAT_RAW="file://$GITHUB/raw" PI_CHAT_RELEASES="file://$GITHUB/releases"
+mkdir -p "$GITHUB/api/releases"
+echo '{"tag_name": "v9.9.9", "created_at": "2026-01-15T12:00:00Z"}' >"$GITHUB/api/releases/latest"
 # Fake runs keep Pi's own state here; LIVE=1 uses the person's Pi auth and
 # settings (the host gives real Pi a temp --session-dir).
 [ -n "${LIVE:-}" ] || export PI_CODING_AGENT_DIR="$BASE/pi"

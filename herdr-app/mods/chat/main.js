@@ -222,7 +222,7 @@ export default class HerdrChat extends View {
       log: (m) => this.log(m),
     });
     if (!this.cwd) this.cwd = p.cwd ?? null;
-    this.updater = new Updater({ log: (m) => this.log(m), machine: () => this.place?.machine ?? null }); // a host older than the install (update.js)
+    this.updater = new Updater({ log: (m) => this.log(m), chat: this.chat, machine: () => this.place?.machine ?? null }); // a host older than the install (update.js)
     cx.spawn(async (cx) => { await this.updater.load(); this.debug.mark(); cx.notify(); });
     this.conn.start(cx);
     this.commands(cx);
@@ -658,6 +658,7 @@ export default class HerdrChat extends View {
   // A host older than the install (update.js): restart it once the person asked and the chat is quiet.
   updateTick(cx) {
     if (this.conn.status !== "connected" || !this.store.loaded) return false;
+    this.updater.tick(this.conn.welcome, cx);
     const host = this.conn.hostTerminal();
     if (!this.updater.due({ welcome: this.conn.welcome, state: this.store.state, host, replacing: this.replacing() })) return false;
     this.replaceHost(host, "update", cx);
@@ -2367,6 +2368,7 @@ export default class HerdrChat extends View {
       case "conflict:take": return this.fire("take_over", {}, cx);
       case "statuses": return this.setStatusesOpen(!this.statusesOpen, cx);
       case "update:restart": this.updater.want(); break;
+      case "update:install": this.updater.install(cx); break;
       case "protocol:restart": {
         const host = this.conn.hostTerminal();
         if (host) this.replaceHost(host, "update", cx);
@@ -2888,7 +2890,7 @@ export default class HerdrChat extends View {
         [["conflict-go", "Go to that chat", "conflict:go"], ["conflict-take", "Take over", "conflict:take"]]);
     }
     const u = this.updater.bar(c.welcome);
-    if (u) return row(t.muted, icon("rotate", 13), u.text, u.button ? [["update-restart", "Restart", "update:restart"]] : []);
+    if (u) return row(u.failed ? t.ansi1 : t.muted, icon(u.failed ? "alert" : "rotate", 13), u.text, u.button ? [u.button] : []);
     const gap = this.versionGap();
     if (gap) return row(t.muted, icon("info", 13), gap.text);
     return null;
