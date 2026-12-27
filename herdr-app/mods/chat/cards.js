@@ -345,7 +345,7 @@ function proposal(it, d, c) {
   const foot = d.state === "open"
     ? !d.problem && h_flex().gap(8).child(button("start", "Start", true, `proposal:start:${it.id}`)).child(button("dismiss", "Dismiss", false, `proposal:dismiss:${it.id}`))
     : started ? status(icon("check", 13).text_color(t.ansi2), "Started") : status(spinner(12, t.working), "Starting…");
-  return v_flex().id(`proposal-${it.id}`).w_full().px(12).py(10).gap(8).rounded(10).border_1().border_color(t.border).bg(t.surface)
+  return v_flex().id(`proposal-${it.id}`).w_full().px(12).py(10).gap(8).rounded(12).bg(soft(t))
     .when(started, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)).tooltip("Go to the new chat").on_click((_e, cx) => c.control(`proposal:go:${it.id}`, cx)))
     .child(h_flex().gap(8).items_center().child(icon("message", 13).text_color(t.dim))
       .child(div().flex_1().min_w(0).text_size(textPx(13.5)).font_medium().text_color(t.foreground).child(d.title)))
@@ -363,7 +363,7 @@ function proposal(it, d, c) {
 function question(d, c) {
   const t = c.t;
   const line = (text, color) => div().text_size(textPx(13.5)).line_height(`${boxPx(20)}px`).text_color(color).child(text);
-  return h_flex().w_full().px(12).py(10).gap(8).items_start().rounded(10).border_1().border_color(t.border).bg(t.surface)
+  return h_flex().w_full().px(12).py(10).gap(8).items_start().rounded(12).bg(soft(t))
     .child(div().flex_none().pt(3).child(icon("message", 13).text_color(t.dim)))
     .child(v_flex().flex_1().min_w(0).gap(4)
       .child(line(d.question, t.muted))
