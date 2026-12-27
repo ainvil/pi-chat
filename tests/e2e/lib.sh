@@ -37,6 +37,11 @@ for v in $(env | grep -oE '^(HERDR_[A-Z_]+|HC_[A-Z_]+)=' | tr -d =); do unset "$
 [ -z "${HERDR_APP_BIN_E2E:-}" ] || HERDR_APP_BIN="$HERDR_APP_BIN_E2E"
 export HERDR_APP_HOME="$BASE/home" HC_SESSION="pce$(printf %s "${BASE: -4}" | tr A-Z a-z)$$" XDG_STATE_HOME="$BASE/state"
 export XDG_CONFIG_HOME="$BASE/config" XDG_DATA_HOME="$BASE/data" HERDR_APP_NO_SOUND=1 HERDR_TELEMETRY=0 DO_NOT_TRACK=1
+# On Linux, herdr-core puts its socket in XDG_RUNTIME_DIR, and refuses a path of more than 107 bytes.
+if [ "$(uname -s)" = Linux ]; then
+  export XDG_RUNTIME_DIR="$BASE/run"
+  mkdir -m 700 "$XDG_RUNTIME_DIR"
+fi
 export HERDR_RELEASES_URL=http://127.0.0.1:9 # never update the installed app or core
 # A script in place of ssh, for herdr-core (HC_SSH) and the chat's forward (PI_CHAT_SSH): it reaches the private core
 # that the flows `remote` and `two-macs` start as a server, with the environment in FAKE_SSH_SERVER (server.sh).
@@ -57,7 +62,7 @@ private_home() {
   printf '{"state": "windowed", "bounds": [40.0, 60.0, %s, %s]}\n' "$E2E_WIN_W" "$E2E_WIN_H" >"$HERDR_APP_HOME/window.json"
 }
 private_home
-declare -p HERDR_APP_HOME HC_SESSION XDG_STATE_HOME XDG_CONFIG_HOME XDG_DATA_HOME | sed 's/^declare -x/export/' >"$BASE/env.sh"
+declare -p HERDR_APP_HOME HC_SESSION XDG_STATE_HOME XDG_CONFIG_HOME XDG_DATA_HOME ${XDG_RUNTIME_DIR:+XDG_RUNTIME_DIR} | sed 's/^declare -x/export/' >"$BASE/env.sh"
 STATE="$HERDR_APP_HOME/data/pi-chat" # the mod's --state-dir: chats/, debug/
 
 find_app() {
