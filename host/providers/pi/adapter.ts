@@ -51,7 +51,7 @@ function subagentsWidget(statusText: unknown): EventOf<"widget"> {
 function closingQuestion(toolName: unknown, isError: unknown, result: Rec | undefined): { closingQuestion?: ClosingQuestion } {
   const d = result?.details;
   if (toolName !== "ask_closing_question" || isError || !d?.question || !Array.isArray(d.answers)) return {};
-  return { closingQuestion: { question: String(d.question), answers: d.answers.map(String) } };
+  return { closingQuestion: { question: String(d.question), answers: d.answers.map(String), ...(typeof d.closesChat === "string" ? { closesChat: d.closesChat } : {}) } };
 }
 
 /**

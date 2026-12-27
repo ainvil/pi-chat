@@ -110,6 +110,8 @@ Open the list and click a subagent to read its conversation while it works.
 The agent can also end its work with a question, such as “Should I file this issue?”, through the tool `ask_closing_question`.
 Once the run has ended, the chat shows the question above the composer, with a button for each likely answer.
 A click sends the answer as your message, and the agent recommends the first one.
+An answer can also close the chat, such as “Close the chat” once the work is done.
+You can then open the session again with `/resume`.
 The question never blocks the agent or the composer, so you can also type something else.
 
 The chat's own settings are in `~/.config/herdr-app/data/pi-chat/settings.json`, and for a chat on a server in `~/.local/state/pi-chat/settings.json` on the server.

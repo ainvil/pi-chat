@@ -238,7 +238,7 @@ type ChatState = {
   dialogsPending: number;        // open dialogs, including `dialog`
   statuses: { key: string; spans: Span[] }[];             // extension setStatus, key order
   suggestion: string | null;     // v3.14: the next prompt that an extension suggests; a run that starts drops it
-  closingQuestion: { question: string; answers: string[] } | null; // v3.15: the question that the agent ended its work with
+  closingQuestion: { question: string; answers: string[]; closesChat?: string /* v3.21 */ } | null; // v3.15: the question that the agent ended its work with
   widgets: { key: string; placement: "aboveEditor" | "belowEditor"; lines: Span[][]; opens?: (string | null)[] /* v3.19 */ }[];
   title: string | null;          // extension setTitle (ANSI stripped)
   editorText: string | null;     // text for this client's composer (v3.13: which client gets it; extension set_editor_text; unsent text the host returns); client adds it after any typed text (only the part after what it already added: the host piles text up until acknowledged), then calls ack_editor_text
@@ -874,3 +874,15 @@ A chat view can show the conversation of a subagent in place of the chat's own.
 - **The mod** shows it once the person clicks the notice, and hides it on another click.
 - **Older versions.** An older host doesn't send it, and the notice then has nothing to open.
   An older mod ignores it.
+
+## v3.21: an answer that closes the chat (additive)
+
+- **The field `closesChat`** of `closingQuestion` is the text of the one answer that closes the chat instead of being sent.
+  It is missing if no answer does.
+  A question with it can have a single answer.
+- **The mod** closes the chat's tab with `tab.close` on a click on that answer, and does not send anything to the host.
+  If the tab also holds panes besides the chat's and its host's, the mod closes only the chat's pane with `pane.close`.
+  The host then ends, as it does when the person closes the chat by hand.
+  The mod doesn't pass `confirmed`, so Herdr asks first if the tab is the last one in its space.
+- **Older versions.** An older host doesn't send it.
+  An older mod sends the answer as a message, as for any other answer.
