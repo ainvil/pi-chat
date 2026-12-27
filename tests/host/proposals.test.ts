@@ -43,6 +43,8 @@ test("Start opens one tab in the background through the view that asked, and sen
   assert.match(String((clicks.find((x) => x.status === "rejected") as PromiseRejectedResult).reason), /started already/);
   const [tab, ...more] = tabs(mine);
   assert.deepEqual([more.length, tabs(other).length, tab.cwd, tab.background], [0, 0, "/tmp", true]);
+  // The card is read from h.client, a connection of its own, which can get the update after `mine` has its reply.
+  await h.client.waitFor(() => card(h, 0).state !== "open", undefined, "the card's update");
   assert.deepEqual([card(h, 0).state, card(h, 0).chat, card(h, 1).state], ["starting", tab.chat, "open"]);
 
   const c = await child(t, h, tab.chat);
@@ -61,6 +63,7 @@ test("Dismiss is final, and a start that can't open a tab leaves the card as it 
   await assert.rejects(h.client.req("start_proposal", { item: one }), /No chat view is connected/);
   const view = await h.connect("mod", { openChat: true });
   await view.req("dismiss_proposal", { item: two });
+  await h.client.waitFor(() => card(h, 1).state !== "open", undefined, "the card's update");
   await assert.rejects(view.req("start_proposal", { item: two }), /dismissed already/);
   await assert.rejects(view.req("start_proposal", { item: three }), /\/nowhere\/at\/all doesn't exist/);
   await assert.rejects(view.req("start_proposal", { item: h.items("tool")[0].id }), /No such proposal/);

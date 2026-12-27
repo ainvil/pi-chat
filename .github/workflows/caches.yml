@@ -1,0 +1,46 @@
+name: caches
+# Fills the caches that the runs of ci.yml restore. A run can restore only the caches of its own branch and of main,
+# so a cache that a pull request or the merge queue saves doesn't help any other run.
+# The merge queue has tested the commit already, so no test runs again here.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  fill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30 # (building the image can take over 10)
+    steps:
+      - uses: actions/checkout@v7
+      # The key must be the one in ci.yml: the same Node version and lockfiles.
+      - uses: actions/setup-node@v7
+        id: npm
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            tests/real-pi/package-lock.json
+      - name: download the npm packages
+        if: steps.npm.outputs.cache-hit != 'true'
+        run: |
+          npm ci --ignore-scripts
+          npm ci --ignore-scripts --prefix tests/real-pi
+      # The key and the path must be those in ci.yml.
+      - name: make the cache's key from the image's files
+        id: image
+        run: echo "key=box-image-$(git rev-parse HEAD:tests/box/Dockerfile HEAD:tests/box/image | git hash-object --stdin)" >>"$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        id: box
+        with:
+          path: ~/box-image.tar
+          key: ${{ steps.image.outputs.key }}
+          lookup-only: true
+      - name: build the test box's image
+        if: steps.box.outputs.cache-hit != 'true'
+        run: |
+          tests/box/box build
+          docker save -o ~/box-image.tar herdr-chat-box
