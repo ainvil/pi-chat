@@ -2,7 +2,8 @@
 # fake-pi proposes three chats, with the results that our tool propose_chat gives.
 #
 # What could go wrong: the new tab takes the person out of this chat; a tab in the background never starts
-# its host, so that the first message never arrives; the card doesn't lead to the new chat.
+# its host, so that the first message never arrives; Herdr doesn't count the new chat among its agents until its
+# tab is shown, or shows its host's pane there; the card doesn't lead to the new chat.
 
 if want proposals; then
   step "proposals: each has a card of its own"
@@ -25,6 +26,12 @@ print(it["id"] if sys.argv[2] == "id" else it["detail"].get(sys.argv[2], ""))' "
   expect 'inspect_chat "$NEW" | grep -q "Fix the flaky login test in tests/login.ts."' "the new chat has the first message" 15
   shown() { [ "$(d 'd["focusedPane"]')" = "$(d 'd["place"]["pane"]')" ]; }
   shown && ok "this chat stays on screen" || fail "focused: $(d 'd["focusedPane"]'), this chat: $(d 'd["place"]')"
+  NEW_HOST=$(hosts_of "$NEW" | awk 'NR == 1 { print $1 }')
+  NEW_TAB=$(mod_panes | grep -F "$NEW" | awk '{ print $1 }')
+  expect '[ -n "$(listed "$NEW_HOST")" ]' "Herdr lists the new chat's status before its tab is shown" 20
+  hidden_in "$NEW_TAB" "$NEW_HOST" && ok "its host's pane is hidden there, and is its only one" || fail "host $(node_of "$NEW_HOST"), tab $NEW_TAB"
+  expect '[ "$(label_of "$NEW_HOST" herdr.tab)" = "$NEW_TAB" ]' "its host is labeled for the new tab" 10
+  shown && ok "this chat is still on screen" || fail "focused: $(d 'd["focusedPane"]'), this chat: $(d 'd["place"]')"
   step "proposals: Dismiss folds the card"
   cmd "click:proposal:dismiss:$(proposal 1 id)"
   expect '[ "$(proposal 1 state)" = dismissed ]' "the card is dismissed" 10
