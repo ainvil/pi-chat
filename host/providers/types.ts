@@ -156,8 +156,9 @@ export type NormalizedEvent = Common &
     | { type: "exited"; code: number | null; signal: string | null; stderrTail: string; spawnError?: string; command: string }
   );
 
-/** A question at the end of the agent's work, and its likely answers. The first is the one that the agent recommends. */
-export type ClosingQuestion = { question: string; answers: string[] };
+/** A question at the end of the agent's work, and its likely answers. The first is the one that the agent recommends.
+ *  The field `closesChat` names the one of them that closes the chat instead of being sent. */
+export type ClosingQuestion = { question: string; answers: string[]; closesChat?: string };
 
 /** A subagent that the chat lists. It is `running` while it works. It has no `sessionFile` if it hasn't started, or doesn't save its session. */
 export type Subagent = { id: string; name: string; running: boolean; sessionFile?: string };

@@ -1493,6 +1493,18 @@ export default class HerdrChat extends View {
     });
   }
 
+  // A click on the answer that closes the chat. Its tab goes, or only its pane if the person put others beside it.
+  closeChat(cx) {
+    const me = this.findPlace();
+    if (!me) return this.flash("The chat doesn't know its tab yet. Try again in a moment.", cx);
+    const host = this.hostPane()?.pane;
+    const others = panes().some((p) => p.tab === me.tab && p.pane !== me.pane && p.pane !== host);
+    // Without `confirmed`, Herdr asks before the space's last tab takes the space along. The buttons stay, in case the person says no.
+    // (`pane.close` for a chat that is alone would skip that question: the host then closes the rest of the tab, as confirmed.)
+    if (others) run("pane.close", { pane: me.pane });
+    else run("tab.close", { id: me.tab });
+  }
+
   abort(cx) {
     this.fire("abort", {}, cx, (d, cx) => {
       const restored = (d?.restored ?? []).filter(Boolean);
@@ -2417,8 +2429,10 @@ export default class HerdrChat extends View {
           break;
         }
         if (what.startsWith("answer:")) {
-          const text = this.closingQuestion()?.answers[Number(what.slice(7))];
-          if (text) this.answerClosing(text, cx);
+          const q = this.closingQuestion();
+          const text = q?.answers[Number(what.slice(7))];
+          if (text && text === q.closesChat) this.closeChat(cx);
+          else if (text) this.answerClosing(text, cx);
           break;
         }
         if (what.startsWith("queue:")) {

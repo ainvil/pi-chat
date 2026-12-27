@@ -3,17 +3,20 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { startHost, idle, text, type Host } from "./harness.ts";
+import type { ClosingQuestion } from "../../host/providers/types.ts";
 
-const FILE_IT = { question: "Should I file this issue?", answers: ["File it", "Not now"] };
+const FILE_IT: ClosingQuestion = { question: "Should I file this issue?", answers: ["File it", "Not now"] };
 /** The agent calls the tool, and the tool returns at once. */
 const asks = (asked = FILE_IT) => [
   { assistant: { tools: [{ name: "ask_closing_question", args: asked }] } },
   { tool: { output: "ok", details: asked } },
 ];
+const CLOSE: ClosingQuestion = { question: "Close the chat?", answers: ["Close the chat"], closesChat: "Close the chat" };
 const says = (words: string) => ({ assistant: { text: words } });
 const scenario = {
   prompts: [
     { match: "^work$", once: false, steps: [...asks(), says("Done.")] },
+    { match: "^finish$", steps: [...asks(CLOSE), says("Done.")] },
     { match: "^slow$", steps: [...asks(), { wait: 1500 }, says("Done.")] },
     { match: "^fails$", steps: [...asks(), { assistant: { text: "Do", stopReason: "error", errorMessage: "overloaded" } }] },
     { match: "^refused$", steps: [{ assistant: { tools: [{ name: "ask_closing_question", args: FILE_IT }] } }, { tool: { output: "no", details: FILE_IT, isError: true } }, says("Done.")] },
@@ -92,6 +95,16 @@ test("closing question: another session doesn't show it, and /reload does", asyn
     assert.deepEqual(question(h), FILE_IT);
     await h.client.req("new_session");
     assert.equal(question(h), null);
+  });
+});
+
+test("closing question: the answer that closes the chat stays marked, also after /reload", async () => {
+  await chat("closes", async (h) => {
+    await send(h, "finish");
+    assert.deepEqual(question(h), CLOSE);
+    await h.client.req("send", { text: "/reload" });
+    await h.client.waitFor((c) => idle(c) && h.items("assistant").length === 1, 10_000, "the reloaded conversation");
+    assert.deepEqual(question(h), CLOSE);
   });
 });
 

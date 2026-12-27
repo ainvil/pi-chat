@@ -513,8 +513,8 @@ test("real pi: ask_closing_question doesn't stop the run, and a chat that reopen
   let sessionFile: string;
   try {
     const c = h.client;
-    for (const [answers, error] of [[["Yes", " Yes "], /distinct/], [["Yes", " "], /blank/], [["Yes"], /answers/]] as const) {
-      await ask(h, step("ask_closing_question", { ...asked, answers }));
+    for (const [answers, error, closesChat] of [[["Yes", " Yes "], /distinct/], [["Yes", " "], /blank/], [["Yes"], /at least two answers/], [["Yes", "No"], /closesChat/, "Close"]] as const) {
+      await ask(h, step("ask_closing_question", { ...asked, answers, closesChat }));
       assert.match(h.items("tool").at(-1).output, error);
       assert.equal(c.state.closingQuestion, null);
     }
@@ -532,8 +532,15 @@ test("real pi: ask_closing_question doesn't stop the run, and a chat that reopen
     await ask(again, "File it");
     assert.equal(again.client.state.closingQuestion, null);
     assert.equal(sentToModel(again).at(-1), "File it");
+    await ask(again, step("ask_closing_question", { question: "Close the chat?", answers: ["Close the chat"], closesChat: " Close the\n chat" }));
   } finally {
     await again.stop();
+  }
+  const closing = await start("closing-question-closes", {}, { dir: h.dir, session: sessionFile });
+  try {
+    assert.deepEqual(closing.client.state.closingQuestion, { question: "Close the chat?", answers: ["Close the chat"], closesChat: "Close the chat" });
+  } finally {
+    await closing.stop();
   }
 });
 

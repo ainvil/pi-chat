@@ -189,8 +189,9 @@ export class Timeline {
 
   /** The question that the agent ended its work with and that nobody has answered. A run that was stopped or failed has none. */
   get closingQuestion(): ClosingQuestion | null {
-    const { asked } = this;
-    return asked && Timeline.ends(asked.stop) ? { question: asked.question, answers: asked.answers } : null;
+    if (!this.asked) return null;
+    const { stop, ...question } = this.asked;
+    return Timeline.ends(stop) ? question : null;
   }
 
   /** An assistant message that ends like this is the last one of its run. */
