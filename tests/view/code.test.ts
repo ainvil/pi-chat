@@ -64,6 +64,79 @@ test("diagrams: one that can't be drawn shows as text, with its source on a clic
   assert.match(chat.text, /graph TD; A-->B/);
 });
 
+// ---- a render that the app stopped ----------------------------------------------------------
+
+const CARD = "This view could not be rendered";
+const cards = (chat: Chat) => chat.text.split(CARD).length - 1;
+
+test("stopped renders: paragraphs, code and output are drawn again, whichever the app stopped and however often", async () => {
+  for (let seed = 1; seed <= 10; seed++) {
+    const roll = dice(seed);
+    const blocks = Array.from({ length: 1 + roll(5) }, (_, i): Block => (roll(2)
+      ? { type: "code", lang: "ts", code: `code ${i}`, open: false, lines: spans(`code ${i}`) } : { type: "markdown", text: `text ${i}` }));
+    const chat = await openChat({ items: [user("go"), tool("ls", { output: "the output" }), answer("x", { blocks })] });
+    await chat.click("ls");
+    const whole = chat.text;
+    const left = new Map<string, number>(); // how often the app still stops each view
+    app.stops = (view) => {
+      const key = view.p.key ?? "minimap";
+      const n = left.get(key) ?? roll(4);
+      left.set(key, n - 1);
+      return n > 0;
+    };
+    for (let s = 0; s < 12; s++) {
+      app.redraws++;
+      void chat.text;
+      await pass(1_000);
+    }
+    assert.equal(chat.text, whole, `seed ${seed}`);
+    app.stops = () => false;
+    chat.host.stop();
+  }
+});
+
+test("stopped renders: while the machine stays busy the tries get rarer, and the view comes back once it is calm", async () => {
+  const chat = await openChat(said({ type: "code", lang: "ts", code: "const x", open: false, lines: spans("const x") }));
+  let tries = 0;
+  app.stops = (view) => view.p.key?.endsWith(":0") && ++tries > 0;
+  void chat.text;
+  assert.equal(cards(chat), 1);
+  for (let s = 0; s < 300; s++) {
+    await pass(1_000);
+    void chat.text;
+  }
+  assert.equal(cards(chat), 1);
+  assert.ok(tries >= 10 && tries <= 20, `${tries} tries in 5 minutes`);
+  app.stops = () => false;
+  await pass(31_000);
+  assert.match(chat.text, /const x/);
+  assert.equal(cards(chat), 0);
+});
+
+test("stopped renders: a view that goes while it waits to be drawn again is forgotten", async () => {
+  const chat = await openChat({ items: [user("go"), tool("ls", { output: "the output" })] });
+  app.stops = (view) => String(view.p.key).startsWith("out:");
+  await chat.click("ls");
+  assert.equal(cards(chat), 1);
+  await pass(2_000);
+  await chat.click("ls");
+  assert.equal(cards(chat), 0);
+  await pass(5_000);
+  assert.equal(chat.view.stopped.views.size, 0);
+});
+
+test("stopped renders: the chat itself is drawn again too", async () => {
+  const chat = await openChat(said({ type: "markdown", text: "hello" }));
+  await pass(5_000);
+  void chat.text;
+  const { renders } = chat.view;
+  chat.view.stopped.began("chat"); // all that a stopped render of the chat leaves behind
+  await pass(500);
+  void chat.text;
+  assert.ok(chat.view.renders > renders);
+  assert.equal(chat.view.stopped.views.size, 0);
+});
+
 // ---- markdown in pieces --------------------------------------------------------------------
 
 test("markdown: it is split between its paragraphs without losing a line, and never inside a code fence", () => {
