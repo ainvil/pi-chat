@@ -78,7 +78,7 @@ test("resume a session that holds more than prompts and answers: compactions, an
     { type: "branch_summary", parentId: "fixed", summary: "Tried a regex.", fromId: "first" },
     { type: "model_change", provider: "anthropic", modelId: "claude-haiku-4-5" },
     { ...message("user", "now the lexer"), id: "kept" },
-    { type: "compaction", summary: "The parser is fixed.", firstKeptEntryId: "kept", tokensBefore: 151_234 },
+    { type: "compaction", summary: "The parser is fixed.\n\n<read-files>\nsrc/a.ts\nsrc/b.ts\n</read-files>\n\n<modified-files>\nsrc/c.ts\n</modified-files>", firstKeptEntryId: "kept", tokensBefore: 151_234 },
     { type: "message", message: { role: "bashExecution", command: "npm test", output: "2 failed", exitCode: 1, cancelled: false, truncated: false, timestamp: 1 } },
     { type: "custom_message", customType: "ci", content: "Build 12 is red", display: true },
     { type: "custom_message", customType: "ci", content: "for the model only", display: false },
@@ -104,13 +104,17 @@ test("resume a session that holds more than prompts and answers: compactions, an
     ];
     assert.deepEqual(items(), history);
     assert.equal(c.items[4].ts, Date.parse("2026-01-01T00:00:00.000Z"));
+    const summaries = () => c.items.filter((i) => i.kind === "notice").map((i) => i.summary);
+    assert.deepEqual(summaries(), ["Tried a regex.", "The parser is fixed.\n\nFiles read:\n\n- `src/a.ts`\n- `src/b.ts`\n\nFiles changed:\n\n- `src/c.ts`", "The lexer too."]);
     // The chat keeps its notices over a /reload, but not a second time those that the history has.
     await c.req("send", { text: "/compact" });
     await c.waitFor((x) => idle(x) && /^Compacted the conversation: /.test(x.items.at(-1).text), 10_000, "compacted");
+    assert.equal(summaries().at(-1), "Summary.");
     for (let i = 0; i < 2; i++) {
       await c.req("send", { text: "/reload" });
       await c.waitFor(idle, 10_000, "reloaded");
       assert.deepEqual(items(), [...history, ["notice", "Compacted the conversation (1k tokens before)."]]);
+      assert.equal(summaries().at(-1), "Summary.", "the same summary as before");
     }
     h.artifact("resume-other");
   } finally {

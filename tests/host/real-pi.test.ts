@@ -291,8 +291,9 @@ test("real pi: the chat lists pi's models, and sets the model and the thinking l
 
 test("real pi: a compaction, the user's or pi's own, shows while it runs, replaces the older messages with a summary for the model, and leaves them in the chat that starts again", real, async () => {
   const h = await start("compact", { "settings.json": JSON.stringify({ compaction: { keepRecentTokens: 1 } }) });
-  let live: any[];
+  let live: any[], summaries: string[];
   const turns = (x: Host) => shown(x.items().filter((i) => i.kind !== "notice"));
+  const summariesOf = (x: Host) => notices(x).flatMap((n) => n.summary ?? []);
   try {
     const c = h.client;
     for (const text of ["one", "two"]) await ask(h, text);
@@ -310,6 +311,7 @@ test("real pi: a compaction, the user's or pi's own, shows while it runs, replac
     assert.equal(await compaction(compact, "Compacting the conversation…", false), "keep the numbers");
     await delay(500); // pi's error answer for the cancelled compaction comes after compaction_end
     assert.deepEqual(notices(h).map((n: any) => n.text), ["Compaction cancelled."]);
+    assert.deepEqual(summariesOf(h), []);
     assert.deepEqual(c.toasts.filter((t: any) => /Compaction/.test(t.text)), []);
     await ask(h, "three");
     assert.deepEqual(sentToModel(h), ["one", "two", "three"]);
@@ -326,6 +328,8 @@ test("real pi: a compaction, the user's or pi's own, shows while it runs, replac
     assert.match(notices(h).at(-1).text, /^Compacted the conversation: /);
     assert.equal(h.items("assistant").at(-1).stopReason, "stop");
     live = turns(h);
+    summaries = summariesOf(h);
+    assert.equal(summaries.length, 2, "each compaction's notice has its summary");
   } finally {
     await h.stop();
   }
@@ -334,6 +338,7 @@ test("real pi: a compaction, the user's or pi's own, shows while it runs, replac
     const c = again.client;
     await c.waitFor((x) => idle(x) && again.items("assistant").length, 30_000, "the history");
     assert.deepEqual(turns(again), live, "the turns from before the compactions are still there");
+    assert.deepEqual(summariesOf(again), summaries);
     const at = (text: string) => c.items.findIndex((i) => i.kind === "user" && i.text === text);
     const compactions = c.items.flatMap((i, n) => (/^Compacted the conversation \([1-9]\d*k tokens before\)\.$/.test(i.text) ? [n] : []));
     assert.equal(compactions.length, 2);

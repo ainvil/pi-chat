@@ -1058,7 +1058,7 @@ export default class HerdrChat extends View {
       this.turnsRetryAt = 0;
       this.moved();
       if (!same) {
-        this.timeline.pin = null;
+        this.timeline.unpin();
         this.turns = null;
       }
       if (!same && paged) this.timeline.toBottom(); // what they read is gone
@@ -1086,7 +1086,7 @@ export default class HerdrChat extends View {
         const paged = Boolean(sub.store.page);
         const same = sub.store.snapshot(rec, this.hostKey());
         if (!same) {
-          sub.timeline.pin = null;
+          sub.timeline.unpin();
           this.turns = null;
         }
         if (!same && paged) sub.timeline.toBottom(); // what they read is gone
@@ -1245,7 +1245,7 @@ export default class HerdrChat extends View {
     if (dir > 0 && timeline.sticky && !this.jump) return; // at the end already
     const { shown } = store;
     const loaded = shown.items.filter((it) => it.kind === "user").map((it) => it.id);
-    const at = this.jump?.id ?? timeline.pin;
+    const at = this.jump?.id ?? (loaded.includes(timeline.pin) ? timeline.pin : null); // an opened notice is pinned too
     const from = at ?? (dir < 0 ? loaded[0] : loaded.at(-1));
     let to = at === null ? timeline.promptFrom(dir) : loaded.includes(at) ? loaded[loaded.indexOf(at) + dir] : null;
     if (!to && (this.jump || (dir < 0 ? shown.hasOlder : store.page))) {
@@ -2046,8 +2046,17 @@ export default class HerdrChat extends View {
       const now = this.groups.get(id) ?? (r ? defaultOpen(r) : false);
       this.groups.set(id, !now);
       this.animateGroup(id, now ? "close" : "open", cx);
-    } else if (this.expanded.has(id)) this.expanded.delete(id);
-    else this.expanded.add(id);
+    } else {
+      const { store, timeline } = this.conversation;
+      const isNotice = store.get(id)?.kind === "notice";
+      if (this.expanded.has(id)) {
+        this.expanded.delete(id);
+        if (isNotice) timeline.closing(id);
+      } else {
+        this.expanded.add(id);
+        if (isNotice) timeline.opening(id);
+      }
+    }
     if (id.startsWith("code:")) this.setCodeProps(id.slice(5), null, cx);
     else this.syncOutputs(cx);
     this.debug.mark();

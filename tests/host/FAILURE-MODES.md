@@ -206,6 +206,7 @@ releases a mod's `net` socket once its build reloads or its view closes.
 |---|---|
 | Resumed timeline differs from the live one | `resume.test.ts`: the same item kinds, texts, tool titles, statuses and details |
 | A compaction, a command run in Pi or an extension's message is missing from a resumed session, or one that the extension hides shows | `resume.test.ts` "a session that holds more than prompts and answers" |
+| The summary of a compaction or of a branch is missing, or another one after a restart | `resume.test.ts` "a session that holds more than prompts and answers" |
 | `hasOlder` paging loses or repeats items | `ops.test.ts` "history paging" |
 | The image files of a session stay on disk after the chat has left it | `images.test.ts` "images: prompts downscaled": after `/new`, the chat's image folder is empty |
 

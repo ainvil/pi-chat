@@ -1128,8 +1128,8 @@ export class Chat {
         ? "Compaction cancelled."
         : ev.error ?? "Compaction failed.";
     const level = ev.outcome === "failed" ? "error" : "info";
-    if (this.compactionNotice) this.timeline.updateNotice(this.compactionNotice, { text, level });
-    else this.timeline.addNotice(level, "compaction", text);
+    if (this.compactionNotice) this.timeline.updateNotice(this.compactionNotice, { text, level, summary: ev.summary });
+    else this.timeline.addNotice(level, "compaction", text, undefined, ev.summary);
     this.compactionNotice = null;
     const request = this.compactRequests.find((r) => !r.ended);
     if (request) request.ended = true;

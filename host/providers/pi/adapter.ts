@@ -10,7 +10,7 @@ import { Minimatch } from "minimatch";
 import { PiProcess } from "./rpc.ts";
 import { withEnv } from "../../process.ts";
 import type { PiRecord, Oversized } from "./rpc.ts";
-import { contentText, echoText, countImages, imageBlocks, resultText, resultImages } from "./content.ts";
+import { contentText, echoText, countImages, imageBlocks, resultText, resultImages, summaryText } from "./content.ts";
 import { PiSessionTail } from "./tail.ts";
 import { agentDir, describeSession, sessionDirs, tilde } from "./sessions.ts";
 import { jsonlFiles } from "../../jsonl.ts";
@@ -282,10 +282,10 @@ export function historyEvents(messages: Rec[]): NormalizedEvent[] {
         break;
       }
       case "compactionSummary":
-        out.push({ type: "notice", level: "info", source: "compaction", text: `Compacted the conversation (${Math.round((num(m.tokensBefore) ?? 0) / 1000)}k tokens before).`, ts });
+        out.push({ type: "notice", level: "info", source: "compaction", text: `Compacted the conversation (${Math.round((num(m.tokensBefore) ?? 0) / 1000)}k tokens before).`, summary: summaryText(m.summary), ts });
         break;
       case "branchSummary":
-        out.push({ type: "notice", level: "info", source: "host", text: "Continued from another branch.", ts });
+        out.push({ type: "notice", level: "info", source: "host", text: "Continued from another branch.", summary: summaryText(m.summary), ts });
         break;
     }
   }
@@ -539,7 +539,7 @@ export class PiAdapter {
       case "compaction_end":
         this.emit({
           type: "compaction", phase: "end", outcome: ev.result ? "done" : ev.aborted ? "aborted" : "failed",
-          ...(ev.result ? { tokensBefore: ev.result.tokensBefore ?? 0, tokensAfter: ev.result.estimatedTokensAfter ?? 0 } : {}),
+          ...(ev.result ? { tokensBefore: ev.result.tokensBefore ?? 0, tokensAfter: ev.result.estimatedTokensAfter ?? 0, summary: summaryText(ev.result.summary) } : {}),
           ...(ev.errorMessage !== undefined && ev.errorMessage !== null ? { error: String(ev.errorMessage) } : {}),
         });
         return;

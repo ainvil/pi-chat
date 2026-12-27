@@ -303,7 +303,8 @@ type Item =
       detail: ToolDetail }
   | { id; kind: "notice"; ts; level: "info" | "warning" | "error";
       source: "notify" | "retry" | "compaction" | "extension_error" | "host";
-      text: string; spans?: Span[] }
+      text: string; spans?: Span[];
+      summary?: string }          // v3.20: Markdown that the notice opens to
   | { id; kind: "custom"; ts; customType: string; text: string };   // display:true custom messages
 
 // v2: assistant text split into render blocks by the host (fences in the order they appear).
@@ -864,3 +865,11 @@ A chat view can show the conversation of a subagent in place of the chat's own.
   The host remembers it until it stops, so that a client can open it again after a lost connection.
 - **Older versions.** A mod without this version ignores `opens` and shows the list as before.
   An older host sends no `opens`, and its lines can't be clicked.
+
+## v3.20: the summary behind a notice (additive)
+
+- **`summary`** on a notice item is what the agent wrote in place of messages that it no longer sees, as Markdown.
+  The notice of a finished compaction has one, and so has "Continued from another branch.", if pi wrote a summary of the branch.
+- **The mod** shows it once the person clicks the notice, and hides it on another click.
+- **Older versions.** An older host doesn't send it, and the notice then has nothing to open.
+  An older mod ignores it.
