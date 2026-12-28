@@ -236,10 +236,12 @@ PY
   # How often this Mac's views of the two chats have connected.
   connects() { echo "$(dbg "$SHARED" 'd["connection"]["connects"]') $(dbg "$RIVAL" 'd["connection"]["connects"]')"; }
   mac a; WAS_a=$(connects); mac b; WAS_b=$(connects)
+  PID1=$(srv_reg "$SHARED" pid) PID2=$(srv_reg "$RIVAL" pid)
   srv hc server stop >>"$LOG" 2>&1
-  expect '[ "$(srv_hosts "$SHARED") $(srv_hosts "$RIVAL")" = "0 0" ]' "the server stopped, and so did the hosts" 15
   srv hc server start >>"$LOG" 2>&1
   # herdr-core starts both hosts again, at the same moment (host/resume.ts).
+  # An app that reconnects can start the stopped core before this script does, so this looks for new hosts, not for none.
+  expect 'N1=$(srv_reg "$SHARED" pid) N2=$(srv_reg "$RIVAL" pid); [ -n "$N1" ] && [ "$N1" != "$PID1" ] && [ -n "$N2" ] && [ "$N2" != "$PID2" ]' "herdr-core started both hosts again" 30
   for m in a b; do
     mac $m; read -r W1 W2 <<<"$(eval "echo \$WAS_$m")"
     expect 'read -r N1 N2 <<<"$(connects)" && [ "$N1" -gt "$W1" ] && [ "$N2" -gt "$W2" ] && [ "$(states)" = "connected conflict,connected idle," ]' \
