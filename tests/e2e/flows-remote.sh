@@ -278,7 +278,7 @@ PY
   expect '! srv_live "$TUI"' "Done ends the terminal" 10
   expect '[ "$(d "d[\"handoff\"]")" = null ] && [ "$(phase)" = idle ] && ! overlay_open layout' "back, Pi restarted, the dialog gone" 20
 
-  step "remote: the server's herdr-core restarts while pi works: the chat goes on without a click"
+  step "remote: the server's herdr-core restarts while pi works: the chat goes on without a click, and says that the run was interrupted"
   # (After the checks of the diagram: these messages push it out of view.)
   HOST_T=$(host_now); PID=$(srv_reg "$CHAT" pid)
   send_text "keep working"
@@ -289,6 +289,7 @@ PY
   expect 'connected && [ "$(phase)" = idle ]' "the chat connects to it by itself, and pi is idle" 90
   host_listed
   [ "$(host_now)" = "$HOST_T" ] && srv_live "$HOST_T" && ok "in the same terminal ($HOST_T)" || fail "host $(host_now), before $HOST_T"
+  expect '[ "$(d "any(\"run was interrupted\" in i.get(\"text\", \"\") for i in d[\"items\"])")" = true ]' "the chat says that the run was interrupted" 10
   shot remote-6-restarted 0.3
 
   step "remote: closing only the chat's pane ends its host on the server, and the tab stays with its other pane"

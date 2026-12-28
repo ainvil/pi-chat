@@ -84,9 +84,10 @@ async function serve(a: Args): Promise<void> {
   const sessionFile = session ?? previous?.sessionFile ?? null;
   // A chat that starts on another session than its last host had shows another conversation.
   const pullRequest = sessionFile === previous?.sessionFile ? previous?.pullRequest ?? null : null;
+  const interrupted = sessionFile === previous?.sessionFile && previous?.working === true;
   let entry: RegistryEntry = {
     v: 1, chat: chatId, pid: process.pid, port: null, wsPort: null, token, cwd,
-    sessionFile, terminal: terminalId, agentVersion: null, lastMessageAt: 0, pullRequest,
+    sessionFile, terminal: terminalId, agentVersion: null, lastMessageAt: 0, pullRequest, working: false,
   };
   // Only the chat's claim holder writes the registry: none after the claim is released.
   let holding = true;
@@ -141,6 +142,9 @@ async function serve(a: Args): Promise<void> {
   chat.onTerminalState = (s, m) => term.status(s, m);
   chat.sinks.push({
     patch: (p) => {
+      // Not on the way out: a run that the host's end cuts off stays in the registry, for the next host.
+      const working = p.state.phase === undefined ? entry.working : p.state.phase === "working" || p.state.phase === "compacting";
+      if (working !== entry.working && !shuttingDown) save({ working });
       term.observe(p.upsert);
       term.title(chat.chatTitle());
     },
@@ -217,6 +221,7 @@ async function serve(a: Args): Promise<void> {
   term.start();
   watch?.start();
   chat.start(entry.sessionFile);
+  if (interrupted) chat.notice("warning", "The chat's host ended while Pi was working, so the run was interrupted. Send a message to go on.");
   const resume = resumeToken ? resumeCommand(process.argv.slice(2)) : null;
   if (resumeToken && resume) {
     const report = resumeReport(resume, process.cwd(), { pid: process.pid, token: resumeToken, now: Date.now() });

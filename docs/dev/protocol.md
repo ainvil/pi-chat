@@ -88,6 +88,8 @@ The host writes `<stateDir>/chats/<chat>.json` with mode 0600:
 - The field `lastMessageAt` is the time at which the host last got the person's own `send`, in ms, or 0 if none has come since the host started.
   The host sets it even if it holds the message as a follow-up, and doesn't set it for another sender's message.
   The extension `extension/pi-chat-subagents-processes.ts` reads it, to list only the subagents that failed since then.
+- The field `working` says whether Pi works on a run or compacts the conversation.
+  A host that finds it set by the chat's last host, on the same session, says in a notice that the run was interrupted.
 - Only the chat's host writes it: the one holding the chat's claim (below).
   The host checks every 2 s that the file still names it (its `token`) and
   writes its entry back when it doesn't (a second host of the chat wrote it,

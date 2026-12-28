@@ -22,6 +22,8 @@ export type RegistryEntry = {
   lastMessageAt?: number;
   /** The chat's pull request (pullrequest.ts), for the chat's next host. */
   pullRequest?: PullRequest | null;
+  /** Whether Pi works on a run or compacts the conversation. If it did when the host ended, the chat's next host says that the run was interrupted. */
+  working?: boolean;
 };
 
 export function registryPath(stateDir: string, chat: string): string {

@@ -1,4 +1,5 @@
-// The host tells herdr-core how to start it again (host/resume.ts).
+// The host tells herdr-core how to start it again (host/resume.ts), and what the host that comes back says about a run
+// that was cut off.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -7,7 +8,7 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { resumeCommand, resumeReport } from "../../host/resume.ts";
 import { readRegistry } from "../../host/registry.ts";
-import { ROOT, idle, startHost } from "./harness.ts";
+import { Host, ROOT, idle, startHost } from "./harness.ts";
 
 const TOKEN = "0123456789abcdef";
 
@@ -82,3 +83,22 @@ test("a host takes the token out of the environment of what it starts, and repor
     await h.stop();
   }
 });
+
+const COMPACTS = { prompts: [{ steps: [{ compaction: { duration: 60_000 } }] }] };
+for (const [signal, phase, scenario] of [["SIGTERM", "working", "tools.json"], ["SIGKILL", "working", "tools.json"], ["SIGTERM", "compacting", COMPACTS]] as const) {
+  test(`the host ended by ${signal} while Pi was ${phase}: the next one is idle and says that the run was interrupted, once`, async () => {
+    const h = await startHost({ name: `resume-cut-${signal}-${phase}`, scenario, speed: 0.2 });
+    await h.client.waitFor(idle, 10_000);
+    await h.client.req("send", { text: "Look around the repo" });
+    await h.client.waitFor((x) => x.state.phase === phase, 5_000);
+    h.proc.kill(signal);
+    await h.exited;
+    const interrupted = (x: { items: any[] }) => x.items.filter((i) => i.kind === "notice" && /was interrupted/.test(i.text)).length;
+    for (const times of [1, 0]) {
+      const again = await new Host({ name: "resume-cut", scenario: "tools.json", dir: h.dir }).start();
+      await again.client.waitFor(idle, 10_000);
+      assert.equal(interrupted(again.client), times);
+      await again.stop();
+    }
+  });
+}
