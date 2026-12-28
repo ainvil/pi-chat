@@ -16,7 +16,7 @@ home=$2
 if [ -f "$home/mods/pi-chat/connection.js" ]; then
   (cd "$src/herdr-app/mods/chat" && find . -type f) | while read -r f; do rm -f "$home/mods/pi-chat/$f"; done
 fi
-# The app's table of programs names the icons for pull requests (bin/add-programs.mjs).
+# The app's table of programs names the icons for pull requests (the launcher's addIcons()).
 mkdir -p "$home/mods/pi-chat/icons/pr" "$home/mods/new-pi-chat"
 cp "$src"/herdr-app/mods/chat/icons/pr/*.svg "$home/mods/pi-chat/icons/pr/"
 cp "$src"/herdr-app/mods/new-chat/{main.js,mod.json} "$home/mods/new-pi-chat/"

@@ -23,22 +23,25 @@ For more about the host and the chat view, see [docs/dev/architecture.md](docs/d
 
 ## Install
 
-Run this on the Mac, with the server that the chats run on:
+Run this once on each Mac:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ainvil/pi-chat/main/install.sh | sh -s -- me@devbox
+curl -fsSL https://raw.githubusercontent.com/ainvil/pi-chat/main/install.sh | sh
 ```
 
 It downloads the newest [release](docs/dev/README.md#releases), checks it against the checksum of the release, and runs the `bin/install` in it.
-For another release, put `--version <version>` before the server.
+For another release, end the command with `sh -s -- --version <version>`.
 The Mac needs neither `git` nor `npm` for this.
+
+You don't install anything on a server.
+If you open a chat on a server that has no pi-chat, the chat [installs it there](#the-install-on-a-server).
 
 Release 0.1.0 has no download.
 To install it, or the current `main`, run `bin/install` from a checkout, which needs `git` and `npm`:
 
 ```sh
 git clone https://github.com/ainvil/pi-chat
-pi-chat/bin/install --main me@devbox
+pi-chat/bin/install --main
 ```
 
 Without `--main`, it installs the newest release.
@@ -49,30 +52,52 @@ The script `bin/install` does this:
 
 1. From a checkout, it builds pi-chat with its npm packages on the Mac, and runs the `bin/install` of that build.
    A downloaded release has the packages already.
-2. It checks the versions of the Herdr app on the Mac, and of Node and pi on the server.
-   It takes the `node` and `pi` that a login shell on the server finds, unless you name them with `--node` and `--pi`.
-   If one is missing or too old, the script says so and changes nothing.
-3. It copies the host to a new folder in `~/.local/share/pi-chat/installs/` on the server, so the server doesn't need access to this repo.
-   It writes `config.json` in `~/.local/state/pi-chat` there, and removes the earlier installs that no running host uses.
-4. It registers the pi extensions `herdr-chat-lock.ts` and `pi-chat-ask-user.ts` with `pi install`, which adds them to pi's settings on the server.
-   It removes the extensions that older versions of pi-chat copied to `~/.pi/agent/extensions/` there.
-5. It copies the mods into the Herdr app's `mods/` folder on the Mac, as `pi-chat` and `new-pi-chat`.
+2. It checks the version of the Herdr app on the Mac.
+   If the app is missing or too old, the script says so and changes nothing.
+3. It copies the mods into the Herdr app's `mods/` folder, as `pi-chat` and `new-pi-chat`.
    The mod `pi-chat` holds the chat view of the release, next to the views of other releases that you have used.
-   It adds five icons, which show the state of a chat's pull request, to Herdr's `programs.json`.
+   It also holds the host of the release, for the servers that don't have one yet.
 
 The command palette then lists "New pi chat".
 The script doesn't change the chat's `settings.json` or Herdr's `keys.json`.
+The first chat adds five icons, which show the state of a chat's pull request, to Herdr's `programs.json`.
+
+### The install on a server
+
+If you open a chat on a server that has no pi-chat, the chat installs the release that you installed on the Mac there, without asking.
+It says so while it does that, and then starts.
+It does the same on a server whose pi-chat is 0.1.1 or older.
+The install does this:
+
+1. It checks the versions of Node and pi on the server.
+   It takes the `node` and `pi` that a login shell on the server finds.
+   If one is missing or too old, the chat says so, and nothing changes on the server.
+2. It copies the host to a new folder in `~/.local/share/pi-chat/installs/` on the server, so the server doesn't need access to this repo.
+   It writes `config.json` in `~/.local/state/pi-chat` there, and removes the earlier installs that no running host uses.
+3. It registers the pi extensions `herdr-chat-lock.ts` and `pi-chat-ask-user.ts` with `pi install`, which adds them to pi's settings on the server.
+   It removes the extensions that older versions of pi-chat copied to `~/.pi/agent/extensions/` there.
+
+If a login shell on the server doesn't find Node or pi, name their paths once.
+Run the install command on the Mac with the server, as `ssh` reaches it:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ainvil/pi-chat/main/install.sh | sh -s -- --node /opt/node/bin/node --pi /opt/pi/bin/pi me@devbox
+```
+
+With a server, the command installs pi-chat on the Mac and on that server, also if the server has it already.
+The server keeps the two paths for later updates.
 
 ### Updates
 
 A chat on a server looks for a new release once a day.
 If there is one, a bar in the chat says so, with the button "Update".
-A click installs the release on the Mac and on the chat's server, with the `--node` and `--pi` of your last install.
+A click installs the release on the Mac and on the chat's server, with the `--node` and `--pi` of the server's last install.
 Once pi is done, the chat restarts on the new version and keeps its conversation.
 If the install fails, the bar shows the installer's message, and the chat goes on with the version that it has.
 
 If you use several servers, each one gets its update from a chat on that server.
-If you installed `main`, a chat offers a release only if its commit is later than your install.
+If a server has a build of `main`, a chat there offers a release only if its commit is later than that install.
+To put a newer `main` on a server that has pi-chat already, run `bin/install --main` with the server, such as `me@devbox`.
 
 The key `updates` in the [settings](#configuration) on the Mac changes this: with `"auto"`, a chat installs a new release without asking, and with `"off"`, it doesn't look for one.
 
@@ -81,8 +106,9 @@ If the Mac lacks a view, it downloads the view from this repo's releases and che
 A build of `main` has no such download: run `bin/install --main` on each Mac that opens chats on it.
 The Mac removes a view that no chat has shown for 30 days.
 
-You can also run the install command again.
-Any other open chat keeps running the host that it started with, and offers a restart, which keeps the conversation.
+You can also run the install command again, which updates the Mac.
+The chats on your servers then still offer the update for their server.
+After an update, any other open chat keeps running the host that it started with, and offers a restart, which keeps the conversation.
 
 ## A chat on a server
 
@@ -90,10 +116,10 @@ Any other open chat keeps running the host that it started with, and offers a re
 Herdr has to reach the server over SSH, and `ssh` has to log in without a password or a code.
 The chat opens an SSH connection of its own to the server, and reaches its host through a forward of that connection.
 
-The server needs its own install of the host, which [`bin/install`](#install) makes.
+The server needs its own install of the host, which the first chat [makes](#the-install-on-a-server).
 The chat's files are in `~/.local/state/pi-chat` there:
 
-- The file `config.json` names the absolute paths of the host, Node and pi. The install writes it.
+- The file `config.json` names the absolute paths of the host, Node and pi. The install on the server writes it.
 - The file `settings.json` holds the chat's settings for this server, as [Configuration](#configuration) describes them.
 
 In a space on the Mac, "New pi chat" says that a chat needs a space on a server.

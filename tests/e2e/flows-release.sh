@@ -58,15 +58,7 @@ PY
 
   step "release: a click installs 9.9.9, and the chat comes back on the new host"
   # The archive of the release (bin/pack), with one changed line in the host and in the chat's code.
-  TREE="$BASE/archive/pi-chat-9.9.9"; mkdir -p "$TREE/herdr-app" "$TREE/node_modules"
-  cp -R "$REPO/bin" "$REPO/host" "$REPO/extension" "$REPO/package.json" "$REPO/install.sh" "$TREE/"
-  cp -R "$REPO/herdr-app/mods" "$TREE/herdr-app/"
-  for p in $(python3 -c 'import json,sys; print(" ".join(k for k, v in json.load(open(sys.argv[1]))["packages"].items() if k.startswith("node_modules/") and not v.get("dev")))' "$REPO/package-lock.json"); do
-    mkdir -p "$(dirname "$TREE/$p")"; cp -R "$REPO/$p" "$TREE/$p"
-  done
-  printf '\n// e2e: version 9.9.9\n' >>"$TREE/host/build.ts"
-  printf '\n// e2e: version 9.9.9\n' >>"$TREE/herdr-app/mods/chat/main.js"
-  echo 9.9.9 >"$TREE/VERSION"
+  TREE=$(release_tree 9.9.9)
   ( cd "$GITHUB/releases/download/v9.9.9" && tar -C "$BASE/archive" -czf pi-chat-9.9.9.tar.gz pi-chat-9.9.9 && shasum -a 256 pi-chat-9.9.9.tar.gz >SHA256SUMS )
   cmd click:update:install
   expect '[ "$(release "[\"running\"] is not None")" = true ]' "the chat says that it installs" 5

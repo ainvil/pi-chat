@@ -65,7 +65,7 @@ before(async () => {
   git("tag", `v${VERSION}`);
   const path = at("origin/bin/install");
   const before = readFileSync(path, "utf8");
-  const later = before.replace('\necho "Installed $LABEL.', '\ntouch "$APP_HOME/later"$&');
+  const later = before.replace('\nif [ -n "$SERVER" ]; then\n  echo "Installed', '\ntouch "$APP_HOME/later"$&');
   assert.notEqual(later, before);
   writeFileSync(path, later);
   commit("later");
@@ -128,13 +128,56 @@ test("installs the newest release on the server and in the app, without git or n
   assert.ok(existsSync(at("app/mods/pi-chat/.views", VERSION, "main.js")));
   assert.deepEqual(readdirSync(at("app/mods")).sort(), ["new-pi-chat", "pi-chat"]);
   assert.equal(readFileSync(at("app/mods/pi-chat/VERSION"), "utf8").trim(), VERSION);
-  assert.equal(JSON.parse(readFileSync(at("app/programs.json"), "utf8")).programs["pi-pr-open"].icon, "mods/pi-chat/icons/pr/open.svg");
   assert.match(readFileSync(at("pi.log"), "utf8"), /^install .*\/current\/extension\/herdr-chat-lock\.ts$/m);
   assert.match(readFileSync(at("pi.log"), "utf8"), /^install .*\/current\/extension\/ask-user$/m);
   assert.ok(existsSync(at("server/.local/share/pi-chat/current/extension/ask-user/package.json")));
   assert.ok(!existsSync(at("server/.pi")), "the install leaves pi's folder to pi");
   assert.ok(!existsSync(at("tools.log")), "the install ran git or npm");
   assert.deepEqual(readdirSync(at("tmp")), [], "the download is gone");
+});
+
+/** Runs the script that the launcher runs for a server without a host, from the files that an install left on this computer. */
+const installHost = (...args: string[]) => run(at("app/mods/pi-chat/.host/bin/install-host"), args, at("bin"));
+
+test("without a server, it installs only on this computer, and keeps what the launcher installs on a server", async () => {
+  const { code, out } = await install();
+  assert.equal(code, 0, out);
+  assert.match(out, /Installed pi-chat 9\.8\.7\./);
+  assert.deepEqual(readdirSync(at("server")), []);
+  assert.deepEqual(views(), [VERSION]);
+  assert.deepEqual(readdirSync(at("app/mods/pi-chat")).filter((f) => f.startsWith(".")).sort(), [".host", ".views"]);
+  assert.deepEqual(readdirSync(at("tmp")), [], "the download is gone");
+
+  const host = await installHost(...server);
+  assert.equal(host.code, 0, host.out);
+  assert.equal(config().release, VERSION);
+  assert.deepEqual(config().installOptions, server.slice(0, 4));
+  assert.equal(JSON.parse(execFileSync(config().host, ["build"], { encoding: "utf8", env: { ...process.env, HERDR_CHAT_NODE: process.execPath } })).release, VERSION);
+});
+
+test("a second install on this computer replaces the host that it keeps", async () => {
+  assert.equal((await install()).code, 0);
+  writeFileSync(at("app/mods/pi-chat/.host/old-file"), "");
+  assert.equal((await install()).code, 0);
+  assert.ok(!existsSync(at("app/mods/pi-chat/.host/old-file")));
+  assert.deepEqual(readdirSync(at("app/mods/pi-chat")).filter((f) => f.startsWith(".")).sort(), [".host", ".views"]);
+});
+
+test("a server without a new enough Node or pi gets no files", async () => {
+  assert.equal((await install()).code, 0);
+  script("old-node", "echo v22.1.0");
+  const { code, out } = await installHost("--node", at("bin/old-node"), "--pi", at("no-pi"), "box");
+  assert.equal(code, 1, out);
+  assert.match(out, /Node on box .* is version 22\.1\.0\. pi-chat needs 24 or later\./);
+  assert.match(out, /pi on box .* is version unknown\./);
+  assert.deepEqual(readdirSync(at("server")), []);
+});
+
+test("--node and --pi need a server", async () => {
+  const { code, out } = await install("--node", process.execPath);
+  assert.equal(code, 1, out);
+  assert.match(out, /name the server too/);
+  nothingChanged();
 });
 
 /** Pi's folder on the server, as an older install left it: our three copies, a file of the user's own, and these settings. */
@@ -203,32 +246,6 @@ test("config.json keeps the options --node and --pi, and only those that were gi
     else process.env.SHELL = SHELL;
   }
   assert.equal(config().installOptions, undefined);
-});
-
-test("the icons for pull requests join the user's programs.json, and a second install changes nothing", async () => {
-  const path = at("app/programs.json");
-  const own = { shells: ["xonsh"], programs: { mytool: { name: "My Tool" }, "pi-pr-open": { name: "Mine" } } };
-  writeFileSync(path, JSON.stringify(own));
-  assert.equal((await install(...server)).code, 0);
-  const text = readFileSync(path, "utf8");
-  const { shells, programs } = JSON.parse(text);
-  assert.deepEqual(shells, own.shells);
-  assert.deepEqual(Object.keys(programs).sort(), ["mytool", "pi-pr-closed", "pi-pr-draft", "pi-pr-merged", "pi-pr-open", "pi-pr-queued"]);
-  assert.deepEqual([programs.mytool, programs["pi-pr-open"]], [own.programs.mytool, own.programs["pi-pr-open"]]);
-  for (const state of ["draft", "queued", "merged", "closed"]) {
-    assert.equal(programs[`pi-pr-${state}`].name, "Pi");
-    assert.ok(existsSync(at("app", programs[`pi-pr-${state}`].icon)), state);
-  }
-  assert.equal((await install(...server)).code, 0);
-  assert.equal(readFileSync(path, "utf8"), text);
-});
-
-test("a programs.json that isn't JSON stays as it is, and the install says so", async () => {
-  writeFileSync(at("app/programs.json"), "{ oops");
-  const { code, out } = await install(...server);
-  assert.equal(code, 0, out);
-  assert.match(out, /Could not add the icons for pull requests to .*programs\.json/);
-  assert.equal(readFileSync(at("app/programs.json"), "utf8"), "{ oops");
 });
 
 test("--version takes that release", async () => {

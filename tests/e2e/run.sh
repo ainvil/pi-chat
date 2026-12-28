@@ -88,6 +88,9 @@ open_chat() {
 }
 # The ids of the chats that wrote a debug dump.
 dumped_chats() { ls "$STATE/debug/" 2>/dev/null | sed -nE 's/^(c-[0-9a-f]{8})\.json$/\1/p' | sort; }
+# The ids of the chats whose launcher wrote a dump, also while no view shows, and what the launcher of chat $1 says then.
+launched_chats() { ls "$STATE/debug/" 2>/dev/null | sed -nE 's/^launcher-(c-[0-9a-f]{8})\.json$/\1/p' | sort; }
+says() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["text"] or "")' "$STATE/debug/launcher-$1.json" 2>/dev/null; }
 # The new-chat key (cmd-alt-p) opens a chat: CHAT is its id. A dropped key: mod.open by command
 # (by_command: the check is a SKIP).
 new_chat() {

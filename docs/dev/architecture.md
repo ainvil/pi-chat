@@ -76,6 +76,7 @@ The launcher ([`herdr-app/mods/launcher/main.js`](../../herdr-app/mods/launcher/
 
 1. It finds the machine of the chat's space, and reads the chat's registry entry and `config.json` there.
    The release is the one in the entry, or the installed one if the chat has no host.
+   If the server has no pi-chat, the launcher first installs it there ([below](#the-install-from-a-chat)).
 2. If the Mac lacks that release's view, it runs its copy of `install.sh` with `--view`, which downloads the release's archive from GitHub and checks it against `SHA256SUMS`.
    The view never comes from the server, because a mod can run programs on the Mac.
    There is no download for a build of `main`, so the chat names the command that installs it.
@@ -163,7 +164,7 @@ So everything that the two programs would share has a name of our own:
 |---|---|---|
 | The installed mods | `pi-chat`, `new-pi-chat` | Only one of the two programs could be in the app. |
 | The key contexts and key actions | `PiChat…`, `pichat_…` | A key that the user sets for one program would also work in the other's chats. |
-| What the chat view registers for all mods (`transport.js`, `forward.js`, `main.js`, the launcher) | `pi-chat.links`, `pi-chat.loads`, `pi-chat.sshReaders`, `pi-chat.sshOpenings`, `pi-chat.hiddenPaneFallback` | Each program would close the other's connections whenever the app reloads its mod. |
+| What the chat view registers for all mods (`transport.js`, `forward.js`, `main.js`, the launcher) | `pi-chat.links`, `pi-chat.loads`, `pi-chat.sshReaders`, `pi-chat.sshOpenings`, `pi-chat.hostInstalls`, `pi-chat.hiddenPaneFallback` | Each program would close the other's connections whenever the app reloads its mod. |
 | The data folder in the app home, and the host's default state folder | `data/pi-chat`, `~/.local/state/pi-chat` | Both programs would write to one set of chats, settings and images. |
 | The labels on the terminals | `pi-chat.chat`, `pi-chat.tui`, `pi-chat.sync`, `pi-chat.editor` | Herdr-chat would end our hosts, because it doesn't know their chats. |
 
@@ -208,8 +209,17 @@ For ten seconds, that window closes the pane or the tab again if it comes back, 
 
 ## What an install has to do
 
-The script [`bin/install`](../../bin/install) installs pi-chat for chats on a server, and the [README](../../README.md#install) says how to run it.
-It runs on the Mac, from a checkout or from the archive of a release, and does this:
+Two scripts install pi-chat, and both run on the Mac:
+
+- [`bin/install`](../../bin/install) installs it in the Herdr app, from a checkout or from the archive of a release.
+  The [README](../../README.md#install) says how to run it.
+- [`bin/install-host`](../../bin/install-host) installs the host and the pi extensions on one server over SSH.
+  The launcher runs it once a chat opens on a server that has no pi-chat, or one whose `config.json` has no `release` ([below](#the-install-from-a-chat)).
+  If `bin/install` gets a server, it runs `bin/install-host` too, before it changes anything on the Mac.
+  The button "Update" gives it one.
+  So does a person who has to name `--node` or `--pi`, or who wants a newer `main` on a server.
+
+The script `bin/install` does this:
 
 1. From a checkout, it takes the tree of the newest release's tag, or of `origin/main`, with `git archive`, and runs `npm ci --omit=dev` there.
    It writes the file `VERSION` in that tree, as [`bin/pack`](../../bin/pack) does for an archive, and runs the `bin/install` in the tree.
@@ -218,13 +228,27 @@ It runs on the Mac, from a checkout or from the archive of a release, and does t
    The archive of a release has this file and the npm packages already, so the script starts with the next step.
    The script [`install.sh`](../../install.sh) downloads that archive, checks it and runs the `bin/install` in it.
    The host's npm packages are plain JavaScript, so the Mac can build them for a Linux server.
-2. It checks the versions of the Herdr app on the Mac, and of Node and pi on the server, before it changes anything.
+2. It checks the version of the Herdr app before it changes anything.
+3. It keeps the host of the release in the hidden folder `mods/pi-chat/.host/` of the app home, with its npm packages, `bin/`, `extension/` and the file `VERSION`.
+   The launcher runs the `bin/install-host` in that folder.
+   The folder has to stay on the Mac, because GitHub has no download for a build of `main`.
+4. It copies the launcher and `install.sh` to `mods/pi-chat/` in the app home, the chat view to `mods/pi-chat/.views/<release>/`, and `herdr-app/mods/new-chat/` to `mods/new-pi-chat/`, with [`bin/copy-mods`](../../bin/copy-mods).
+   It removes the view that an install from before the launcher left in `mods/pi-chat/` itself.
+   It also copies the file `VERSION` to `mods/pi-chat/`, because the launcher on the Mac can be older than the host on the server.
+   The app then loads the mod again, and the open chats read `config.json` again.
+   The app home is `$HERDR_APP_HOME`, else `~/.config/herdr-app`.
+   Herdr names a mod after its folder.
+   The command palette lists "New pi chat", so the script does not bind a key.
+
+The script `bin/install-host` does this:
+
+1. It checks the versions of Node and pi on the server, before it changes anything.
    With an older Node, a chat would show "Starting Pi…" for ever.
    It looks up `node` and `pi` in a login shell on the server, because a command over `ssh` often lacks the `PATH` of an interactive shell.
-3. It copies the host, its npm packages, `extension/` and the file `VERSION` to a new folder `~/.local/share/pi-chat/installs/<version>-<time>/` on the server.
+2. It copies the host, its npm packages, `extension/` and the file `VERSION` to a new folder `~/.local/share/pi-chat/installs/<version>-<time>/` on the server.
    An update never changes the files of an earlier install, because a running host loads `highlight.js` and `beautiful-mermaid` only when it first needs them.
    The link `~/.local/share/pi-chat/current` names the newest install.
-4. It leaves the extensions that only a chat needs in that folder, because the host passes them to its Pi with `-e`.
+3. It leaves the extensions that only a chat needs in that folder, because the host passes them to its Pi with `-e`.
    So they always come from the same install as the host.
    With `extension/pi-chat-subagents-processes.ts`, a chat lists the running subagents and workflows of [pi-subagents](https://github.com/tintinweb/pi-subagents) and the running processes of [pi-processes](https://github.com/aliou/pi-processes) above the composer.
    It also lists the subagents that wait for a free slot, and those that failed since the person's last message.
@@ -233,7 +257,7 @@ It runs on the Mac, from a checkout or from the archive of a release, and does t
    It asks pi-subagents for the two lists, and older versions don't answer.
    If neither pi-subagents nor pi-processes is installed, the extension shows nothing.
    The extension `extension/pi-chat-suggestions.ts` suggests the next prompt in a chat, but only once the chat's settings name a model for it (README "Configuration").
-5. It runs `pi install ~/.local/share/pi-chat/current/extension/herdr-chat-lock.ts`.
+4. It runs `pi install ~/.local/share/pi-chat/current/extension/herdr-chat-lock.ts`.
    Pi then loads the extension from there, because the extension uses the host's code.
    A copy in `~/.pi/agent/extensions/` doesn't find that code, and Pi then refuses to start.
    Pi records the path with the link `current` in it, so the next install needs no change to pi's settings.
@@ -246,7 +270,7 @@ It runs on the Mac, from a checkout or from the archive of a release, and does t
    The tool calls `ctx.ui.select()` for the choices and `ctx.ui.input()` if the person picks “Other…”.
    The extension has a folder with a `package.json` of its own because `pi config` can't turn off an extension that was installed as a single file.
    The script doesn't install the whole of `current` instead: an older release has no such `package.json`, and after its install Pi would refuse to start.
-6. It writes `~/.local/state/pi-chat/config.json` on the server, with the absolute paths of `host`, `node` and `pi`.
+5. It writes `~/.local/state/pi-chat/config.json` on the server, with the absolute paths of `host`, `node` and `pi`.
    It also writes `release`, which tells the launcher which chat view a new chat gets.
    To let open chats offer a restart after an update, it also writes `build` (both from `herdr-chat-host build`) and `installedAt` (ms; protocol.md v3.5).
    The server measures both, so that the clocks of the Mac and the server can't disagree.
@@ -257,18 +281,25 @@ It runs on the Mac, from a checkout or from the archive of a release, and does t
    The script writes `config.json` after the earlier steps, so an install that fails leaves the chats on the previous install.
    After that, it removes the copies of our extensions that older versions of pi-chat made in `~/.pi/agent/extensions/`.
    A host from such a version finds no copies when it starts Pi again, so its chat has no lists and no suggestions until it restarts on the new host.
-7. It removes the earlier installs that no running process names in its command line.
-8. It copies the launcher and `install.sh` to `mods/pi-chat/` in the app home, the chat view to `mods/pi-chat/.views/<release>/`, and `herdr-app/mods/new-chat/` to `mods/new-pi-chat/`, with [`bin/copy-mods`](../../bin/copy-mods).
-   It removes the view that an install from before the launcher left in `mods/pi-chat/` itself.
-   It also copies the file `VERSION` to `mods/pi-chat/`, because the launcher on the Mac can be older than the host on the server.
-   The app then loads the mod again, and the open chats read `config.json` again.
-   The app home is `$HERDR_APP_HOME`, else `~/.config/herdr-app`.
-   Herdr names a mod after its folder.
-   The command palette lists "New pi chat", so the script does not bind a key.
-9. It adds the icons for the states of a pull request to `programs.json` in the app home, with [`bin/add-programs.mjs`](../../bin/add-programs.mjs).
-   The script runs that file with the server's Node, because the Mac may have none.
-   An entry that is there already stays as it is.
-   If the file isn't valid JSON, the script leaves it alone and says so.
+6. It removes the earlier installs that no running process names in its command line.
+
+The launcher adds the icons for the states of a pull request to `programs.json` in the app home (`addIcons()`), once for each load of the mod.
+The install doesn't do it, because the Mac may have no program that reads JSON.
+An entry that is there already stays as it is.
+If the file isn't valid JSON, the launcher leaves it alone and says so in Herdr's log.
+
+### The install from a chat
+
+The launcher ([`installHost()`](../../herdr-app/mods/launcher/main.js)) runs `bin/install-host` with the address that `hc machine ls` gives for the server, as the chat's SSH forward does.
+Meanwhile, the chat says that it installs pi-chat.
+If the install fails, the chat shows the script's message, and tries again only after a click.
+
+If several chats open on the server at the same moment, one of them runs the install and the others wait for it.
+The running installs are on `globalThis` (`pi-chat.hostInstalls`).
+If the person closes the chat that runs the install, Herdr ends its timers, so its entry gets no new time.
+After ten seconds, another chat then installs the host itself.
+Two Macs don't know of each other's installs, so each one can install its host on the same server.
+Each install has a folder of its own, and the last one to end is the one that new chats use.
 
 ### An update from the chat
 
@@ -295,6 +326,7 @@ The app tests set them to a folder ([`tests/e2e/lib.sh`](../../tests/e2e/lib.sh)
 The app tests install the mods with `bin/copy-mods` too, from the function `install_mods` in [`tests/e2e/lib.sh`](../../tests/e2e/lib.sh).
 They write `mods/pi-chat/config.json` themselves, with this checkout's `bin/herdr-chat-host`, because they test the code as it is.
 The mod reads that file for a chat on the Mac.
-The flows `remote`, `two-macs` and `release` write the server's `config.json` for a second private herdr-core session that takes the place of a server ([`tests/e2e/server.sh`](../../tests/e2e/server.sh)).
+The flows `two-macs` and `release` write the server's `config.json`, and in the flow `remote`, a chat installs the host.
+All three use a second private herdr-core session that takes the place of a server ([`tests/e2e/server.sh`](../../tests/e2e/server.sh)).
 The flow `two-macs` also starts a second private app, which takes the place of a second Mac ([`tests/e2e/flows-two-macs.sh`](../../tests/e2e/flows-two-macs.sh)).
 [`tests/e2e/run.sh`](../../tests/e2e/run.sh) binds a key to `mod.open:new-pi-chat`.
