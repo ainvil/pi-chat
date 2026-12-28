@@ -1,22 +1,24 @@
 #!/usr/bin/env bash
 # copy-mods <checkout> <app home>: copies the Herdr mods of a checkout of this repo into the app home's mods/ folder.
 # The install (bin/install) and the app tests (tests/e2e) both use it, so the tests load the mods as an install does.
-# Herdr names a mod after its folder.
-# The folders `chat` and `new-chat` have herdr-chat's names, so the copies are `pi-chat` and `new-pi-chat`.
-# The copy leaves out the files that the app writes into a mod's folder (*.d.ts, jsconfig.json).
-# It also leaves out config.json, which names a host on this computer, as the app tests write it, so a copy keeps it.
-# The app reloads a mod as its files change.
+# Herdr names a mod after its folder:
+#   launcher  → pi-chat, which loads the chat view of the release that a chat's host runs
+#   chat      → pi-chat/.views/<release>, that view (bin/copy-view)
+#   new-chat  → new-pi-chat
+# The app reloads a mod when a file of it is written, but not for one in a hidden folder. So these copies also make the open
+# chats look at the install again.
 set -euo pipefail
 [ $# -eq 2 ] || { echo "usage: copy-mods <checkout> <app home>" >&2; exit 2; }
 src=$1
 home=$2
-for m in "$src"/herdr-app/mods/*/; do
-  [ -f "$m/main.js" ] || continue
-  name=$(basename "$m")
-  name=${name/chat/pi-chat}
-  mkdir -p "$home/mods/$name"
-  (cd "$m" && find . -type f ! -name '*.d.ts' ! -name 'jsconfig.json' ! -name 'config.json' | while read -r f; do
-    mkdir -p "$home/mods/$name/$(dirname "$f")"
-    cp "$f" "$home/mods/$name/$f"
-  done)
-done
+"$src/bin/copy-view" "$src" "$home"
+# Before the launcher, the view was in the mod's folder itself.
+if [ -f "$home/mods/pi-chat/connection.js" ]; then
+  (cd "$src/herdr-app/mods/chat" && find . -type f) | while read -r f; do rm -f "$home/mods/pi-chat/$f"; done
+fi
+# The app's table of programs names the icons for pull requests (bin/add-programs.mjs).
+mkdir -p "$home/mods/pi-chat/icons/pr" "$home/mods/new-pi-chat"
+cp "$src"/herdr-app/mods/chat/icons/pr/*.svg "$home/mods/pi-chat/icons/pr/"
+cp "$src"/herdr-app/mods/new-chat/{main.js,mod.json} "$home/mods/new-pi-chat/"
+# The launcher downloads views with install.sh.
+cp "$src/install.sh" "$src"/herdr-app/mods/launcher/{mod.json,main.js} "$home/mods/pi-chat/"

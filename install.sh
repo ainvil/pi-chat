@@ -6,6 +6,8 @@
 # It downloads the archive of the newest release, checks it against the release's SHA256SUMS,
 # and runs the archive's bin/install with the same arguments.
 # With --version <version> first, it takes that release instead of the newest one.
+# With --view <app home> in place of the arguments of bin/install, it only puts the chat view of the release into the Herdr app
+# (bin/copy-view). The launcher runs it so (herdr-app/mods/launcher/main.js).
 set -eu
 
 # Everything is in a function, so that a download of this script that breaks off runs nothing.
@@ -50,6 +52,11 @@ main() {
     die "The download $name doesn't match its checksum."
   fi
   tar -xzf "$work/$name" -C "$work"
+  if [ "${1:-}" = --view ]; then
+    [ $# -eq 2 ] || die "--view needs the folder of the Herdr app."
+    "$work/pi-chat-$version/bin/copy-view" "$work/pi-chat-$version" "$2"
+    return
+  fi
   # (Under `curl … | sh`, the standard input is this script.)
   "$work/pi-chat-$version/bin/install" "$@" </dev/null
 }

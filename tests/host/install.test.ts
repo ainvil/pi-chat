@@ -5,7 +5,7 @@ import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
@@ -44,7 +44,7 @@ before(async () => {
   // Like bin/pack's npm ci --omit=dev, include indirect dependencies too.
   const { packages } = JSON.parse(readFileSync(join(REPO, "package-lock.json"), "utf8"));
   const deps = Object.keys(packages).filter(path => path.startsWith("node_modules/") && !packages[path].dev);
-  for (const part of ["bin", "host", "extension", "herdr-app/mods", "package.json", ...deps])
+  for (const part of ["bin", "host", "extension", "herdr-app/mods", "package.json", "install.sh", ...deps])
     cpSync(join(REPO, part), join(tree, part), { recursive: true });
   writeFileSync(join(tree, "VERSION"), `${VERSION}\n`);
   execFileSync("tar", ["-C", at("archive"), "-czf", at("archive.tar.gz"), NAME]);
@@ -59,7 +59,7 @@ before(async () => {
   // The repo that a checkout comes from: a release, then a commit of main whose bin/install copies one more extension.
   mkdirSync(at("npm"));
   writeFileSync(at("npm/npm"), `#!/bin/sh\ncp -R "${join(tree, "node_modules")}" .\n`, { mode: 0o755 });
-  for (const part of ["bin", "host", "extension", "herdr-app/mods", "package.json"]) cpSync(join(REPO, part), at("origin", part), { recursive: true });
+  for (const part of ["bin", "host", "extension", "herdr-app/mods", "package.json", "install.sh"]) cpSync(join(REPO, part), at("origin", part), { recursive: true });
   git("init", "--quiet", "--initial-branch=main");
   commit("release");
   git("tag", `v${VERSION}`);
@@ -109,6 +109,8 @@ async function run(command: string, args: string[], tools: string, input: Buffer
 }
 const server = ["--node", process.execPath, "--pi", at("bin/pi"), "box"];
 const config = () => JSON.parse(readFileSync(at("server/.local/state/pi-chat/config.json"), "utf8"));
+/** The releases whose chat views the app has. */
+const views = () => readdirSync(at("app/mods/pi-chat/.views")).sort();
 const nothingChanged = () => {
   assert.deepEqual(readdirSync(at("server")), []);
   assert.deepEqual(readdirSync(at("app")), []);
@@ -120,7 +122,11 @@ test("installs the newest release on the server and in the app, without git or n
   assert.equal(code, 0, out);
   assert.match(out, /Installed pi-chat 9\.8\.7\./);
   assert.equal(config().version, VERSION);
-  assert.equal(JSON.parse(execFileSync(config().host, ["build"], { encoding: "utf8", env: { ...process.env, HERDR_CHAT_NODE: process.execPath } })).build, config().build);
+  const { build, release } = JSON.parse(execFileSync(config().host, ["build"], { encoding: "utf8", env: { ...process.env, HERDR_CHAT_NODE: process.execPath } }));
+  assert.deepEqual([build, release], [config().build, VERSION]);
+  assert.equal(config().release, VERSION);
+  assert.deepEqual(views(), [VERSION]);
+  assert.ok(existsSync(at("app/mods/pi-chat/.views", VERSION, "main.js")));
   assert.deepEqual(readdirSync(at("app/mods")).sort(), ["new-pi-chat", "pi-chat"]);
   assert.equal(readFileSync(at("app/mods/pi-chat/VERSION"), "utf8").trim(), VERSION);
   assert.ok(existsSync(at("server/.pi/agent/extensions/pi-chat-subagents-processes.ts")));
@@ -237,10 +243,47 @@ test("--main in an older checkout installs main with main's own script", async (
   assert.equal(code, 0, out);
   assert.ok(out.includes(`Installed main (${git("rev-parse", "--short", "main").trim()}).`), out);
   assert.equal(config().version, undefined);
+  assert.equal(config().release, `main-${git("rev-parse", "--short", "main").trim()}`);
+  assert.deepEqual(views(), [config().release]);
   assert.match(config().host, /\/installs\/main-\d+\/bin\/herdr-chat-host$/);
   assert.ok(existsSync(at("server/.pi/agent/extensions/later.ts")));
   assert.deepEqual(config().installOptions, server.slice(0, 4));
   assert.deepEqual(readdirSync(at("tmp")), [], "the build is gone");
+});
+
+test("an install over one from before the launcher removes the view that was in the mod's own folder", async () => {
+  cpSync(join(REPO, "herdr-app/mods/chat"), at("app/mods/pi-chat"), { recursive: true });
+  writeFileSync(at("app/mods/pi-chat/config.json"), "{}");
+  assert.equal((await install(...server)).code, 0);
+  assert.deepEqual(readdirSync(at("app/mods/pi-chat"), { withFileTypes: true }).filter((f) => f.isFile()).map((f) => f.name).sort(),
+    ["VERSION", "config.json", "install.sh", "main.js", "mod.json"]);
+  assert.equal(readFileSync(at("app/mods/pi-chat/main.js"), "utf8"), readFileSync(join(REPO, "herdr-app/mods/launcher/main.js"), "utf8"));
+});
+
+test("--view puts only the chat view of a release into the app, next to the views that are there", async () => {
+  mkdirSync(at("app/mods/pi-chat/.views/1.0.0"), { recursive: true });
+  const { code, out } = await install("--version", VERSION, "--view", at("app"));
+  assert.equal(code, 0, out);
+  assert.deepEqual(views(), ["1.0.0", VERSION]);
+  assert.deepEqual(readdirSync(at("app/mods/pi-chat")), [".views"]);
+
+  // The launcher removes old views by the date of their folder, so an install makes it new.
+  const view = at("app/mods/pi-chat/.views", VERSION);
+  const age = () => Date.now() - statSync(view).mtimeMs;
+  assert.ok(age() < 60_000);
+  utimesSync(view, 0, 0);
+  assert.equal((await install("--version", VERSION, "--view", at("app"))).code, 0);
+  assert.ok(age() < 60_000);
+  assert.deepEqual(readdirSync(at("server")), []);
+  assert.deepEqual(readdirSync(at("tmp")), [], "the download is gone");
+});
+
+test("--view with a download that doesn't match its checksum changes nothing", async () => {
+  files.set(`/download/v${VERSION}/${NAME}.tar.gz`, Buffer.concat([readFileSync(at("archive.tar.gz")), Buffer.from("x")]));
+  const { code, out } = await install("--version", VERSION, "--view", at("app"));
+  assert.equal(code, 1, out);
+  assert.match(out, /doesn't match its checksum/);
+  nothingChanged();
 });
 
 test("a failed install from a checkout exits with an error and removes the build", async () => {

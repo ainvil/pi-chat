@@ -18,6 +18,8 @@ export type RegistryEntry = {
   sessionFile: string | null;
   terminal: string | null;
   agentVersion: string | null;
+  /** The release that the host runs (build.ts). The Mac loads the chat view of this release. Hosts from before the launcher don't write it. */
+  release?: string;
   /** When the person last sent a message from this chat, in ms, or 0 if they haven't since the host started. For extension/pi-chat-subagents-processes.ts. */
   lastMessageAt?: number;
   /** The chat's pull request (pullrequest.ts), for the chat's next host. */

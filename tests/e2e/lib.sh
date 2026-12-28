@@ -330,7 +330,7 @@ install_mods() {
     python3 - "$HERDR_APP_HOME/mods/pi-chat/config.json" "$STATE/settings.json" "$REPO/bin/herdr-chat-host" "$NODE" "$extra" <<'EOF'
 import json, sys
 path, settings, host, node, extra = sys.argv[1:]
-json.dump({"host": host, "node": node}, open(path, "w"), indent=1)
+json.dump({"host": host, "node": node, "release": "checkout"}, open(path, "w"), indent=1)
 json.dump(json.loads(extra), open(settings, "w"), indent=1)
 EOF
   fi

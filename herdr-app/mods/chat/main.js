@@ -64,7 +64,7 @@ import { Quote } from "./quote.js";
 import { Reclose, watchClosed } from "./reclose.js";
 import { PLATFORM } from "./platform.js";
 import { putClipboardImage, putFile } from "./uploads.js";
-import { MOD, alpha, baseName, hcOutput, homeRel, icon, message, monoFont, plural, relTime, spansText, skillsOf, uiScale, spinner, tildePath, typedText } from "./util.js";
+import { MOD, alpha, baseName, hcOutput, homeRel, icon, message, monoFont, ownRelease, plural, relTime, setOwn, spansText, skillsOf, uiScale, spinner, tildePath, typedText } from "./util.js";
 
 const SELECTION_SETTLES = 100; // ms after the button's release until Herdr has given a selection the keyboard
 const TIMELINE_MIN = 120; // px of chat a tall dialog card leaves on screen (its list scrolls instead)
@@ -85,7 +85,11 @@ const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
 const modelTab = (p) => p.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
 export default class HerdrChat extends View {
-  init(_props, cx) {
+  // The launcher makes this view (herdr-app/mods/launcher/main.js, which says what `launcher` holds).
+  init({ launcher }, cx) {
+    setOwn(launcher);
+    this.launcher = launcher;
+    launcher.attach(this);
     const p = props() ?? {};
     this.readSizes(cx);
     if (p.viewer) {
@@ -217,6 +221,7 @@ export default class HerdrChat extends View {
       hostEnv: p.hostEnv ?? null,
       place: () => this.findPlace(),
       onRecord: (rec, cx) => this.onRecord(rec, cx),
+      onRelease: (release) => this.leaveTo(release),
       onFlush: (cx) => { this.debug.mark(); cx.notify(); },
       onChange: (cx) => { this.debug.mark(); cx.notify(); },
       log: (m) => this.log(m),
@@ -224,6 +229,7 @@ export default class HerdrChat extends View {
     if (!this.cwd) this.cwd = p.cwd ?? null;
     this.updater = new Updater({ log: (m) => this.log(m), chat: this.chat, machine: () => this.place?.machine ?? null }); // a host older than the install (update.js)
     cx.spawn(async (cx) => { await this.updater.load(); this.debug.mark(); cx.notify(); });
+    this.takeOver(launcher.state);
     this.conn.start(cx);
     this.commands(cx);
     // Data, not animation: where the host pane is, a TUI that finished, a
@@ -2223,7 +2229,7 @@ export default class HerdrChat extends View {
     const w = Math.min(1400, Math.max(320, (size?.w ?? 900) + 48));
     const h = Math.min(1000, Math.max(240, (size?.h ?? 600) + 80));
     this.enlarged = path;
-    openOverlay({ mod: MOD, kind: "dialog", width: 0.85, height: 0.85, props: { viewer: { path: rel, w: size?.w ?? null, h: size?.h ?? null, want: [w, h] } } });
+    openOverlay({ mod: MOD, kind: "dialog", width: 0.85, height: 0.85, props: { release: ownRelease(), viewer: { path: rel, w: size?.w ?? null, h: size?.h ?? null, want: [w, h] } } });
     this.debug.mark();
   }
 
@@ -2646,7 +2652,7 @@ export default class HerdrChat extends View {
     if (!h?.terminal) return;
     const termbar = { terminal: h.terminal, mode: h.mode, title: h.name === "tui" ? "Pi · terminal UI" : h.name ? `Pi · /${h.name}` : "Pi · terminal" };
     h.overlay = openOverlay({ kind: "dialog", modal: true, width: 0.86, height: 0.86, layout: { type: "column", children: [
-      { type: "block", size: { px: boxPx(40) }, content: { mod: MOD, props: { termbar } } },
+      { type: "block", size: { px: boxPx(40) }, content: { mod: MOD, props: { release: ownRelease(), termbar } } },
       { type: "block", content: { terminal: h.terminal } },
     ] } });
     if (!this.handoff) this.handoff = { ...h, at: Date.now(), seen: true, reported: true };
@@ -2756,6 +2762,22 @@ export default class HerdrChat extends View {
     });
   }
 
+  // The chat has a host of another release: the launcher releases this view, and the view of that release goes on with what
+  // only this one knows. Views of other releases read this, so a key keeps its meaning.
+  leaveTo(release) {
+    this.log(`the host runs ${release}, this view is ${ownRelease()}`);
+    owners.delete(this.uid);
+    this.conn.close();
+    this.launcher.changeTo(release, { draft: this.composer.value, pin: this.pin ?? null, updatingTo: this.updater.updatingTo });
+  }
+
+  // What the view before this one left (leaveTo), or null.
+  takeOver(state) {
+    if (state?.draft) this.composer.set(state.draft);
+    if (state?.pin) this.pin = state.pin;
+    if (state?.updatingTo) this.updater.updatingTo = state.updatingTo;
+  }
+
   async close(cx) {
     if (this.viewer || this.termbar || this.reclose) return;
     owners.delete(this.uid);
@@ -2778,6 +2800,7 @@ export default class HerdrChat extends View {
     const rows = this.buildRows();
     const group = (r) => ({ items: r.items.map((x) => x.id), open: this.groups.get(r.id) ?? defaultOpen(r), live: r.live });
     return {
+      release: ownRelease(),
       chat: this.chat, cwd: this.cwd, props: props(), renders: this.renders ?? 0,
       connection: { status: this.conn.status, error: this.conn.error, gap: this.versionGap()?.text ?? null, connects: this.conn.connects, autoStart: this.conn.autoStart, link: this.conn.link?.kind ?? null },
       seq: this.store.seq, snapshots: this.store.snapshots,

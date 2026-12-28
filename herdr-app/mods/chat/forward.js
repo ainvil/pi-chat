@@ -63,7 +63,8 @@ async function readLog(server, from = 0) {
 
 // Server id → the number of calls that read the shared ssh's file now. The last one to end empties the file: a chat
 // whose host is gone checks it again every two seconds, and each check adds a line.
-const readers = new Map();
+// The chat views of several releases share the ssh, so they share this map and `openings` too.
+const readers = (globalThis[Symbol.for("pi-chat.sshReaders")] ??= new Map());
 
 /** Calls `use`, and empties the shared ssh's file once no other call reads it. */
 async function readingLog(server, use) {
@@ -131,7 +132,7 @@ async function checkOrOpen(server) {
 // one: a second ssh would find the socket taken, and hang until its time limit.
 // A chat never awaits a promise of another chat. Herdr would count what the waiting chat does from then on as work of
 // the other one, and would stop it once the person closes the other chat's tab.
-const openings = new Map();
+const openings = (globalThis[Symbol.for("pi-chat.sshOpenings")] ??= new Map());
 const OPENING_POLL = 50; // ms between two looks at an opening of another chat
 const OPENING_MAX = 95_000; // ms that an opening can take: three ssh calls (checkOrOpen) of at most 30 s each
 

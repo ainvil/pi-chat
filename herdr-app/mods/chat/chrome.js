@@ -6,7 +6,7 @@
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover } from "gpui-base";
-import { MOD, alpha, count, icon, money, soft, spans, spansText } from "./util.js";
+import { alpha, count, icon, money, soft, spans, spansText, viewDir } from "./util.js";
 import { withKey } from "./shortcuts.js";
 import { boxPx, textPx } from "./sizes.js";
 
@@ -20,7 +20,7 @@ const FOOTER_RESERVE = 40;
 
 function ring(pct, t) {
   const p = Math.max(0, Math.min(100, Math.round((pct ?? 0) / 5) * 5));
-  return svg(`mods/${MOD}/icons/ring/${p}.svg`).size(textPx(14)).flex_none().text_color(usageColor(pct, t));
+  return svg(`${viewDir()}/icons/ring/${p}.svg`).size(textPx(14)).flex_none().text_color(usageColor(pct, t));
 }
 
 function chipEl(id, t, { tip = null, onClick = null, active = false } = {}) {

@@ -59,7 +59,7 @@ PY
   step "release: a click installs 9.9.9, and the chat comes back on the new host"
   # The archive of the release (bin/pack), with one changed line in the host and in the chat's code.
   TREE="$BASE/archive/pi-chat-9.9.9"; mkdir -p "$TREE/herdr-app" "$TREE/node_modules"
-  cp -R "$REPO/bin" "$REPO/host" "$REPO/extension" "$REPO/package.json" "$TREE/"
+  cp -R "$REPO/bin" "$REPO/host" "$REPO/extension" "$REPO/package.json" "$REPO/install.sh" "$TREE/"
   cp -R "$REPO/herdr-app/mods" "$TREE/herdr-app/"
   for p in $(python3 -c 'import json,sys; print(" ".join(k for k, v in json.load(open(sys.argv[1]))["packages"].items() if k.startswith("node_modules/") and not v.get("dev")))' "$REPO/package-lock.json"); do
     mkdir -p "$(dirname "$TREE/$p")"; cp -R "$REPO/$p" "$TREE/$p"
@@ -72,8 +72,8 @@ PY
   expect '[ "$(release "[\"running\"] is not None")" = true ]' "the chat says that it installs" 5
   shot release-3-installing 0
   expect 'grep -q "^exit [0-9]* 0$" "$STATE/install.log"' "the installer went on to its end" 60
-  tail -1 "$HERDR_APP_HOME/mods/pi-chat/main.js" | grep -q 'version 9.9.9' && [ "$(cat "$HERDR_APP_HOME/mods/pi-chat/VERSION")" = 9.9.9 ] &&
-    ok "the app has the new mods" || fail "the app's mods aren't those of 9.9.9"
+  tail -1 "$HERDR_APP_HOME/mods/pi-chat/.views/9.9.9/main.js" | grep -q 'version 9.9.9' && [ "$(cat "$HERDR_APP_HOME/mods/pi-chat/VERSION")" = 9.9.9 ] &&
+    ok "the app has the new view" || fail "the app has no view of 9.9.9"
   expect '[ -n "$(srv_reg "$CHAT" pid)" ] && [ "$(srv_reg "$CHAT" pid)" != "$PID" ] && connected' "a new host, without another click" 40
   expect '[ "$(d "d[\"update\"][\"hostBuild\"]")" = "$(d "d[\"update\"][\"build\"]")" ] && [ "$(d "d[\"update\"][\"outdated\"]")" = false ]' "it runs the new build" 15
   ps -ww -o args= -p "$(srv_reg "$CHAT" pid)" | grep -q "installs/9.9.9-" && ok "from the server's new install" || fail "the new host: $(ps -o args= -p "$(srv_reg "$CHAT" pid)")"

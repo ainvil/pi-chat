@@ -3,7 +3,7 @@ import { openLink } from "./transport.js";
 import { withForward } from "./forward.js";
 import { qualify } from "./machine.js";
 import { parseSizes, setSizes } from "./sizes.js";
-import { MOD, hcOutput, message, stateDir } from "./util.js";
+import { MOD, hcOutput, message, ownRelease, stateDir } from "./util.js";
 
 export { stateDir };
 
@@ -55,7 +55,7 @@ export async function readConfig(machine = null) {
   // With `"suggestions": "<provider>/<model>"` the chat suggests the next prompt, which that model writes (extension/pi-chat-suggestions.ts).
   // With `"autocorrect": false` the composer leaves typos alone.
   const suggestions = typeof mine.suggestions === "string" && mine.suggestions.trim() ? mine.suggestions.trim() : null;
-  return { host: cfg.host ?? null, node: cfg.node ?? null, version: cfg.version ?? null, build: cfg.build ?? null, installedAt: cfg.installedAt ?? null, showCost: mine.cost !== false, suggestions, autocorrect: mine.autocorrect !== false,
+  return { host: cfg.host ?? null, node: cfg.node ?? null, version: cfg.version ?? null, build: cfg.build ?? null, release: cfg.release ?? null, installedAt: cfg.installedAt ?? null, showCost: mine.cost !== false, suggestions, autocorrect: mine.autocorrect !== false,
     updates: ["auto", "off"].includes(updates) ? updates : "notify", installOptions: list(cfg.installOptions) ?? [], pi };
 }
 
@@ -180,7 +180,7 @@ export class NotTaken extends Error {}
 export class Connection {
   // The options: {chat, cwd (null: the home folder of the chat's machine), place: () => ({space, tab, machine}) | null (a host
   // starts only once the chat's tab is known; `machine`: the server whose space holds it, null for this computer),
-  // session, hostEnv, onRecord(rec, cx), onChange(cx), log}
+  // session, hostEnv, onRecord(rec, cx), onRelease(release) (the chat has a host of another release now), onChange(cx), log}
   constructor(opts) {
     this.o = opts;
     this.view = Math.random().toString(36).slice(2); // this chat view, for the host: the same after a reconnect (protocol.md "v3.13")
@@ -380,6 +380,12 @@ export class Connection {
     } catch (e) {
       this.o.log?.(`connect: ${message(e)}`);
       await this.ensureHost(cx, entry, machine ? message(e) : null);
+      return;
+    }
+    // A host answers on that port, so the entry is a live host's. One of another release has a view of its own.
+    if (entry.release !== ownRelease()) {
+      link.close();
+      this.o.onRelease(entry.release ?? null);
       return;
     }
     this.link = link;

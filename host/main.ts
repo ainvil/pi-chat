@@ -87,7 +87,7 @@ async function serve(a: Args): Promise<void> {
   const interrupted = sessionFile === previous?.sessionFile && previous?.working === true;
   let entry: RegistryEntry = {
     v: 1, chat: chatId, pid: process.pid, port: null, wsPort: null, token, cwd,
-    sessionFile, terminal: terminalId, agentVersion: null, lastMessageAt: 0, pullRequest, working: false,
+    sessionFile, terminal: terminalId, agentVersion: null, release: hostBuild().release, lastMessageAt: 0, pullRequest, working: false,
   };
   // Only the chat's claim holder writes the registry: none after the claim is released.
   let holding = true;

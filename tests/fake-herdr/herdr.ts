@@ -5,7 +5,9 @@ import { allPanes, app, endTerminal, failed, ok, startTerminal } from "./app.ts"
 import type { Node, Result, Terminal } from "./app.ts";
 
 /** The app's copy of a mod is this checkout's folder, as after an install. */
-const INSTALLED: Record<string, string> = { "pi-chat": "chat", "new-pi-chat": "new-chat" };
+const INSTALLED: Record<string, string> = { "pi-chat": "launcher", "new-pi-chat": "new-chat" };
+/** Every release's view is this checkout's, but a test says itself which ones are there: `app.files` has their main.js. */
+const VIEW = /^\.views\/[^/]+\/(?!main\.js$)/;
 
 export const home: typeof Herdr.home = () => app.home;
 export const appHome: typeof Herdr.appHome = () => app.appHome;
@@ -35,7 +37,8 @@ export const readTextFile: typeof Herdr.readTextFile = async (path, options = {}
   const text = app.files.get(path);
   if (text !== undefined) return text;
   const [, mod = "", name] = path.startsWith(`${app.appHome}/mods/`) ? path.slice(app.appHome.length).match(/^\/mods\/([^/]+)\/(.+)$/) ?? [] : [];
-  const file = INSTALLED[mod] && new URL(`../../herdr-app/mods/${INSTALLED[mod]}/${name}`, import.meta.url);
+  const folder = VIEW.test(name ?? "") ? "chat" : INSTALLED[mod];
+  const file = folder && new URL(`../../herdr-app/mods/${folder}/${name!.replace(VIEW, "")}`, import.meta.url);
   return file && existsSync(file) ? readFileSync(file, "utf8") : null;
 };
 

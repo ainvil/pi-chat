@@ -8,7 +8,7 @@
 // so that a project's own names are corrected at most once.
 
 import { appHome, readTextFile, writeTextFile } from "herdr";
-import { MOD, stateDir } from "./util.js";
+import { stateDir, viewDir } from "./util.js";
 
 const LETTERS = "abcdefghijklmnopqrstuvwxyz'";
 
@@ -142,7 +142,7 @@ let loading = null;
 /** The word list and the words the person has sent, or null until they are read (the first call starts that, and `log`s a failure). */
 export function getLexicon(log = (_m) => {}) {
   loading ??= (async () => {
-    const text = await readTextFile(`${appHome()}/mods/${MOD}/words-en.txt`);
+    const text = await readTextFile(`${appHome()}/${viewDir()}/words-en.txt`);
     if (!text) return log("autocorrect: no word list (words-en.txt)");
     lexicon = { ranks: parseWords(text), known: lines(await readTextFile(sentWordsPath())) };
   })().catch((e) => log(`autocorrect: can't read the words: ${e?.message ?? e}`));

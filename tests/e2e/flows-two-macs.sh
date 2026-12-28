@@ -197,7 +197,8 @@ import json, sys
 c = json.load(open(sys.argv[1])); c["host"] = sys.argv[2]; json.dump(c, open(sys.argv[1], "w"), indent=1)
 PY
   mac a; PID=$(srv_reg "$CHAT" pid)
-  bump "$HERDR_APP_HOME/mods/pi-chat/connection.js" PROTOCOL
+  bump "$HERDR_APP_HOME/mods/pi-chat/.views/checkout/connection.js" PROTOCOL
+  echo "// reload" >>"$HERDR_APP_HOME/mods/pi-chat/main.js"
   expect '[[ "$(d "d[\"connection\"][\"gap\"]")" == "The host on box runs an older pi-chat"* ]]' "A's new mod says that the host is older" 30
   show; cmd click:protocol:restart
   expect '[ "$(srv_reg "$CHAT" pid)" != "$PID" ] && connected && [ "$(d "d[\"connection\"][\"gap\"]")" = null ]' "A's chat restarted on the new host" 40

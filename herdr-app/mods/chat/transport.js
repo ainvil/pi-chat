@@ -4,18 +4,18 @@
 // each); after about 80 the app can't open a file or connect, and every chat
 // sticks at "Starting…". A WebSocket belongs to a runtime thread that `close()`
 // ends at once, whatever becomes of its object. So a new build closes the links
-// the builds before it left open (`retireOlderBuilds`), and a closed chat its own.
+// the builds before it left open (`retireOlderLoads`), and a closed chat its own.
 
 import { WebSocket } from "websocket";
 import { Buffer } from "buffer";
-import { message } from "./util.js";
+import { message, ownLoad } from "./util.js";
 
 const LINKS = Symbol.for("pi-chat.links");
-const BUILDS = Symbol.for("pi-chat.builds");
-const BUILD = (globalThis[BUILDS] = (globalThis[BUILDS] ?? 0) + 1);
 
-function retireOlderBuilds(links) {
-  for (const link of links) if (link.build < BUILD) link.close();
+// Chats of other releases have a copy of this file each, and share the links. So only the number of the launcher's load says
+// which links are left over. The links of a chat view from before the launcher have none.
+function retireOlderLoads(links) {
+  for (const link of links) if (!(link.load >= ownLoad())) link.close();
 }
 
 const closedByEitherSide = (e) => /closed/i.test(message(e));
@@ -27,12 +27,12 @@ const ACK = JSON.stringify({ t: "ack" });
 /** A link to the host that the registry entry names. */
 export async function openLink({ wsPort }) {
   const links = (globalThis[LINKS] ??= new Set());
-  retireOlderBuilds(links);
+  retireOlderLoads(links);
   const ws = await WebSocket.connect(`ws://127.0.0.1:${wsPort}/`);
   let closed = false;
   const link = {
     kind: "websocket",
-    build: BUILD,
+    load: ownLoad(),
     send: (rec) => ws.write(JSON.stringify(rec)),
     async next() {
       if (closed) return null;

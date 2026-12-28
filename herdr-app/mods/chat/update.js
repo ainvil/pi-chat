@@ -17,10 +17,12 @@ import { Releases } from "./releases.js";
 /**
  * Older than the install: other code, and started before the install (a host
  * started after it runs what is there; in a clone, edited code isn't an update
- * until it is installed).
+ * until it is installed). Two releases can have the same host code and another
+ * chat view, which the chat gets with a host of the new release.
  */
 export function older(host, cfg) {
-  return Boolean(cfg?.build && host) && host.build !== cfg.build && !(host.startedAt > Number(cfg.installedAt ?? 0));
+  const differs = host?.build !== cfg?.build || (cfg?.release && host?.release !== cfg.release);
+  return Boolean(cfg?.build && host && differs) && !(host.startedAt > Number(cfg.installedAt ?? 0));
 }
 
 /**
