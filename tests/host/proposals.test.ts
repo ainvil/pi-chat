@@ -35,8 +35,8 @@ const child = (t: TestContext, h: Host, chat: string) => begin(t, "child", { dir
 
 test("Start opens one tab in the background through the view that asked, and sends the first message there", async (t) => {
   const h = await proposed(t, "propose-start");
-  const other = await h.connect("mod", { openChat: true });
-  const mine = await h.connect("mod", { openChat: true });
+  const other = await h.connect("mod");
+  const mine = await h.connect("mod");
   const item = cards(h)[0].id;
   const clicks = await Promise.allSettled([mine.req("start_proposal", { item }), mine.req("start_proposal", { item })]);
   assert.deepEqual(clicks.map((x) => x.status).sort(), ["fulfilled", "rejected"]);
@@ -61,7 +61,7 @@ test("Dismiss is final, and a start that can't open a tab leaves the card as it 
   const h = await proposed(t, "propose-dismiss");
   const [one, two, three] = cards(h).map((it) => it.id);
   await assert.rejects(h.client.req("start_proposal", { item: one }), /No chat view is connected/);
-  const view = await h.connect("mod", { openChat: true });
+  const view = await h.connect("mod");
   await view.req("dismiss_proposal", { item: two });
   await h.client.waitFor(() => card(h, 1).state !== "open", undefined, "the card's update");
   await assert.rejects(view.req("start_proposal", { item: two }), /dismissed already/);
@@ -73,7 +73,7 @@ test("Dismiss is final, and a start that can't open a tab leaves the card as it 
 
 test("a skill that the new chat doesn't have: the card says so, and no message is sent", async (t) => {
   const h = await proposed(t, "propose-skill");
-  const view = await h.connect("mod", { openChat: true });
+  const view = await h.connect("mod");
   await view.req("start_proposal", { item: cards(h)[1].id });
   const c = await child(t, h, tabs(view)[0].chat);
   await h.client.waitFor(() => card(h, 1).state === "started", 40_000, "the start");
@@ -91,14 +91,14 @@ test("an outcome that the host can't read: the card says so after a reopen, and 
   await again.client.waitFor(() => cards(again).length === 3);
   assert.match(card(again, 0).problem, /can't read whether/);
   assert.equal(card(again, 1).problem, undefined);
-  const view = await again.connect("mod", { openChat: true });
+  const view = await again.connect("mod");
   await assert.rejects(view.req("start_proposal", { item: cards(again)[0].id }));
   assert.equal(tabs(view).length, 0);
 });
 
 test("the cards keep their state in another chat that opens the session, and in a fork", async (t) => {
   const h = await proposed(t, "propose-reopen");
-  const view = await h.connect("mod", { openChat: true });
+  const view = await h.connect("mod");
   const { chat } = await view.req("start_proposal", { item: cards(h)[0].id });
   await view.req("dismiss_proposal", { item: cards(h)[1].id });
   const states = (x: Host) => cards(x).map((it) => [it.detail.state, it.detail.chat]);
@@ -130,7 +130,7 @@ test("two chats show the same proposal: only one of them can start it", async (t
   await h.client.waitFor((c) => c.state.sessionFile !== session && idle(c) && cards(h).length === 3);
   const other = await begin(t, "propose-other", { dir: h.dir, chat: "c-other", session });
   await other.client.waitFor(() => cards(other).length === 3);
-  const views = [await h.connect("mod", { openChat: true }), await other.connect("mod", { openChat: true })];
+  const views = [await h.connect("mod"), await other.connect("mod")];
   await views[0]!.req("start_proposal", { item: cards(h)[0].id });
   await assert.rejects(views[1]!.req("start_proposal", { item: cards(other)[0].id }), /started already/);
   await other.client.waitFor(() => card(other, 0).state === "started");

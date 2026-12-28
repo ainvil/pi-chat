@@ -64,7 +64,7 @@ PY
     # The pointer leaves the strip sideways and by the top: the drag goes on.
     mouse "[[\"move\",$X,$MID,$X,$END,8],[\"press\"],[\"move\",$X,$END,$((X - 80)),$((START - 10)),40],[\"sleep\",1],[\"lift\"]]"
     expect '[ "$(map current)" = 0 ] && [ "$(d "[r[\"y\"] for r in d[\"rowsAt\"]][0]")" = 0 ]' "the drag ends at the first turn, which wasn't loaded" 10
-    [ "$(map preview)" = -1 ] && ok "the preview is gone after the release" || fail "the preview shows turn $(map preview)"
+    expect '[ "$(map preview)" = -1 ]' "the preview is gone after the release"
     TOP=$(d 'd["rowsAt"][0]'); sleep 1.5
     [ "$(phase)" = working ] && [ "$(d 'd["rowsAt"][0]')" = "$TOP" ] && ok "it stays there while the reply streams" || fail "at $(d 'd["rowsAt"][0]'), was $TOP ($(phase))"
     shot minimap-first 0.3

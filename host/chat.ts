@@ -16,8 +16,7 @@ import type { SkillLead, SkillRef } from "./skill.ts";
 import type { Command } from "./commands.ts";
 import { takeLock, releaseLock, lockHolder, pidAlive, readRegistry } from "./registry.ts";
 import type { LockInfo } from "./registry.ts";
-import { ChatClient, Refused } from "./client.ts";
-import { PROTOCOL_VERSION } from "./server.ts";
+import { ChatClient } from "./client.ts";
 import { EditorTexts } from "./editortext.ts";
 import type { Returned } from "./editortext.ts";
 import { sendFirstMessage } from "./firstmessage.ts";
@@ -637,20 +636,13 @@ export class Chat {
     const where = c.terminal ? `terminal ${c.terminal}` : c.chat;
     const reg = this.opts.stateDir && c.chat ? readRegistry(this.opts.stateDir, c.chat) : null;
     // A host that is already ending has cleared its entry, or may not answer any more. So wait until its process is gone.
-    const refused: { v?: number } = {};
     if (reg?.port && reg.pid === c.pid) {
       ChatClient.connect(reg.port, reg.token, "host", 5000)
         .then((client) => client.req("shutdown", {}, 5000).finally(() => client.close()))
-        .catch((e) => {
-          if (e instanceof Refused) refused.v = e.v;
-          this.opts.log(`shutdown of chat ${c.chat} failed: ${errText(e)}`);
-        });
+        .catch((e) => this.opts.log(`shutdown of chat ${c.chat} failed: ${errText(e)}`));
     } else if (!reg || reg.pid !== null) throw new Error(`Can't reach the other chat (${where}). Close it there, then use resume.`);
     const t0 = Date.now();
     while (pidAlive(c.pid)) {
-      if (refused.v !== undefined) {
-        throw new Error(`The other chat (${where}) runs a pi-chat whose protocol version (${refused.v}) is too far from this chat's (${PROTOCOL_VERSION}). Close it there, then use resume.`);
-      }
       if (Date.now() - t0 > 15_000) throw new Error(`The other chat (${where}) did not close. Close it there, then use resume.`);
       await new Promise((r) => setTimeout(r, 100));
     }

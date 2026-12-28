@@ -23,17 +23,10 @@ function tokenMatches(given: unknown, expected: string): boolean {
   return timingSafeEqual(a, b);
 }
 
-/**
- * Why the host refuses a client that speaks protocol `v`, or null if it serves it: the newer of the two serves
- * the older one, so a client within one version of the host works (protocol.md "Versions").
- */
-export function refusal(v: unknown): string | null {
-  const n = PROTOCOL_VERSION;
-  if (!Number.isInteger(v)) return `The client didn't say which protocol version it speaks. This host speaks version ${n}.`;
-  const cv = v as number;
-  if (cv < n - 1) return `The client speaks protocol version ${cv}, and this host speaks version ${n}. Update pi-chat where the client runs.`;
-  if (cv > n + 1) return `The client speaks protocol version ${cv}, and this host speaks version ${n}. Update pi-chat where the host runs.`;
-  return null;
+/** Why the host refuses a chat view that speaks protocol `v`, for the person, or null if it serves the view (protocol.md "Versions"). */
+function refusal(v: unknown): string | null {
+  if (v === PROTOCOL_VERSION) return null;
+  return `This chat's view speaks protocol version ${v} and its host version ${PROTOCOL_VERSION}, so they are from different builds of pi-chat. Install pi-chat again, then restart the chat.`;
 }
 
 interface Peer {
@@ -112,12 +105,11 @@ class Client {
   seq = 0;
   ready = false;
   kind = "unknown";
-  openChat = false;
   /** The subagent whose conversation this client shows. */
   subagent: string | null = null;
   /** Aborted once the connection has closed. */
   gone = new AbortController();
-  /** The chat view's own id (hello `view`), the same when it reconnects. A client that sends none gets one for this connection. */
+  /** The chat view's own id (hello `view`), the same when it reconnects. A client that isn't a chat view sends none, and gets one for this connection. */
   view: string = randomUUID();
   /** The `editorText` that this client has. */
   private editorText: string | null = null;
@@ -267,7 +259,8 @@ export class ChatServer implements Sink {
           return;
         }
         clearTimeout(timer);
-        const reason = refusal(rec.v);
+        // Other hosts can be of another release, and use only what every release has (protocol.md "What crosses releases").
+        const reason = rec.client === "mod" ? refusal(rec.v) : null;
         if (reason) {
           refused = true;
           peer.send(JSON.stringify({ t: "refused", v: PROTOCOL_VERSION, reason }));
@@ -277,7 +270,6 @@ export class ChatServer implements Sink {
         client.ready = true;
         client.kind = String(rec.client ?? "unknown");
         client.deltas = rec.deltas === true;
-        client.openChat = client.kind === "mod" && rec.openChat === true;
         if (typeof rec.view === "string" && rec.view) client.view = rec.view;
         // Flush pending changes to the others first: this client starts from the snapshot.
         this.chat.flush();
@@ -305,9 +297,9 @@ export class ChatServer implements Sink {
   private async newTab(cwd: unknown, asker: Client, background: boolean): Promise<{ chat: string; open: () => void }> {
     if (typeof cwd !== "string" || !cwd.startsWith("/")) throw new Error("The new chat needs an absolute folder path.");
     if (!(await stat(cwd).catch(() => null))?.isDirectory()) throw new Error(`The folder ${cwd} doesn't exist.`);
-    const able = (c: Client) => c.openChat && c.peer.open;
+    const able = (c: Client) => c.kind === "mod" && c.peer.open;
     const view = able(asker) ? asker : [...this.clients].find(able);
-    if (!view) throw new Error("No chat view is connected that can open a tab. Open this chat in the latest pi-chat.");
+    if (!view) throw new Error("No chat view is connected that can open a tab.");
     const { stateDir } = this.chat.opts;
     let chat: string;
     do { chat = `c-${randomBytes(4).toString("hex")}`; } while (stateDir && readRegistry(stateDir, chat));

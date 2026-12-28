@@ -98,9 +98,9 @@ test("a subagent that can't be opened says why, and a failed request leaves the 
   assert.match(chat.text, /question 2 .*Couldn't open the subagent: no conversation/s);
 });
 
-test("a host from before subagents could be opened: its list shows as before, and a click does nothing", async () => {
-  const { opens: _, ...old } = LIST;
-  const chat = await openChat({ state: { widgets: [old] } });
+test("a list without conversations to open, such as another extension's: it shows, and a click does nothing", async () => {
+  const { opens: _, ...plain } = LIST;
+  const chat = await openChat({ state: { widgets: [plain] } });
   await chat.click("#widget-subagents");
   assert.match(chat.text, /Explore · Find the lock Plan · Plan the fix · waiting/);
   assert.equal(chat.screen.all((el) => String(el.props.id ?? "").startsWith("subagent")).length, 0);

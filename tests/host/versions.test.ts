@@ -1,5 +1,5 @@
-// Clients of another protocol version (protocol.md "Versions"): the host serves a client within one version of its
-// own, and refuses one further away with a reason.
+// Clients of another protocol version (protocol.md "Versions"): the host refuses such a chat view with a reason, and serves
+// the host of another chat, which may be of another release.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { connect } from "node:net";
@@ -9,7 +9,7 @@ import { PROTOCOL_VERSION as N } from "../../host/server.ts";
 import { startHost } from "./harness.ts";
 
 /** The host's first answer to a hello that says `v`, and whether the host then closed the connection. */
-async function hello(port: number, token: string, v: number): Promise<{ first: any; closed: boolean }> {
+async function hello(port: number, token: string, v: number, client: string): Promise<{ first: any; closed: boolean }> {
   const s = connect(port, "127.0.0.1");
   const framer = new LineFramer();
   const lines: string[] = [];
@@ -18,27 +18,24 @@ async function hello(port: number, token: string, v: number): Promise<{ first: a
   let closed = false;
   s.on("close", () => (closed = true));
   await once(s, "connect");
-  s.write(JSON.stringify({ t: "hello", v, token, client: "test" }) + "\n");
+  s.write(JSON.stringify({ t: "hello", v, token, client }) + "\n");
   for (let i = 0; i < 100 && !lines.length; i++) await new Promise((r) => setTimeout(r, 20));
   await new Promise((r) => setTimeout(r, 100));
   s.destroy();
   return { first: JSON.parse(lines[0]!), closed };
 }
 
-test("versions: a client one version older or newer connects, and one further away gets the reason it can't", async () => {
+test("versions: the host refuses a chat view of any other version, and serves another chat's host", async () => {
   const h = await startHost({ name: "versions" });
   try {
     const { port, token } = h.registry!;
-    for (const v of [N - 1, N + 1]) {
-      const { first, closed } = await hello(port!, token, v);
-      assert.deepEqual([first.t, first.v, closed], ["welcome", N, false], `v ${v}`);
+    for (const v of [N - 1, N + 1, N + 5]) {
+      assert.deepEqual(await hello(port!, token, v, "mod"), { closed: true, first: { t: "refused", v: N,
+        reason: `This chat's view speaks protocol version ${v} and its host version ${N}, so they are from different builds of pi-chat. Install pi-chat again, then restart the chat.` } });
+      const { first, closed } = await hello(port!, token, v, "host");
+      assert.deepEqual([first.t, first.v, closed], ["welcome", N, false], `a host that speaks ${v}`);
     }
-    assert.deepEqual(await hello(port!, token, N - 2), { closed: true, first: { t: "refused", v: N,
-      reason: `The client speaks protocol version ${N - 2}, and this host speaks version ${N}. Update pi-chat where the client runs.` } });
-    assert.deepEqual(await hello(port!, token, N + 2), { closed: true, first: { t: "refused", v: N,
-      reason: `The client speaks protocol version ${N + 2}, and this host speaks version ${N}. Update pi-chat where the host runs.` } });
-    // After the refusals, the host still welcomes a client of its own version.
-    assert.ok(await h.connect());
+    assert.ok(await h.connect("mod"), "a view of its own version");
   } finally {
     await h.stop();
   }

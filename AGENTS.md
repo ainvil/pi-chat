@@ -40,7 +40,8 @@ The [README](README.md) says what the code can do and how to install it.
   Only what an installed herdr-chat would share with us has a name of our own.
   For the list, see [docs/dev/architecture.md](docs/dev/architecture.md#beside-herdr-chat).
 - The launcher meets hosts and views of other releases.
-  Before you change it, or what it reads, see [What the launcher uses](docs/dev/protocol.md#what-the-launcher-uses).
+  A host also meets hosts of other releases, and an open chat starts hosts of the release that an update installed.
+  Before you change what they use of each other, see [What crosses releases](docs/dev/protocol.md#what-crosses-releases).
 - When you change the wire protocol, change the host, the chat view and [docs/dev/protocol.md](docs/dev/protocol.md) together.
 - The host supports macOS and Linux.
   When the host's code needs to know which one it runs on, it asks `host/platform.ts`, so that the tests can run Linux's code on any machine.
