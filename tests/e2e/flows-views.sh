@@ -19,8 +19,6 @@ if want views; then
   }
   install_of() { setcfg host="$BASE/release-$1/bin/herdr-chat-host" build="$(build_of "$BASE/release-$1/bin/herdr-chat-host")" version="$1" release="$1" installed; }
   view_file() { echo "$HERDR_APP_HOME/mods/pi-chat/.views/$1/main.js"; }
-  # What the launcher of chat $1 says while no view shows.
-  says() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["text"] or "")' "$STATE/debug/launcher-$1.json" 2>/dev/null; }
   release_of 9.9.7; release_of 9.9.8
   cp "$CFGF" "$BASE/config.before-views.json"
 

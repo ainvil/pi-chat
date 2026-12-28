@@ -13,7 +13,7 @@ export function osc0(title: string): string {
   return `\u001b]0;${title.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")}\u0007`;
 }
 
-/** The name that Herdr picks the icon by: Pi's own, or one of those that bin/add-programs.mjs adds to the app. */
+/** The name that Herdr picks the icon by: Pi's own, or one of those that the launcher adds to the app (`addIcons`). */
 export function appName(pr: PullRequestState | null): string {
   return pr ? `pi-pr-${pr}` : "pi";
 }

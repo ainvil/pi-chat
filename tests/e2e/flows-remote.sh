@@ -21,7 +21,15 @@ working = {"match": "^keep working", "once": False, "steps": [
     {"assistant": {"text": "Finished the migration while you were away."}}]}
 json.dump(dict(rich, prompts=[block, untimed, working] + rich["prompts"]), open(scenario, "w"), indent=1)
 PY
-  start_server "$BASE/remote-scenario.json"
+  start_server "$BASE/remote-scenario.json" empty
+  # The installer looks for Node and pi in a login shell. This server's Node is too old at first.
+  mkdir -p "$SRV/bin"
+  printf '#!/bin/sh\n[ "$1" != --version ] || echo 1.10.0\n' >"$SRV/bin/pi"
+  printf '#!/bin/sh\necho v22.1.0\n' >"$SRV/bin/node"
+  chmod +x "$SRV/bin/pi" "$SRV/bin/node"
+  for profile in .profile .zprofile; do echo "export PATH='$SRV/bin':\"\$PATH\"" >"$SRV_HOME/$profile"; done
+  # The install on this computer, without a server. (No chat offers the "newest release" 9.9.9, which is older.)
+  "$(release_tree 10.0.0)/bin/install" >>"$LOG" 2>&1 && ok "the installer needs no server" || fail "bin/install without a server (run.log)"
   host_now() { d 'd["host"]["address"]'; }
   # The chat can connect before the app lists the server's terminals. Until then, host_now is empty.
   host_listed() { need '[ -n "$(host_now)" ]' "the app never listed the chat's host on the server" 15; }
@@ -31,12 +39,35 @@ PY
   SRV_T=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["terminal"])' "$BASE/server-space.json")
   [ "${SRV_SPACE%%/*}" = box ] && ok "the space's id names the server ($SRV_SPACE)" || fail "the space $SRV_SPACE isn't the server's"
 
-  step "remote: New pi chat in the server's space"
+  step "remote: a chat on a server whose Node is too old says so, and changes nothing there"
+  new_server_chat() { do_ pane.focus --terminal "$SRV_T"; sleep 0.4; keys shift; do_ mod.open --name new-pi-chat; }
+  srv_files() { find "$SRV_HOME" | sort; }
+  FILES=$(srv_files); before=$(launched_chats)
+  new_server_chat
+  expect '[ "$(launched_chats)" != "$before" ]' "New pi chat opened a chat" 15
+  OLD=$(comm -13 <(echo "$before") <(launched_chats) | head -1)
+  expect '[[ "$(says "$OLD")" == *"Node on box ($SRV/bin/node) is version 22.1.0. pi-chat needs 24 or later."* ]]' "the chat shows the installer's message" 30
+  note "it says: $(says "$OLD")"
+  [ "$(srv_files)" = "$FILES" ] && ok "the server has no new files" || fail "new files on the server: $(diff <(echo "$FILES") <(srv_files))"
+  shot remote-0-old-node 0.4
+  do_ tab.close --id "box/$(srv_doc | python3 -c '
+import json, sys
+def holds(n): return ((n.get("content") or {}).get("props") or {}).get("chat") == sys.argv[1] or any(holds(c) for c in n.get("children", []))
+print(*[t["id"] for s in json.load(sys.stdin)["spaces"] for t in s["tabs"] if holds(t["root"])])' "$OLD")"
+
+  step "remote: two chats that open at once on a server without a host install it once"
+  ln -sf "$NODE" "$SRV/bin/node"
   before=$(dumped_chats)
-  do_ pane.focus --terminal "$SRV_T"; sleep 0.4; keys shift
-  do_ mod.open --name new-pi-chat
-  expect '[ "$(dumped_chats)" != "$before" ]' "New pi chat opened a chat tab in the server's space" 15
-  CHAT=$(comm -13 <(echo "$before") <(dumped_chats) | head -1)
+  new_server_chat; new_server_chat
+  expect '[ "$(comm -13 <(echo "$before") <(dumped_chats) | grep -c .)" = 2 ]' "both chats show their view" 60
+  [ "$(ls "$SRV_HOME/.local/share/pi-chat/installs" | wc -l | tr -d ' ')" = 1 ] && ok "one install on the server ($(ls "$SRV_HOME/.local/share/pi-chat/installs"))" ||
+    fail "the installs on the server: $(ls -A "$SRV_HOME/.local/share/pi-chat/installs")"
+  read -r OTHER CHAT <<<"$(comm -13 <(echo "$before") <(dumped_chats) | tr '\n' ' ')"
+  [ "$(d 'd["release"]')" = 10.0.0 ] && ok "the chat has the view of the installed release" || fail "the view: $(d 'd["release"]')"
+  # The rest of the flow goes on with one chat.
+  expect '[ "$(dbg "$OTHER" "d[\"connection\"][\"status\"]")" = connected ]' "the other chat connected too" 40
+  do_ tab.close --id "$(dbg "$OTHER" 'd["place"]["tab"]')"
+  do_ tab.select --id "$(d 'd["place"]["tab"]')"
   echo "chat $CHAT (on box)" >>"$LOG"
   expect '[ "$(d "(d[\"place\"] or {}).get(\"machine\")")" = box ]' "the chat found its pane in the server's layout document" 15
   [ "$(d 'd["place"]["space"]')" = "$SRV_SPACE" ] && ok "in the server's space" || fail "place $(d 'd["place"]')"

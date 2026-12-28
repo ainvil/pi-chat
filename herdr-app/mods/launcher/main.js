@@ -4,6 +4,8 @@
 // (bin/copy-view). Herdr lets a mod import only files of its own folder, and doesn't load the mod again when a hidden folder
 // gets a new file. So a view can come while other chats are open.
 //
+// If the chat's server has no host, the launcher installs the one that bin/install keeps in the hidden folder .host/ of this mod.
+//
 // The view is a view inside this one (`cx.new`). Herdr ends its timers, tasks and calls when the launcher releases it.
 //
 // The launcher meets hosts and views of every later and earlier release since it exists. What it uses has to stay as it is
@@ -20,7 +22,7 @@
 
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { appHome, exec, hc, machines, panes, props, readTextFile, terminals, theme, writeTextFile } from "herdr";
+import { appHome, checking, exec, hc, machines, panes, props, readTextFile, terminals, theme, writeTextFile } from "herdr";
 
 const MOD = "pi-chat";
 const LOADS = Symbol.for("pi-chat.loads");
@@ -34,6 +36,9 @@ const SLOW = 2000; // ms after which the chat says what it waits for
 const GUESS_AFTER = 3; // failed reads of this computer's layout document, until the launcher goes on without it
 const END_MAX = 8000; // ms that an old host gets to end
 const DOWNLOAD_MAX = 10 * 60_000;
+const INSTALL_MAX = 10 * 60_000;
+const BEAT = 1000; // ms between two signs that the chat that installs a host is still open
+const BEAT_LOST = 10_000; // ms without a sign, after which another chat takes over
 const KEEP_DAYS = 30; // a view that no chat has shown for so long goes
 const DAY = 24 * 3600_000;
 const TIDY_AFTER = 3600_000; // by then, the other open chats have marked their views
@@ -41,11 +46,45 @@ const TIDY_AFTER = 3600_000; // by then, the other open chats have marked their 
 const message = (e) => String(e?.message ?? e ?? "error");
 const quote = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
 const machineOf = (id) => (String(id ?? "").includes("/") ? String(id).split("/")[0] : null);
+const keptHost = () => `${appHome()}/mods/${MOD}/.host`; // the host of the release that is installed on this computer (bin/install)
 const views = () => `${appHome()}/mods/${MOD}/.views`;
 
 // The release comes from a file on the server, and names a folder here and a download. So nothing else passes.
 const isDownload = (release) => /^\d+(\.\d+)*$/.test(release);
 const isRelease = (release) => typeof release === "string" && (isDownload(release) || /^main-[0-9a-f]+$/.test(release) || release === "checkout");
+
+// Server → the install of a host that a chat runs there now: {beat, ended, error}. The chats that open meanwhile wait for it.
+// They poll it: Herdr would count what a chat does after a promise of another chat as that chat's work, and end it with that chat.
+const installs = (globalThis[Symbol.for("pi-chat.hostInstalls")] ??= new Map());
+
+/** What a script of pi-chat said when it failed. */
+const said = (r) => (r.stderr || r.stdout).trim().split("\n").slice(-4).join(" ").replace(/\binstall: /g, "").replace(/ Nothing was changed\.$/, "");
+
+/**
+ * Adds the names that a chat's host reports for a pull request (host/terminal.ts `appName`) to the app's table of programs, with
+ * their icons (bin/copy-mods). An entry that is there already stays as it is, so the person can change ours.
+ */
+async function addIcons() {
+  const path = `${appHome()}/programs.json`;
+  try {
+    const text = (await readTextFile(path)) ?? "";
+    const table = text.trim() ? JSON.parse(text) : {};
+    const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+    if (!isObject(table) || !isObject(table.programs ?? {})) throw new Error("it isn't a table of programs");
+    const missing = ["draft", "open", "queued", "merged", "closed"].filter((state) => !Object.hasOwn(table.programs ?? {}, `pi-pr-${state}`));
+    if (!missing.length) return;
+    // The name is Pi's, so that notifications read the same with every icon.
+    const ours = missing.map((state) => [`pi-pr-${state}`, { name: "Pi", icon: `mods/${MOD}/icons/pr/${state}.svg`, tint: false }]);
+    const next = JSON.stringify({ ...table, programs: { ...table.programs, ...Object.fromEntries(ours) } }, null, 2);
+    // (Written in place, since the file can be a link, which writeTextFile() would replace.)
+    const r = await exec("/bin/sh", ["-c", `printf '%s\\n' "$1" >"$0"`, path, next]);
+    if (r.code !== 0) throw new Error(r.stderr.trim());
+  } catch (e) {
+    console.log(`pi-chat launcher: couldn't add the icons for pull requests to ${path}: ${message(e)}`);
+  }
+}
+
+let iconsAdded = false; // one try for each load of the mod
 
 /** Something that the person has to do. The launcher looks again by itself unless `buttons` are there: [label, what a click does]. */
 class Stop extends Error {
@@ -87,6 +126,10 @@ export default class Launcher extends View {
     this.next = null; // what the view or a button asked for: {release?, state?, restart?}: `restart` is the {entry, machine} of a host to end first
     this.failedReads = 0;
     cx.spawn((cx) => this.run(p.release ?? null, cx));
+    if (this.chat && !iconsAdded && !checking()) {
+      iconsAdded = true;
+      cx.spawn(addIcons);
+    }
   }
 
   async close(cx) {
@@ -166,14 +209,20 @@ export default class Launcher extends View {
   async find(cx) {
     const machine = await this.findMachine(cx);
     const state = machine ? ".local/state/pi-chat" : `${appHome()}/data/${MOD}`;
-    let entry, config;
-    try {
-      entry = await readJson(`${state}/chats/${this.chat}.json`, machine);
-      config = await readJson(machine ? `${state}/config.json` : `${appHome()}/mods/${MOD}/config.json`, machine);
-    } catch (e) {
-      throw new Error(`The chat can't read its files${machine ? ` on ${machine}` : ""}: ${message(e)}`);
-    }
-    const installed = config?.release ?? null;
+    const read = async (path) => {
+      try {
+        return await readJson(path, machine);
+      } catch (e) {
+        throw new Error(`The chat can't read its files${machine ? ` on ${machine}` : ""}: ${message(e)}`);
+      }
+    };
+    // The release that is installed on the chat's machine: null without an install, or with one from before the launcher.
+    const readInstalled = async () => {
+      const config = await read(machine ? `${state}/config.json` : `${appHome()}/mods/${MOD}/config.json`);
+      return config?.host && isRelease(config.release) ? config.release : null;
+    };
+    const entry = await read(`${state}/chats/${this.chat}.json`);
+    let installed = await readInstalled();
     // (A host that crashed leaves its entry as it was. If the app lists its terminal only later, the view of the installed
     // release finds the host, and changeTo() comes back to this one.)
     const host = entry?.pid ? this.hostOf(entry, machine) : null;
@@ -181,13 +230,17 @@ export default class Launcher extends View {
       entry.working && " Pi is working, and a restart stops that.",
       terminals().some((t) => t.state === "live" && t.parent === host) && " Programs that Pi started, such as subagents, still run, and a restart loses their reports.",
     ].filter(Boolean).join("");
+    if (!installed && !(host && isRelease(entry.release))) {
+      if (!machine) throw new Stop("This computer has no pi-chat that this chat can use. Open a space on a server and start the chat there.");
+      await this.installHost(machine, readInstalled, cx);
+      installed = await readInstalled();
+      if (!installed) throw new Stop(`pi-chat was installed on ${machine}, but the chat doesn't find it there.`, [["Try again", {}]]);
+    }
     const restart = { release: installed, restart: { entry, machine } };
     if (host && isRelease(entry.release)) {
       if (await this.has(entry.release) || isDownload(entry.release)) return entry.release;
-      throw this.lacks(entry.release, machine, installed !== entry.release && isRelease(installed) ? { restart, loses } : null);
+      throw this.lacks(entry.release, machine, installed && installed !== entry.release ? { restart, loses } : null);
     }
-    if (!config?.host) throw new Stop(`${machine ?? "This computer"} has no pi-chat. ${await this.installText(machine)}`);
-    if (!isRelease(installed)) throw new Stop(`The pi-chat on ${machine ?? "this computer"} is too old for this computer's. ${await this.installText(machine)}`);
     if (host) {
       throw new Stop(`This chat's host runs an older pi-chat, from before this computer's. Restart it to go on; the conversation stays.${loses}`, [["Restart", restart]]);
     }
@@ -206,14 +259,54 @@ export default class Launcher extends View {
     return other ? new Stop(`${text} Or restart the chat on the installed pi-chat; the conversation stays.${other.loses}`, [["Restart", other.restart], ["Try again", {}]]) : new Stop(text);
   }
 
-  async installText(machine) {
-    if (!machine) return "Open a space on a server and start the chat there.";
-    let address = `<SSH address of ${machine}>`;
+  /**
+   * Installs the host of this computer's pi-chat on the server `machine`, or waits for another chat that does.
+   * The function `readInstalled` gives the release that is installed there.
+   */
+  async installHost(machine, readInstalled, cx) {
+    const version = (await readTextFile(`${keptHost()}/VERSION`))?.trim();
+    if (!version) throw new Stop(`${machine} has no pi-chat that this chat can use, and this computer's pi-chat can't install it there. Install pi-chat on this computer again.`);
+    const name = `pi-chat ${version}`;
+    const address = await this.sshAddress(machine);
+    this.say(`Installing ${name} on ${machine}…`, [], cx);
+    for (let other; (other = installs.get(machine)); ) {
+      while (!other.ended && Date.now() - other.beat < BEAT_LOST) await cx.sleep(POLL);
+      if (other.error) throw other.error;
+      if (other.ended) return;
+      // The other chat was closed during its install.
+      if (installs.get(machine) === other) installs.delete(machine);
+    }
+    const install = { beat: Date.now(), ended: false, error: null };
+    installs.set(machine, install);
+    const timer = cx.timer.every(BEAT, () => void (install.beat = Date.now()));
     try {
-      const list = JSON.parse((await hc(["machine", "ls", "--json"])).stdout).machines;
-      address = list.find((m) => m.name === machine)?.target ?? address;
-    } catch {}
-    return `To install it, run this on your computer: curl -fsSL https://raw.githubusercontent.com/ainvil/pi-chat/main/install.sh | sh -s -- ${address}`;
+      // (Another chat's install can have ended since this chat looked.)
+      if (await readInstalled()) return;
+      const r = await exec(`${keptHost()}/bin/install-host`, [address], { timeout: INSTALL_MAX }).catch((e) => ({ code: 1, stdout: "", stderr: message(e) }));
+      if (r.code === 0) return;
+      const why = said(r);
+      const command = version.startsWith("main") ? "bin/install --main" : "curl -fsSL https://raw.githubusercontent.com/ainvil/pi-chat/main/install.sh | sh -s --";
+      const paths = /--(node|pi)\b/.test(why)
+        ? ` To name one, run this ${version.startsWith("main") ? "in a checkout of pi-chat " : ""}on this computer, with the options that you need: ${command} --node <path> --pi <path> ${address}` : "";
+      throw new Stop(`Couldn't install ${name} on ${machine}. ${why}${paths}`, [["Try again", {}]]);
+    } catch (e) {
+      install.error = e;
+      throw e;
+    } finally {
+      install.ended = true;
+      timer.cancel();
+      if (installs.get(machine) === install) installs.delete(machine);
+    }
+  }
+
+  /** The address by which `ssh` reaches the server, as the chat's SSH forward takes it (herdr-app/mods/chat/forward.js `findServer`). */
+  async sshAddress(machine) {
+    const r = await hc(["machine", "ls", "--json"]);
+    if (r.code !== 0) throw new Error(`Herdr can't list its servers: ${(r.stderr || r.stdout).trim()}`);
+    const server = JSON.parse(r.stdout).machines.find((m) => m.name === machine);
+    if (!server) throw new Error(`Herdr has no server named ${machine}.`);
+    if (server.via || server.network) throw new Stop(`A chat needs an SSH connection, but Herdr reaches ${machine} in another way. Add the server by its SSH address.`);
+    return server.target;
   }
 
   /** The terminal in which the chat's host runs, by its registry entry, or null. */
@@ -266,8 +359,7 @@ export default class Launcher extends View {
     const r = await exec("/bin/sh", [`${appHome()}/mods/${MOD}/install.sh`, "--version", release, "--view", appHome()], { timeout: DOWNLOAD_MAX })
       .catch((e) => ({ code: 1, stdout: "", stderr: message(e) }));
     if (r.code === 0 && (await this.has(release))) return;
-    const why = (r.stderr || r.stdout).trim().split("\n").slice(-4).join(" ").replace(/\binstall: /g, "").replace(/ Nothing was changed\.$/, "");
-    throw new Stop(`Couldn't get the chat view of pi-chat ${release}. ${why}`, [["Try again", { release, state }]]);
+    throw new Stop(`Couldn't get the chat view of pi-chat ${release}. ${said(r)}`, [["Try again", { release, state }]]);
   }
 
   /** Marks the view as in use now and then, and removes those that no chat has shown for a while. */

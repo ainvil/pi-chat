@@ -13,6 +13,8 @@ The [README](README.md) says what the code can do and how to install it.
   In the app, the launcher is the mod `pi-chat`, with the views in its folder `.views/<release>/`, and `new-chat` is the mod `new-pi-chat`.
 - `herdr-app/types/`: Herdr's own types, for the type check of the mods.
 - `bin/herdr-chat-host`: the script that starts the host.
+- `bin/install` and `bin/install-host`: install pi-chat in the Herdr app, and its host on a server.
+  The launcher runs `bin/install-host` when a chat opens on a server without a host.
 - `install.sh`: downloads a release and runs its `bin/install`.
   The script `bin/pack` makes the files that it downloads.
 - `extension/`: our extensions for pi.

@@ -123,7 +123,7 @@ So these things keep their names and their meaning:
 
 A host from before the launcher has no `release` in its entry.
 The chat then offers a restart on the installed release, which keeps the conversation.
-If `config.json` has no `release` either, the server's install is too old, and the chat names the command that installs a new one.
+If `config.json` has no `release` either, the launcher first installs this Mac's release on the server.
 
 ### One host per chat (the claim)
 

@@ -3,7 +3,7 @@
 # The server is a second private herdr-core session on this computer, with a home folder of its own. A script takes
 # the place of ssh (fake-ssh.mjs): herdr-core finds it through HC_SSH, and the chat's forward through PI_CHAT_SSH
 # (lib.sh sets both before the app and the core start). The server has its own install: config.json and settings.json
-# in the host's state folder there.
+# in the host's state folder there. In the flow `remote`, the chat makes that install.
 
 # The command that follows, run against the server's core, with the server's environment.
 srv() { env $(python3 -c 'import json,sys; print(" ".join(f"{k}={v}" for k, v in json.load(open(sys.argv[1])).items()))' "$SRV_ENV") "$@"; }
@@ -72,7 +72,22 @@ PY
   done
 }
 
+# The unpacked archive of release $1 (bin/pack), with one changed line in the host and in the chat's code: prints its folder.
+release_tree() {
+  local tree="$BASE/archive/pi-chat-$1" p
+  mkdir -p "$tree/herdr-app" "$tree/node_modules"
+  cp -R "$REPO/bin" "$REPO/host" "$REPO/extension" "$REPO/package.json" "$REPO/install.sh" "$tree/"
+  cp -R "$REPO/herdr-app/mods" "$tree/herdr-app/"
+  for p in $(python3 -c 'import json,sys; print(" ".join(k for k, v in json.load(open(sys.argv[1]))["packages"].items() if k.startswith("node_modules/") and not v.get("dev")))' "$REPO/package-lock.json"); do
+    mkdir -p "$(dirname "$tree/$p")"; cp -R "$REPO/$p" "$tree/$p"
+  done
+  printf '\n// e2e: version %s\n' "$1" | tee -a "$tree/host/build.ts" >>"$tree/herdr-app/mods/chat/main.js"
+  echo "$1" >"$tree/VERSION"
+  echo "$tree"
+}
+
 # Starts the server, with the fake pi on scenario file $1. Every command of the fake pi there goes to $SRV_PI_LOG.
+# With "empty" as $2, the server has no pi-chat, only the settings for the fake pi.
 start_server() {
   SRV="$BASE/server"
   SRV_ENV="$FAKE_SSH_SERVER"
@@ -89,10 +104,10 @@ json.dump({"HC_SESSION": session, "XDG_STATE_HOME": f"{srv}/state", "XDG_CONFIG_
 PY
   trap 'srv_cleanup; cleanup' EXIT
   srv hc server start >>"$LOG" 2>&1 || fail "the server's core didn't start"
-  python3 - "$SRV_STATE" "$REPO/bin/herdr-chat-host" "$NODE" "$FAKE/fake-pi.mjs" "$SRV_PI_LOG" "$1" "$BASE/fake-tui.sh" <<'PY'
+  python3 - "$SRV_STATE" "$REPO/bin/herdr-chat-host" "$NODE" "$FAKE/fake-pi.mjs" "$SRV_PI_LOG" "$1" "$BASE/fake-tui.sh" "${2:-}" <<'PY'
 import json, sys
-state, host, node, pi, log, scenario, tui = sys.argv[1:]
-json.dump({"host": host, "node": node, "release": "checkout"}, open(f"{state}/config.json", "w"), indent=1)
+state, host, node, pi, log, scenario, tui, empty = sys.argv[1:]
+if not empty: json.dump({"host": host, "node": node, "release": "checkout"}, open(f"{state}/config.json", "w"), indent=1)
 json.dump({"pi": {"command": pi, "tui": [tui]}, "env": {"FAKE_PI_SPEED": "2", "FAKE_PI_SCENARIO": scenario, "FAKE_PI_LOG": log}}, open(f"{state}/settings.json", "w"), indent=1)
 PY
 }

@@ -124,18 +124,149 @@ test("launcher: a host that can't be ended: the chat says why", async () => {
   assert.match(chat.text, /can't end its old host: the server is away Try again/);
 });
 
-test("launcher: an install that names no release is too old, and a restart wouldn't help", async () => {
+const KEPT_HOST = `${app.appHome}/mods/pi-chat/.host`;
+const CONFIG = ".local/state/pi-chat/config.json";
+const installs = () => app.exec.filter(([command]) => command === `${KEPT_HOST}/bin/install-host`);
+/**
+ * This computer keeps the host of `version`. The function that it returns ends the install that runs on the server box: with an
+ * error, or with the host there.
+ */
+function keepsHost(version = "2.0.0") {
+  app.files.set(`${KEPT_HOST}/VERSION`, `${version}\n`);
+  const release = version.replace(/^main \((.*)\)$/, "main-$1");
+  have(release);
+  let end = (_r: ReturnType<typeof ok>) => {};
+  app.onExec = (command) => command.endsWith("/install-host") ? new Promise((resolve) => (end = resolve)) : undefined;
+  return async (error?: string) => {
+    if (!error) app.files.set(`box:${CONFIG}`, JSON.stringify({ host: "/opt/new/bin/herdr-chat-host", ...build(release) }));
+    end(error ? failed(error) : ok());
+    await pass(1_500);
+  };
+}
+/** Opens a chat on the server box, which has no pi-chat. */
+const onEmptyServer = (chat = "c-1") => launch(undefined, { chat, server: "box", running: false, installed: { host: null } as never });
+
+test("launcher: a chat on a server without a host installs this computer's release there, and then starts", async () => {
+  const end = keepsHost();
+  const chat = await onEmptyServer();
+  assert.match(chat.text, /Installing pi-chat 2\.0\.0 on box…/);
+  assert.deepEqual(installs(), [[`${KEPT_HOST}/bin/install-host`, ["me@box"]]]);
+  await end();
+  assert.deepEqual(shows(chat), ["2.0.0"]);
+  assert.equal(installs().length, 1);
+});
+
+test("launcher: a build of main is installed on a server too", async () => {
+  const end = keepsHost("main (1a2b3c4)");
+  const chat = await onEmptyServer();
+  assert.match(chat.text, /Installing pi-chat main \(1a2b3c4\) on box…/);
+  await end();
+  assert.deepEqual(shows(chat), ["main-1a2b3c4"]);
+});
+
+test("launcher: a failed install shows the installer's message, and runs again only after a click", async () => {
+  const end = keepsHost();
+  const chat = await onEmptyServer();
+  await end("install: me@box has no Node in a login shell's PATH. Name it with --node.\ninstall: Nothing was changed.\n");
+  assert.match(chat.text, /Couldn't install pi-chat 2\.0\.0 on box\. me@box has no Node in a login shell's PATH\. Name it with --node\. .*install\.sh \| sh -s -- --node <path> --pi <path> me@box Try again/);
+  await pass(10_000);
+  assert.equal(installs().length, 1);
+  await chat.click("Try again");
+  await pass(500);
+  assert.match(chat.text, /Installing pi-chat 2\.0\.0 on box…/);
+  await end();
+  assert.deepEqual(shows(chat), ["2.0.0"]);
+  assert.equal(installs().length, 2);
+});
+
+/** Opens two chats on the empty server box, the second while the first one installs. */
+async function twoChats() {
+  const end = keepsHost();
+  const first = await onEmptyServer("c-1");
+  const second = await onEmptyServer("c-2");
+  return { end, first, second };
+}
+
+test("launcher: two chats that open at once on a server without a host lead to one install", async () => {
+  const { end, first, second } = await twoChats();
+  for (const chat of [first, second]) assert.match(chat.text, /Installing pi-chat 2\.0\.0 on box…/);
+  assert.equal(installs().length, 1);
+  await end();
+  assert.equal(installs().length, 1);
+  assert.deepEqual([shows(first), shows(second)], [["2.0.0"], ["2.0.0"]]);
+});
+
+test("launcher: if the one install fails, both chats say why", async () => {
+  const { end, first, second } = await twoChats();
+  await end("install: Copying the host to me@box failed. Nothing was changed.\n");
+  for (const chat of [first, second]) assert.match(chat.text, /Couldn't install pi-chat 2\.0\.0 on box\. Copying the host to me@box failed\. Try again/);
+  assert.equal(installs().length, 1);
+});
+
+test("launcher: a chat takes over from one that was closed during its install", async () => {
+  const end = keepsHost();
+  const lost = { beat: Date.now(), ended: false, error: null };
+  (globalThis as any)[Symbol.for("pi-chat.hostInstalls")].set("box", lost);
+  const chat = await onEmptyServer();
+  assert.equal(installs().length, 0);
+  await pass(10_500);
+  assert.equal(installs().length, 1);
+  await end();
+  assert.deepEqual(shows(chat), ["2.0.0"]);
+});
+
+test("launcher: a server whose pi-chat names no release gets this computer's, and an open chat then offers a restart", async () => {
+  const end = keepsHost();
   const chat = await launch(undefined, { server: "box", installed: build() });
-  assert.match(chat.text, /The pi-chat on box is too old for this computer's\. To install it, run this on your computer: curl .*install\.sh \| sh -s -- me@box/);
-  assert.doesNotMatch(chat.text, /Restart/);
+  assert.match(chat.text, /Installing pi-chat 2\.0\.0 on box…/);
+  await end();
+  assert.match(chat.text, /host runs an older pi-chat.*Restart/);
 });
 
 test("launcher: a server can't name a file or an argument in place of a release", async () => {
   for (const [i, bad] of ["../../../tmp/x", "1.0.0/../x", "--main", "1.0.0; id", "main-xyz", ""].entries()) {
     const chat = await launch(bad, { chat: `c-${i}`, server: "box", installed: build(bad) });
-    assert.match(chat.text, /too old/, bad);
+    assert.match(chat.text, /this computer's pi-chat can't install it there/, bad);
   }
   assert.deepEqual(downloads(), []);
+});
+
+const PROGRAMS = `${app.appHome}/programs.json`;
+/** What the launcher wrote to programs.json, or null. */
+const written = () => {
+  const write = app.exec.find(([, args]) => args[2] === PROGRAMS);
+  return write ? JSON.parse(write[1][3]!) : null;
+};
+let loads = 0;
+/** Opens a chat in a new load of the mod, on a computer with this programs.json (null: none). */
+async function loadAgain(programs: string | null) {
+  if (programs !== null) app.files.set(PROGRAMS, programs);
+  app.props = { chat: "c-1" };
+  const { default: Launcher } = await import(`../../herdr-app/mods/launcher/main.js?load=${++loads}`);
+  new Launcher().init({}, cx);
+  await pass(100);
+}
+
+test("launcher: the icons for pull requests join the person's programs.json, and what is there stays", async () => {
+  const own = { shells: ["xonsh"], programs: { mytool: { name: "My Tool" }, "pi-pr-open": { name: "Mine" } } };
+  await loadAgain(JSON.stringify(own));
+  const { shells, programs } = written();
+  assert.deepEqual(shells, own.shells);
+  assert.deepEqual(Object.keys(programs).sort(), ["mytool", "pi-pr-closed", "pi-pr-draft", "pi-pr-merged", "pi-pr-open", "pi-pr-queued"]);
+  assert.deepEqual([programs.mytool, programs["pi-pr-open"]], [own.programs.mytool, own.programs["pi-pr-open"]]);
+  assert.deepEqual(programs["pi-pr-draft"], { name: "Pi", icon: "mods/pi-chat/icons/pr/draft.svg", tint: false });
+
+  app.exec.length = 0;
+  await loadAgain(JSON.stringify({ shells, programs }));
+  assert.equal(written(), null, "nothing is missing");
+});
+
+test("launcher: without a programs.json, the app gets one, and one that isn't JSON stays as it is", async () => {
+  await loadAgain(null);
+  assert.equal(Object.keys(written().programs).length, 5);
+  app.exec.length = 0;
+  await loadAgain("{ oops");
+  assert.equal(written(), null);
 });
 
 test("launcher: once the host runs another release, its view goes on with the draft", async () => {

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs or updates pi-chat from a release, without a checkout, git or npm (README "Install"):
 #
-#   curl -fsSL https://raw.githubusercontent.com/ainvil/pi-chat/main/install.sh | sh -s -- me@devbox
+#   curl -fsSL https://raw.githubusercontent.com/ainvil/pi-chat/main/install.sh | sh
 #
 # It downloads the archive of the newest release, checks it against the release's SHA256SUMS,
 # and runs the archive's bin/install with the same arguments.
