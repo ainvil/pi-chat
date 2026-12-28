@@ -440,7 +440,8 @@ PY
   d "d['picker']['metas'][$I]" | grep -qF 'other-project · 2 messages · ' && ok "its meta: the folder, 2 messages, when ($(d "d['picker']['metas'][$I]"))" || fail "meta: $(d "d['picker']['metas'][$I]")"
   shot misc-2b-resume-all 0.3
   keys "text:reviewed"
-  expect '[ "$(d "[d[\"picker\"][\"items\"], d[\"picker\"][\"matches\"]] == [[\"$OTHER_SESSION\"], [[{\"text\": \"Reviewed\", \"hit\": True}, {\"text\": \".\"}]]]")" = true ]' "a word of its answer finds it, and the row shows where" 5
+  # (macOS's bash 3.2 splits the words of this command at a comma inside braces, so it has none.)
+  expect '[ "$(d "[d[\"picker\"][\"items\"], [[[p[\"text\"], p.get(\"hit\")] for p in m] for m in d[\"picker\"][\"matches\"]]] == [[\"$OTHER_SESSION\"], [[[\"Reviewed\", True], [\".\", None]]]]")" = true ]' "a word of its answer finds it, and the row shows where" 5
   shot misc-2c-resume-match 0.3
   I=0
   cmd "click:picker:$I"
