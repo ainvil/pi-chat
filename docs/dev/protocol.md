@@ -88,6 +88,8 @@ The host writes `<stateDir>/chats/<chat>.json` with mode 0600:
 - The field `lastMessageAt` is the time at which the host last got the person's own `send`, in ms, or 0 if none has come since the host started.
   The host sets it even if it holds the message as a follow-up, and doesn't set it for another sender's message.
   The extension `extension/pi-chat-subagents-processes.ts` reads it, to list only the subagents that failed since then.
+- The field `working` says whether Pi works on a run or compacts the conversation.
+  A host that finds it set by the chat's last host, on the same session, says in a notice that the run was interrupted.
 - Only the chat's host writes it: the one holding the chat's claim (below).
   The host checks every 2 s that the file still names it (its `token`) and
   writes its entry back when it doesn't (a second host of the chat wrote it,
@@ -580,6 +582,9 @@ It passes them on once the change has ended:
 ## Host env (tests, tuning)
 
 `HERDR_CHAT_HC` (hc binary, default `hc`), `HERDR_CHAT_GH` (gh binary, default `gh`), `HERDR_CHAT_PR_POLL_MS` (how often the host asks for the pull request, by default as `host/pullrequest.ts` says), `HERDR_CHAT_HANDOFF_POLL_MS` (2000), `HERDR_CHAT_HANDOFF_GRACE_MS` (60000), `HERDR_CHAT_PLATFORM` (the OS whose clipboard and image tools the host uses, default Node's `process.platform`: the tests run Linux's on any machine).
+
+The chat sets `PI_CHAT_HOST_ENV` to the names of the variables that it starts the host with, separated by commas.
+The host needs them for the command that starts it again (`host/resume.ts`), and reports no such command without this variable.
 
 ## Notes for the mod
 

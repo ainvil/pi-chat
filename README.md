@@ -10,6 +10,9 @@ The code is a copy of [herdr-chat](https://github.com/ChmaraX/herdr-chat) at com
 
 Each chat has a host, a Node process that runs `pi --mode rpc`, keeps the timeline and reports the status to Herdr.
 It runs in a Herdr terminal, so a chat goes on when the app closes.
+If the server restarts, Herdr starts the host again, and the chat goes on with its conversation.
+This needs version 0.1.23 or later of `hc` on the server.
+With an earlier one, the chat offers "Restart".
 The chat view is a mod in the Herdr app.
 It draws the timeline and sends the host what you type.
 While the app is connected, the agent can use `open_chat` to open another tab in the same space.

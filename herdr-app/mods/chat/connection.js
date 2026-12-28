@@ -97,14 +97,18 @@ export function unreachableText(name, server) {
   return `Herdr can't reach ${name} (${server.why ?? server.state}).`;
 }
 
-// Whether a terminal runs a host. After herdr-core restarts, it brings a kept
-// terminal back as a login shell with the same labels: that shell is no host.
-// It also starts such a shell about 2 s after a crash or a signal from outside
+// Whether a terminal runs a host. After herdr-core restarts, it starts the host
+// of a kept terminal again (host/resume.ts), or a login shell if it can't. The
+// terminal has the same labels either way, and its argv is the shell's: only
+// the process says that it is the host, which the chat's registry `entry` names.
+// herdr-core also starts a shell about 2 s after a crash or a signal from outside
 // ended a host. Until then, the terminal has the signal and the host's output.
 const HOST_BIN = /herdr-chat-host\b/;
 
-export function runsHost(t) {
-  return !t.signal && (!Array.isArray(t.argv) || t.argv.some((a) => HOST_BIN.test(a)));
+/** @param {any} t @param {{pid?: number | null} | null} [entry] */
+export function runsHost(t, entry = null) {
+  if (t.signal) return false;
+  return !Array.isArray(t.argv) || t.argv.some((a) => HOST_BIN.test(a)) || (Boolean(entry?.pid) && t.pid === entry?.pid);
 }
 
 // The chat's host: the live terminal its registry names (`terminal`), still
@@ -114,7 +118,7 @@ export function runsHost(t) {
 // The registry of a host on a server (`machine`) names its terminal without the server's prefix.
 export function registeredHost(entry, machine = null) {
   const a = qualify(machine, entry?.terminal);
-  return (a && terminals().find((t) => t.address === a && t.state === "live" && runsHost(t) && t.labels?.["pi-chat.chat"] === entry.chat)) || null;
+  return (a && terminals().find((t) => t.address === a && t.state === "live" && runsHost(t, entry) && t.labels?.["pi-chat.chat"] === entry.chat)) || null;
 }
 
 // hc run's error, for the person. The host starts as /usr/bin/env, which is
@@ -191,6 +195,7 @@ export class Connection {
     this.machine = null; // the machine whose registry `entry` is: the chat's (null until its tab is known, and for this computer)
     this.started = null; // {address, at}: the host this connection started, until the chat connects or the start fails
     this.failure = null; // why that start failed, for the person, until Retry (restart) or until the chat connects
+    this.ended = null; // the terminal of the chat's last host, once hc said how it ended (resumeError)
     this.welcome = null;
     this.gap = null; // protocolGap of the host that refused this chat, or that this chat refused, until a host welcomes it
     this.connects = 0;
@@ -224,8 +229,7 @@ export class Connection {
       // The app lists a new terminal a moment late, and doesn't list one that ended: hc tells the two apart.
       try {
         t = JSON.parse(await hcOutput("get", address, "--json"));
-        // Without --lines, hc gives only what the terminal's screen shows, and that can be a few rows.
-        if (t.state !== "live" || t.signal) out = (await hcOutput("read", address, "--lines", String(LAST_LINES))).trim();
+        if (t.state !== "live" || t.signal) out = await this.lastLines(address);
       } catch (e) {
         if (age <= START_MAX) return null; // the next attempt asks hc again
         return `The chat can't find out what happened to its host: ${message(e)}`;
@@ -233,6 +237,17 @@ export class Connection {
     }
     if (runs(t)) return age > START_MAX ? `The chat's host didn't start in ${START_MAX / 1000} s` : null;
     if (t.exit_code === EXIT_CHAT_TAKEN && age < TAKEN_GRACE) return null;
+    return this.startFailed(address, t, out);
+  }
+
+  /** What the program of a terminal printed last. */
+  async lastLines(address) {
+    // Without --lines, hc gives only what the terminal's screen shows, and that can be a few rows.
+    return (await hcOutput("read", address, "--lines", String(LAST_LINES))).trim();
+  }
+
+  /** What the chat says of a host that ended before the chat connected to it: `t` is its terminal, as hc says, and `out` what it printed. */
+  startFailed(address, t, out) {
     let how = `code ${t.exit_code}`;
     if (t.signal) how = `signal ${t.signal}`;
     else if (t.state === "live") how = "crashed or killed"; // a shell is there already (runsHost)
@@ -241,6 +256,26 @@ export class Connection {
     const printed = out.split("\n").slice(-LAST_LINES).join("\n");
     if (t.exit_code === EXIT_CHAT_TAKEN) return `Another host has this chat but doesn't answer. End that host, then click Retry.\n${printed}`;
     return `The chat's host failed to start (${how})${printed && `:\n${printed}`}`;
+  }
+
+  /**
+   * Why the host that herdr-core started again (host/resume.ts) couldn't start, for the person, or null. A host that ran
+   * ends with code 0, so any other code is from its start. hc is asked once, after the terminal has ended.
+   */
+  async resumeError() {
+    const address = qualify(this.machine, this.entry?.terminal);
+    if (!address || this.ended === address || terminals().some((t) => t.address === address && t.state === "live")) return null;
+    try {
+      const t = JSON.parse(await hcOutput("get", address, "--json"));
+      if (t.state === "live") return null; // the app lists it a moment late
+      const error = t.exit_code && t.reason !== "killed" && t.labels?.["pi-chat.chat"] === this.o.chat ? this.startFailed(address, t, await this.lastLines(address)) : null;
+      this.ended = address;
+      return error;
+    } catch (e) {
+      if (e.kind === "not_found") this.ended = address;
+      else this.o.log?.(`hc get ${address}: ${message(e)}`);
+      return null;
+    }
   }
 
   /** Whether Herdr can't reach the server `machine` now. If so, the chat says why, and waits for the server. */
@@ -262,7 +297,7 @@ export class Connection {
     if (!entry?.terminal) return false;
     try {
       const t = JSON.parse(await hcOutput("get", qualify(machine, entry.terminal), "--json"));
-      return t.state === "live" && runsHost(t) && t.labels?.["pi-chat.chat"] === entry.chat;
+      return t.state === "live" && runsHost(t, entry) && t.labels?.["pi-chat.chat"] === entry.chat;
     } catch (e) {
       if (e.kind === "not_found") return false;
       // If hc doesn't know, the chat doesn't start a second host on a guess. It asks again at its next attempt.
@@ -432,6 +467,8 @@ export class Connection {
       }
     }
     if (!this.autoStart) {
+      const error = await this.resumeError();
+      if (error) return this.failStart(error, cx);
       this.set("stopped", "The chat's host stopped", cx);
       return;
     }
@@ -451,8 +488,10 @@ export class Connection {
     }
     // The command `hc run` starts a terminal on a server in that server's home folder, and the host takes its terminal's folder.
     const cwd = this.o.cwd || (machine ? null : home());
+    /** @type {Record<string, string>} */
     const env = { ...(cfg.suggestions ? { PI_CHAT_SUGGESTIONS: cfg.suggestions } : {}), ...pi.env, ...(this.o.hostEnv ?? {}) };
     if (cfg.node) env.HERDR_CHAT_NODE = cfg.node;
+    env.PI_CHAT_HOST_ENV = Object.keys(env).join(","); // for the command that starts the host again after a restart (host/resume.ts)
     const session = this.o.session ?? entry?.sessionFile ?? null;
     const args = [
       // No --name: the registry and the pi-chat.chat label identify it, and

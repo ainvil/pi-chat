@@ -28,6 +28,9 @@ The mods always run in the app on the Mac.
   patches (`server.ts`).
 - Renders for the wire (`render.ts`): code highlighted with highlight.js,
   Mermaid turned into a self-contained SVG, diffs and tool output as lines.
+- Tells herdr-core with OSC 7577 which command starts it again (`resume.ts`).
+  After a restart of the server or of herdr-core, herdr-core 0.1.23 or later runs that command in the host's terminal, so the chat goes on without a click.
+  It doesn't run it after `hc kill`, after the host's own exit or after a crash.
 - Reports Herdr status with OSC 7501, turns `hc send` input on its stdin
   into messages, and prints a plain transcript for `hc read` (`terminal.ts`).
 - Asks GitHub through `gh` for the pull request of the branch that the chat works on, and reports its state to Herdr as the chat's icon (`pullrequest.ts`).
@@ -58,6 +61,8 @@ If a host that the chat started ends before the chat has connected to it, the ch
 After a crash, the chat can read these lines for about 2 s, until herdr-core starts a shell in the host's terminal.
 It also shows an error if the host isn't in the registry after 60 s.
 Either way, the chat doesn't start another host until the user clicks Retry.
+When herdr-core starts a host again after a restart, the terminal's `argv` is a shell's, so the chat knows this host by the `pid` in the registry (`connection.js` `runsHost`).
+If that host can't start, the chat shows its last lines too.
 Every 30 s, each open chat looks for leftover host terminals and ends them (`main.js` `sweepOrphans`): a host whose chat has no pane any more, a second host of a chat, and a shell that herdr-core started in place of a host.
 It compares each host with the layout document of the host's own machine, and skips a machine whose document it can't read.
 
