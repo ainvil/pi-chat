@@ -82,7 +82,7 @@ A release is a tag on a commit of `main`, such as `v0.1.0`, with notes that GitH
 The file `package.json` keeps the version `0.0.0`.
 Each release after 0.1.0 has two files, which [`bin/pack`](../../bin/pack) makes and [`install.sh`](../../install.sh) downloads:
 
-- The archive `pi-chat-<version>.tar.gz` holds the host, the pi extensions, the mods, `bin/install` and the npm packages. Its file `VERSION` names the release.
+- The archive `pi-chat-<version>.tar.gz` holds the host, the pi extensions, the mods, `bin/install`, `install.sh` and the npm packages. Its file `VERSION` names the release.
 - The file `SHA256SUMS` holds the archive's checksum.
 
 To release `main`, start the workflow `release` with a version:

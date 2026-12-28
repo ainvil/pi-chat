@@ -1,7 +1,7 @@
 // A closed chat that comes back, because the app lost the close, is closed again (herdr-app/mods/chat/reclose.js).
 import { mock, test } from "node:test";
 import assert from "node:assert/strict";
-import { NOW, app, cx, dice, openChat, pass, settle, tab, terminalPane } from "./harness.ts";
+import { NOW, app, cx, dice, openChat, pass, settle, tab, terminalPane, launcher } from "./harness.ts";
 import { allPanes } from "../fake-herdr/app.ts";
 
 const closes = () => app.ran.filter(([command]) => command === "tab.close" || command === "pane.close");
@@ -27,7 +27,7 @@ async function closed(chat: Awaited<ReturnType<typeof openChat>>, change: () => 
   app.props = { ...overlay.spec.props, overlay: overlay.id };
   const { default: HerdrChat } = await import("../../herdr-app/mods/chat/main.js");
   const view: any = new HerdrChat();
-  view.init({}, cx);
+  view.init({ launcher: launcher() }, cx);
   view.render(cx);
   await settle();
 }

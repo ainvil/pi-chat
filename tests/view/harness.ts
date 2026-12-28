@@ -94,7 +94,7 @@ export class Host {
   answers: Record<string, Answer>;
   /** What the view asked for, in order. */
   asked: [op: string, args: Record<string, any>][] = [];
-  build = { version: "1.0.0", build: "b1" };
+  build: Build;
   /** The protocol version that the host speaks (protocol.md "Versions"). */
   v: number = PROTOCOL;
   /** Whether it refuses a client too far from its version; hosts from before version checks don't. */
@@ -108,7 +108,8 @@ export class Host {
   private socket: Socket | null = null;
   private seq = 0;
 
-  constructor({ chat = "c-1", server, items = [], state = {}, hasOlder = false, answers = {} }: ChatOptions) {
+  constructor({ chat = "c-1", server, items = [], state = {}, hasOlder = false, answers = {}, build = { version: "1.0.0", release: "1.0.0", build: "b1" } }: ChatOptions) {
+    this.build = build;
     this.chat = chat;
     this.server = server ?? null;
     this.state = { ...IDLE, ...state };
@@ -120,7 +121,8 @@ export class Host {
   /** The host answers on its port, and the registry says so: `terminal` is its address on its own machine. */
   start(terminal: string): void {
     const { chat, pid, port } = this;
-    app.files.set(registry(chat, this.server), JSON.stringify({ v: 1, chat, pid, port, wsPort: port, token: "secret", cwd: "/work", sessionFile: this.state.sessionFile, terminal }));
+    const { release } = this.build;
+    app.files.set(registry(chat, this.server), JSON.stringify({ v: 1, chat, pid, port, wsPort: port, token: "secret", cwd: "/work", sessionFile: this.state.sessionFile, terminal, release }));
     app.servers.set(`ws://127.0.0.1:${port}/`, (socket) => {
       socket.onText = (text) => void this.receive(socket, JSON.parse(text));
     });
@@ -194,7 +196,11 @@ export class Host {
 
 // ---- the chat --------------------------------------------------------------------
 
+/** What a host says that it runs. One from before the launcher names no release. */
+export type Build = { version: string; release?: string; build: string };
+
 export type ChatOptions = {
+  build?: Build;
   chat?: string;
   /** The chat is in a space of this server, and its host runs there. */
   server?: string;
@@ -205,6 +211,10 @@ export type ChatOptions = {
   answers?: Record<string, Answer>;
   /** More props for the chat's pane (session, hostEnv). */
   props?: Record<string, unknown>;
+  /** What config.json says of the install on the chat's machine, where that isn't what the host runs. */
+  installed?: { version?: string; release?: string; build?: string };
+  /** The host is gone, and its registry entry still names it. */
+  crashed?: boolean;
   /** With false, no host runs when the chat opens. */
   running?: boolean;
   /** With false, the test starts as the chat opens, not once it has drawn itself and its first timers are done. */
@@ -237,8 +247,36 @@ export const tab = (id: string, name: string, ...children: Node[]) => ({ id, nam
 export const chatPane = (id: string, chat: string, props = {}): Node => ({ id, type: "block", content: { mod: "pi-chat", props: { chat, cwd: "/work", ...props } } });
 export const terminalPane = (id: string, terminal: string, hidden = false): Node => ({ id, type: "block", ...(hidden ? { hidden } : {}), content: { terminal } });
 
-/** Opens a chat in a tab of its own. Unless told otherwise, its host runs in a hidden pane of that tab. */
+/** Opens a chat in a tab of its own, with the view of this checkout. Unless told otherwise, its host runs in a hidden pane of that tab. */
 export async function openChat(options: ChatOptions = {}): Promise<Chat> {
+  const host = placeChat(options);
+  const { default: HerdrChat } = await import("../../herdr-app/mods/chat/main.js");
+  const view = new HerdrChat();
+  view.init({ launcher: launcher() }, cx);
+  await settle();
+  const opened = new Chat(view, host, options);
+  if (options.atRest ?? true) {
+    void opened.screen;
+    await pass(600);
+  }
+  return opened;
+}
+
+/** Opens a chat as openChat() does, but as the app does it: the launcher finds the view. */
+export async function launchChat(options: ChatOptions = {}): Promise<Chat> {
+  const host = placeChat(options);
+  const { default: Launcher } = await import("../../herdr-app/mods/launcher/main.js");
+  const view = new Launcher();
+  view.init({}, cx);
+  const opened = new Chat(view, host, options);
+  await pass(600);
+  void opened.screen;
+  await pass(600);
+  return opened;
+}
+
+/** The tab of a chat, its files and its host. */
+function placeChat(options: ChatOptions): Host {
   const { chat = "c-1", server, running = true, props = {} } = options;
   const host = new Host(options);
   const here = (id: string) => (server ? `${server}/${id}` : id); // an id of the chat's machine, as this computer names it
@@ -246,7 +284,7 @@ export async function openChat(options: ChatOptions = {}): Promise<Chat> {
   const pane = chatPane(here("p1"), chat, props);
   app.props = pane.content!.props!;
   app.focusedPane = pane.id;
-  app.files.set(server ? `${server}:.local/state/pi-chat/config.json` : `${app.appHome}/mods/pi-chat/config.json`, JSON.stringify({ host: "/opt/pi-chat/bin/herdr-chat-host", node: "/opt/node", pi: "pi", ...host.build }));
+  app.files.set(server ? `${server}:.local/state/pi-chat/config.json` : `${app.appHome}/mods/pi-chat/config.json`, JSON.stringify({ host: "/opt/pi-chat/bin/herdr-chat-host", node: "/opt/node", pi: "pi", ...(options.installed ?? host.build) }));
   const panes = [pane];
   if (running) {
     const terminal = startTerminal({ argv: ["/opt/pi-chat/bin/herdr-chat-host", "serve"], status: "idle",
@@ -256,17 +294,12 @@ export async function openChat(options: ChatOptions = {}): Promise<Chat> {
     panes.push(terminalPane(here("p2"), terminal.address, true));
   }
   app.spaces = [{ id: here("s1"), name: "work", ...(server ? { machine: server } : {}), tabs: [tab(here("tab1"), "pi", ...panes)] }];
-  const { default: HerdrChat } = await import("../../herdr-app/mods/chat/main.js");
-  const view = new HerdrChat();
-  view.init({}, cx);
-  await settle();
-  const opened = new Chat(view, host, options);
-  if (options.atRest ?? true) {
-    void opened.screen;
-    await pass(600);
-  }
-  return opened;
+  if (options.crashed) host.stop();
+  return host;
 }
+
+/** What the launcher gives to a view (herdr-app/mods/launcher/main.js). */
+export const launcher = () => ({ release: "1.0.0", load: 1, state: null, attach: (_view: unknown) => {}, changeTo: (_release: string | null, _state: unknown) => {} });
 
 export class Chat {
   readonly view: any;
@@ -317,7 +350,7 @@ export class Chat {
 
   /** What is typed in the composer. */
   get typed(): string {
-    return this.view.composer.value;
+    return (this.view.view ?? this.view).composer.value; // (the launcher's own view, or a view alone)
   }
 
   /** Types where the keyboard is. */

@@ -92,7 +92,7 @@ PY
   python3 - "$SRV_STATE" "$REPO/bin/herdr-chat-host" "$NODE" "$FAKE/fake-pi.mjs" "$SRV_PI_LOG" "$1" "$BASE/fake-tui.sh" <<'PY'
 import json, sys
 state, host, node, pi, log, scenario, tui = sys.argv[1:]
-json.dump({"host": host, "node": node}, open(f"{state}/config.json", "w"), indent=1)
+json.dump({"host": host, "node": node, "release": "checkout"}, open(f"{state}/config.json", "w"), indent=1)
 json.dump({"pi": {"command": pi, "tui": [tui]}, "env": {"FAKE_PI_SPEED": "2", "FAKE_PI_SCENARIO": scenario, "FAKE_PI_LOG": log}}, open(f"{state}/settings.json", "w"), indent=1)
 PY
 }

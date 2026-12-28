@@ -284,10 +284,16 @@ test("after an install, the new version of the mod closes the links that the one
   const closed: string[] = [];
   app.servers.set("ws://127.0.0.1:4100/", (socket) => (socket.onClose = () => closed.push("a link")));
   const before = await import("../../herdr-app/mods/chat/transport.js");
-  const after: typeof before = await import("../../herdr-app/mods/chat/transport.js?installed" as string);
+  // The view of another release has modules of its own.
+  const after: typeof before = await import("../../herdr-app/mods/chat/transport.js?release=2.0.0" as string);
+  const load = async (release: string, number: number) => (await import(`../../herdr-app/mods/chat/util.js${release}`)).setOwn({ release, load: number });
+  await load("", 1);
+  await load("?release=2.0.0", 1);
   await before.openLink({ wsPort: 4100 });
   await before.openLink({ wsPort: 4100 });
-  assert.deepEqual(closed, []);
   await after.openLink({ wsPort: 4100 });
-  assert.equal(closed.length, 2);
+  assert.deepEqual(closed, [], "chats of two releases are open side by side");
+  await load("?release=2.0.0", 2);
+  await after.openLink({ wsPort: 4100 });
+  assert.equal(closed.length, 3);
 });

@@ -74,7 +74,7 @@ The host writes `<stateDir>/chats/<chat>.json` with mode 0600:
 ```json
 { "v": 1, "chat": "c-1a2b3c4d", "pid": 4242, "port": 51234, "wsPort": 51235, "token": "<64 hex>",
   "cwd": "/abs/dir", "sessionFile": "/abs/x.jsonl" | null, "terminal": "t7" | null,
-  "agentVersion": "1.5.0" | null, "lastMessageAt": 1766400000000 }
+  "agentVersion": "1.5.0" | null, "release": "0.3.0", "lastMessageAt": 1766400000000 }
 ```
 
 - `stateDir` is passed on the host command line (`--state-dir`). The mod uses
@@ -85,6 +85,10 @@ The host writes `<stateDir>/chats/<chat>.json` with mode 0600:
   that terminal while it is live and labelled with the chat): the
   pi-chat.chat label alone doesn't say, since a starting, refusing or second
   host carries it too.
+- The field `release` names the release that the host runs: a version, `main-<commit>` for a build of `main`, or `checkout` for a host that runs from a clone.
+  The host takes it from the file `VERSION` of its install (`host/build.ts`).
+  The Mac shows the chat view of this release.
+  If the chat gets a host of another release, its view hands over to the view of that one.
 - The field `lastMessageAt` is the time at which the host last got the person's own `send`, in ms, or 0 if none has come since the host started.
   The host sets it even if it holds the message as a follow-up, and doesn't set it for another sender's message.
   The extension `extension/pi-chat-subagents-processes.ts` reads it, to list only the subagents that failed since then.
@@ -100,6 +104,26 @@ The host writes `<stateDir>/chats/<chat>.json` with mode 0600:
   have written it since).
 - A client treats the host as alive only after a successful `hello`/`welcome`.
   A `pid` alone doesn't prove it.
+
+### What the launcher uses
+
+The mod `pi-chat` is a launcher, which loads the chat view of the release that a chat's host runs (`herdr-app/mods/launcher/main.js`).
+One launcher meets the hosts and the views of all releases that have a launcher, older and newer ones than its own.
+So these things keep their names and their meaning:
+
+- In the registry entry: `pid`, `terminal`, `release` and `working`.
+- In `config.json`: `host` and `release`.
+  The paths of both files are fixed too: `chats/<chat>.json` in the state folder, `~/.local/state/pi-chat/config.json` on a server, and `mods/pi-chat/config.json` for this computer.
+- The label `pi-chat.chat` on the host's terminal.
+- Of a view: `main.js` with a view as its default export, which has `init({launcher}, cx)` and `close(cx)`.
+  The header of the launcher says what `launcher` holds.
+- What a view leaves for the next one when the host's release changes: `{draft, images: [{path, size}], pin, updatingTo}` (`main.js` `leaveTo`).
+- The prop `release` of an overlay that a view opens.
+- In the archive of a release: `bin/copy-view <tree> <app home>`, which `install.sh --view` runs.
+
+A host from before the launcher has no `release` in its entry.
+The chat then offers a restart on the installed release, which keeps the conversation.
+If `config.json` has no `release` either, the server's install is too old, and the chat names the command that installs a new one.
 
 ### One host per chat (the claim)
 
@@ -675,8 +699,8 @@ Pi keeps the chat's folder, and the host reads a relative path in a tool call ag
 
 ## v3.5: updates (additive)
 
-- **The host's build.** `welcome.host` is `{pid, version, build, startedAt}`: `version` from package.json, `build` a hash of the host's own code (`host/build.ts`), `startedAt` the process start (ms). The host computes `build` as it starts. So after an install has replaced the files, `build` still names the code that the host runs. The command `herdr-chat-host build` prints `{version, build}`; an install writes them into `config.json` with `installedAt` (ms): `bin/install` into the server's `~/.local/state/pi-chat/config.json`, and the app tests into `mods/pi-chat/config.json`.
-- **An outdated chat.** A host that started before `installedAt` and whose `build` differs runs older code. A host started after the install never counts, so in a clone, edited code isn't an update until the next install. The chat (`mods/chat/update.js`, one `Updater`) restarts it on the same session (`shutdown`, then a new host, as `healHost` does) once the person asks (Restart in the chat's bar, or `/reload`) and the chat is quiet: idle (or the agent exited), no dialog, nothing queued, no live terminal that this host's agent started with `hc run` (what runs there reports to the host's terminal). One try per install build.
+- **The host's build.** `welcome.host` is `{pid, version, release, build, startedAt}`: `version` from package.json, `release` as in the registry, `build` a hash of the host's own code (`host/build.ts`), `startedAt` the process start (ms). The host computes `build` as it starts. So after an install has replaced the files, `build` still names the code that the host runs. The command `herdr-chat-host build` prints `{version, release, build}`; an install writes them into `config.json` with `installedAt` (ms): `bin/install` into the server's `~/.local/state/pi-chat/config.json`, and the app tests into `mods/pi-chat/config.json`.
+- **An outdated chat.** A host that started before `installedAt` and whose `build` or `release` differs is older than the install. A host started after the install never counts, so in a clone, edited code isn't an update until the next install. The chat (`mods/chat/update.js`, one `Updater`) restarts it on the same session (`shutdown`, then a new host, as `healHost` does) once the person asks (Restart in the chat's bar, or `/reload`) and the chat is quiet: idle (or the agent exited), no dialog, nothing queued, no live terminal that this host's agent started with `hc run` (what runs there reports to the host's terminal). One try per install build.
 - **Shutdown** cuts a client that doesn't close its side within 500 ms, so a restart never waits on a client.
 
 ## v3.7: image sizes (additive)

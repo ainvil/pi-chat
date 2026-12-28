@@ -10,7 +10,7 @@
 import { div } from "gpui-kit";
 import { closeOverlay, openOverlay, panes, run, spaces } from "herdr";
 import { readyMachines } from "./place.js";
-import { MOD } from "./util.js";
+import { MOD, ownRelease } from "./util.js";
 
 const WATCH_MS = 10_000; // the longest that the app waits for its write (Herdr's mirror_sync.rs)
 const LOOK_MS = 100;
@@ -30,7 +30,7 @@ export async function watchClosed(place, cx) {
   // closed: the app quits, or it starts all mods again.
   await cx.sleep(0);
   if (paneOpen(pane) || !reachable(machine)) return;
-  openOverlay({ mod: MOD, kind: "window", frame: "none", props: { closed: { pane, tab, machine, wholeTab: !tabOpen(tab) } } });
+  openOverlay({ mod: MOD, kind: "window", frame: "none", props: { release: ownRelease(), closed: { pane, tab, machine, wholeTab: !tabOpen(tab) } } });
 }
 
 /** The view in that window. */

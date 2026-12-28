@@ -197,7 +197,8 @@ import json, sys
 c = json.load(open(sys.argv[1])); c["host"] = sys.argv[2]; json.dump(c, open(sys.argv[1], "w"), indent=1)
 PY
   mac a; PID=$(srv_reg "$CHAT" pid)
-  bump "$HERDR_APP_HOME/mods/pi-chat/connection.js" PROTOCOL
+  bump "$HERDR_APP_HOME/mods/pi-chat/.views/checkout/connection.js" PROTOCOL
+  echo "// reload" >>"$HERDR_APP_HOME/mods/pi-chat/main.js"
   expect '[[ "$(d "d[\"connection\"][\"gap\"]")" == "The host on box runs an older pi-chat"* ]]' "A's new mod says that the host is older" 30
   show; cmd click:protocol:restart
   expect '[ "$(srv_reg "$CHAT" pid)" != "$PID" ] && connected && [ "$(d "d[\"connection\"][\"gap\"]")" = null ]' "A's chat restarted on the new host" 40
@@ -228,27 +229,26 @@ PY
   mac b; open_on_server rival "$S"; show_on_both
   RIVAL=$CHAT
   both '[ "$(phase)" = conflict ] && [ "$(d "d[\"conflict\"][\"chat\"]")" = "$SHARED" ]' "the second chat on the session says that the first one has it" 40
+  states() { for c in "$SHARED" "$RIVAL"; do echo "$(dbg "$c" 'd["connection"]["status"]') $(dbg "$c" 'd["phase"]')"; done | sort | tr '\n' ','; }
+  # How often this Mac's views of the two chats have connected.
+  connects() { echo "$(dbg "$SHARED" 'd["connection"]["connects"]') $(dbg "$RIVAL" 'd["connection"]["connects"]')"; }
+  mac a; WAS_a=$(connects); mac b; WAS_b=$(connects)
   srv hc server stop >>"$LOG" 2>&1
   expect '[ "$(srv_hosts "$SHARED") $(srv_hosts "$RIVAL")" = "0 0" ]' "the server stopped, and so did the hosts" 15
   srv hc server start >>"$LOG" 2>&1
-  # How this Mac's view of chat $1 is connected.
-  conn() { dbg "$1" 'd["connection"]["status"]'; }
-  both '[ "$(conn "$SHARED") $(conn "$RIVAL")" = "stopped stopped" ]' "both chats say that their host stopped" 60
-  # Each Mac restarts one of the chats, at the same moment.
-  mac a; CHAT=$SHARED; show
-  mac b; CHAT=$RIVAL; show
-  mac a; "$APP" do pi-chat.click:restart >>"$LOG" 2>&1 & P1=$!
-  mac b; "$APP" do pi-chat.click:restart >>"$LOG" 2>&1 & P2=$!
-  wait "$P1" "$P2" || fail "Restart on both Macs"
-  states() { for c in "$SHARED" "$RIVAL"; do echo "$(conn "$c") $(dbg "$c" 'd["phase"]')"; done | sort | tr '\n' ','; }
-  both '[ "$(states)" = "connected conflict,connected idle," ]' "one chat has the session, and the other one says so" 60
+  # herdr-core starts both hosts again, at the same moment (host/resume.ts).
+  for m in a b; do
+    mac $m; read -r W1 W2 <<<"$(eval "echo \$WAS_$m")"
+    expect 'read -r N1 N2 <<<"$(connects)" && [ "$N1" -gt "$W1" ] && [ "$N2" -gt "$W2" ] && [ "$(states)" = "connected conflict,connected idle," ]' \
+      "both chats are back without a click: one has the session, and the other one says so (Mac $m)" 60
+  done
   [ "$(srv_hosts "$SHARED") $(srv_hosts "$RIVAL")" = "1 1" ] && ok "each chat has one host" || fail "hosts: $(srv_hosts "$SHARED") $(srv_hosts "$RIVAL")"
   [ "$(srv_pis "$SHARED" "$RIVAL")" = 1 ] && ok "only one of the hosts runs a pi" || fail "the two hosts run $(srv_pis "$SHARED" "$RIVAL") pis"
 
   step "two-macs: closing a chat's tab on either Mac ends the chat on both"
   for m in a b; do
     mac a; CHAT=$SHARED; [ $m = a ] || CHAT=$SECOND
-    if [ $m = b ]; then TAB=$SECOND_TAB; show_on_both; cmd click:restart; both connected "the second chat runs again after Restart" 60; fi
+    if [ $m = b ]; then TAB=$SECOND_TAB; show_on_both; both connected "the second chat runs again too" 60; fi
     # A restarted chat has a new host, so its mod writes the layout document again to hide that host's pane (close_new_chat).
     for c in "$CHAT" "$RIVAL"; do
       until_ 'srv_hidden "$(srv_reg "$c" terminal)"' 30 || fail "the pane of $c's new host isn't hidden, so its write may still come"

@@ -1,7 +1,7 @@
 // The picture viewer: a picture in a dialog, to zoom and to move.
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { Screen, app, cx, dice, settle } from "./harness.ts";
+import { Screen, app, cx, dice, settle, launcher } from "./harness.ts";
 
 const { default: HerdrChat } = await import("../../herdr-app/mods/chat/main.js");
 const { readSvgSize, scaledSvg } = await import("../../herdr-app/mods/chat/viewer.js");
@@ -17,7 +17,7 @@ class Viewer {
   constructor(picture: { path: string; w?: number; h?: number }) {
     app.props = { overlay: "overlay-1", viewer: { want: [900, 600], ...picture } };
     app.overlays = [{ id: "overlay-1", spec: {} }];
-    this.view.init({}, cx);
+    this.view.init({ launcher: launcher() }, cx);
   }
 
   get screen(): Screen {

@@ -9,13 +9,23 @@ import { boxPx, textPx } from "./sizes.js";
 export const MOD = "pi-chat"; // the folder: mods/pi-chat (also the pane title)
 /** This computer's state folder of the chat: the registries of its local hosts, debug dumps, the SSH sockets. */
 export const stateDir = () => `${appHome()}/data/pi-chat`;
-export const icon = (name, size = 14) => svg(`mods/${MOD}/icons/${name}.svg`).size(textPx(size)).flex_none();
+// What the launcher told the view of this release (herdr-app/mods/launcher/main.js). Each release has its own copy of this module.
+let own = { release: "", load: 0 };
+/** @param {{release: string, load: number}} launcher */
+export const setOwn = ({ release, load }) => void (own = { release, load });
+/** The release of this view, as its host names it (host/build.ts). */
+export const ownRelease = () => own.release;
+/** The number of the launcher's load: the app loads the mod again when its files change. */
+export const ownLoad = () => own.load;
+/** The folder of this view, from the app's home. */
+export const viewDir = () => `mods/${MOD}/.views/${own.release}`;
+export const icon = (name, size = 14) => svg(`${viewDir()}/icons/${name}.svg`).size(textPx(size)).flex_none();
 // Herdr's own spinner (workspace-chrome/spinner.svg, spin(900)). On its own the
 // native spin repaints at ~8 fps (a 50° jump every ~120 ms: the "laggy" look); a
 // near-invisible native opacity loop on it (~30 fps) makes the window repaint
 // often enough for ~25 fps (23° steps). Measured: ~2.5 % app CPU while one shows.
 export const spinner = (size = 12, color) => {
-  const s = svg(`mods/${MOD}/icons/spinner.svg`).size(textPx(size)).flex_none().spin(900).loop("opacity", { from: 0.97, to: 1, period: 1000 });
+  const s = svg(`${viewDir()}/icons/spinner.svg`).size(textPx(size)).flex_none().spin(900).loop("opacity", { from: 0.97, to: 1, period: 1000 });
   return color ? s.text_color(color) : s;
 };
 

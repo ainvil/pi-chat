@@ -9,7 +9,7 @@
 // The thinking shortcuts say so when there are no levels to choose from (main.js).
 
 import { appHome, readTextFile } from "herdr";
-import { MOD } from "./util.js";
+import { viewDir } from "./util.js";
 import { PLATFORM } from "./platform.js";
 import { keyLabel } from "./chord.js";
 
@@ -67,7 +67,7 @@ export const overridesPath = () => `${appHome()}/data/pi-chat/keys.json`;
 // Defaults, then the person's file over them. Returns action → [chords].
 export async function loadShortcuts() {
   errors = [];
-  const dir = `${appHome()}/mods/${MOD}`;
+  const dir = `${appHome()}/${viewDir()}`;
   const defaults = { ...(await readJson(`${dir}/keys.default.json`)), ...(PLATFORM.keyOverrides ? await readJson(`${dir}/${PLATFORM.keyOverrides}`) : {}) };
   const mine = await readJson(overridesPath());
   const out = {};

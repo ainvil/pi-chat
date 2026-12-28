@@ -1,7 +1,7 @@
 // Pi's own terminal interface, opened over the chat: /tui for this session, /login and the like for themselves.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { app, cx, openChat, pass, refuse, settle } from "./harness.ts";
+import { app, cx, openChat, pass, refuse, settle, launcher } from "./harness.ts";
 import { Screen } from "../fake-herdr/screen.ts";
 import { endTerminal, failed, resetApp } from "../fake-herdr/app.ts";
 
@@ -185,7 +185,7 @@ async function openBar(mode: "session" | "utility"): Promise<() => Screen> {
   app.props = { overlay: "overlay-1", termbar: { terminal: "t2", mode, title: "Pi · terminal UI" } };
   const { default: HerdrChat } = await import("../../herdr-app/mods/chat/main.js");
   const view = new HerdrChat();
-  view.init({}, cx);
+  view.init({ launcher: launcher() }, cx);
   return () => new Screen(view.render(cx));
 }
 

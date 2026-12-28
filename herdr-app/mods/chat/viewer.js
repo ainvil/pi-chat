@@ -32,7 +32,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { appHome, closeOverlay, nextCommand, props, readTextFile, theme } from "herdr";
 import { stateDir } from "./connection.js";
 import { Debug } from "./debug.js";
-import { baseName, homeRel, uiScale } from "./util.js";
+import { baseName, homeRel, ownRelease, uiScale } from "./util.js";
 import { PLATFORM } from "./platform.js";
 import { boxPx, textPx } from "./sizes.js";
 
@@ -337,6 +337,7 @@ export class Viewer {
 
   dump() {
     return {
+      release: ownRelease(),
       viewer: {
         renders: this.renders ?? 0, path: this.path, svg: this.svg, natural: this.natural, frame: this.frame, fit: this.fit,
         zoom: +this.z.toFixed(4), pct: Math.round(this.z * 100), fitPct: Math.round(this.fitScale() * 100),

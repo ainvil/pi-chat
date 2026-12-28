@@ -34,7 +34,7 @@ test("update: the bar restarts the chat on the same session, once Pi is done", a
   assert.doesNotMatch(chat.text, /moved to another chat/);
   assert.deepEqual(hosts().map((args) => args[args.indexOf("--session") + 1]), ["/sessions/s1.jsonl"]);
 
-  Object.assign(chat.host, { build: { version: "2.0.0", build: "b2" }, pid: 5151, port: 4101 });
+  Object.assign(chat.host, { build: { ...chat.host.build, version: "2.0.0", build: "b2" }, pid: 5151, port: 4101 });
   chat.host.start(app.terminals.at(-1)!.address);
   await pass(2_500);
   assert.match(chat.text, /the plan Here it is\. .*Restarted on pi-chat 2\.0\.0/);

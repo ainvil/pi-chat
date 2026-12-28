@@ -9,8 +9,8 @@ The [README](README.md) says what the code can do and how to install it.
   It runs pi and keeps the timeline.
   The adapter, which is the part that talks to pi, is in `host/providers/pi/`.
 - `herdr-app/mods/`: the mods for the Herdr app (JavaScript, GPUI).
-  The folder `chat` is the chat view, and `new-chat` is the command that opens a chat.
-  In the app, these mods are called `pi-chat` and `new-pi-chat`.
+  The folder `chat` is the chat view, `launcher` loads the view of the release that a chat's host runs, and `new-chat` is the command that opens a chat.
+  In the app, the launcher is the mod `pi-chat`, with the views in its folder `.views/<release>/`, and `new-chat` is the mod `new-pi-chat`.
 - `herdr-app/types/`: Herdr's own types, for the type check of the mods.
 - `bin/herdr-chat-host`: the script that starts the host.
 - `install.sh`: downloads a release and runs its `bin/install`.
@@ -37,6 +37,8 @@ The [README](README.md) says what the code can do and how to install it.
 - Most names in the code are herdr-chat's, and so are the names of the files, so that git can match herdr-chat's fixes to our files.
   Only what an installed herdr-chat would share with us has a name of our own.
   For the list, see [docs/dev/architecture.md](docs/dev/architecture.md#beside-herdr-chat).
+- The launcher meets hosts and views of other releases.
+  Before you change it, or what it reads, see [What the launcher uses](docs/dev/protocol.md#what-the-launcher-uses).
 - When you change the wire protocol, change the host, the chat view and [docs/dev/protocol.md](docs/dev/protocol.md) together.
 - The host supports macOS and Linux.
   When the host's code needs to know which one it runs on, it asks `host/platform.ts`, so that the tests can run Linux's code on any machine.

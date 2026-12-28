@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# copy-view <tree> <app home>: puts the chat view of a release into the Herdr app, in the folder mods/pi-chat/.views/<release>/.
+# The tree is the unpacked archive of a release, or a checkout of this repo.
+# The launcher (herdr-app/mods/launcher/main.js) loads the view of the release that a chat's host runs.
+# Herdr doesn't reload the mod when a hidden folder gets a new view, so the open chats go on.
+# The views share no files, so each one has its own icons, word list and default keys.
+set -euo pipefail
+[ $# -eq 2 ] || { echo "usage: copy-view <tree> <app home>" >&2; exit 2; }
+src=$1/herdr-app/mods/chat
+views=$2/mods/pi-chat/.views
+# The release as a host names it (host/build.ts).
+if [ -f "$1/VERSION" ]; then release=$(sed 's/^main (\(.*\))$/main-\1/' "$1/VERSION"); else release=checkout; fi
+view=$views/$release
+# The files of a release never change. A checkout's do.
+if [ -f "$view/main.js" ] && [ "$release" != checkout ]; then
+  touch "$view"
+  exit 0
+fi
+
+mkdir -p "$views"
+new=$(mktemp -d "$views/.new-XXXXXX")
+trap 'rm -rf "$new"' EXIT
+(cd "$src" && tar -cf - --exclude '*.d.ts' --exclude jsconfig.json --exclude config.json .) | tar -xf - -C "$new"
+chmod 755 "$new"
+touch "$new" # tar gave it the date of the commit, and the launcher removes a view that no one has touched for long
+if [ "$release" = checkout ] && [ -d "$view" ]; then
+  cp -R "$new/." "$view/"
+elif [ ! -d "$view" ]; then
+  mv "$new" "$view" # in one step, so that a chat never loads half a view
+  rm -rf "$view/${new##*/}" # if another chat's download was faster, the folder went into its view
+fi

@@ -57,6 +57,7 @@ The script `bin/install` does this:
 4. It registers the pi extensions `herdr-chat-lock.ts` and `pi-chat-ask-user.ts` with `pi install`, which adds them to pi's settings on the server.
    It removes the extensions that older versions of pi-chat copied to `~/.pi/agent/extensions/` there.
 5. It copies the mods into the Herdr app's `mods/` folder on the Mac, as `pi-chat` and `new-pi-chat`.
+   The mod `pi-chat` holds the chat view of the release, next to the views of other releases that you have used.
    It adds five icons, which show the state of a chat's pull request, to Herdr's `programs.json`.
 
 The command palette then lists "New pi chat".
@@ -74,6 +75,11 @@ If you use several servers, each one gets its update from a chat on that server.
 If you installed `main`, a chat offers a release only if its commit is later than your install.
 
 The key `updates` in the [settings](#configuration) on the Mac changes this: with `"auto"`, a chat installs a new release without asking, and with `"off"`, it doesn't look for one.
+
+Each chat shows the chat view of the release that its host runs, so servers can have different releases.
+If the Mac lacks a view, it downloads the view from this repo's releases and checks it against the checksum of the release.
+A build of `main` has no such download: run `bin/install --main` on each Mac that opens chats on it.
+The Mac removes a view that no chat has shown for 30 days.
 
 You can also run the install command again.
 Any other open chat keeps running the host that it started with, and offers a restart, which keeps the conversation.

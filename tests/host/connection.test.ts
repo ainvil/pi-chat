@@ -71,6 +71,8 @@ registerHooks({
       : next(specifier, context),
 });
 const { Connection } = await import("../../herdr-app/mods/chat/connection.js");
+// The hosts of these tests run from this checkout, and the view is the one of their release.
+(await import("../../herdr-app/mods/chat/util.js")).setOwn({ release: "checkout", load: 1 });
 type Connection = InstanceType<typeof Connection>;
 
 type Terminal = {
@@ -138,7 +140,7 @@ class App {
   /** The registry's entry for a host that listens on this port. */
   register(chat: string, terminal: string, port: number): void {
     mkdirSync(join(this.stateDir, "chats"), { recursive: true });
-    writeFileSync(join(this.stateDir, "chats", `${chat}.json`), JSON.stringify({ chat, port, wsPort: port, pid: process.pid, terminal, token: "" }));
+    writeFileSync(join(this.stateDir, "chats", `${chat}.json`), JSON.stringify({ chat, port, wsPort: port, pid: process.pid, terminal, token: "", release: "checkout" }));
   }
 
   /** Opens the chat in a window, in a space of `machine` (null: this computer), and records the statuses that it goes through. */

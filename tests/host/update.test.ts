@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { appendFileSync, cpSync, realpathSync, symlinkSync } from "node:fs";
+import { appendFileSync, cpSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { join } from "node:path";
 import { startHost, idle, sleep, Host, ROOT, tempDir } from "./harness.ts";
@@ -18,8 +18,10 @@ test("the build: the welcome says what `herdr-chat-host build` said when the hos
   cpSync(join(ROOT, "host"), join(install, "host"), { recursive: true });
   cpSync(join(ROOT, "package.json"), join(install, "package.json"));
   symlinkSync(join(ROOT, "node_modules"), join(install, "node_modules"));
+  writeFileSync(join(install, "VERSION"), "main (1a2b3c4)\n");
   const entry = join(install, "host", "main.ts");
   const started = buildOf(entry);
+  assert.equal(started.release, "main-1a2b3c4");
   assert.match(started.build, /^[0-9a-f]{12}$/);
   assert.match(started.version, /^\d+\.\d+\.\d+$/);
   const h = new Host({ name: "update-build", dir, entry }).spawn();
@@ -28,8 +30,8 @@ test("the build: the welcome says what `herdr-chat-host build` said when the hos
     appendFileSync(join(install, "host", "build.ts"), "\n// an install with other host code\n");
     assert.notEqual(buildOf(entry).build, started.build);
     h.client = await h.connect();
-    const { build, version } = h.client.records.find((r) => r.t === "welcome").host;
-    assert.deepEqual({ build, version }, started);
+    const { build, release, version } = h.client.records.find((r) => r.t === "welcome").host;
+    assert.deepEqual({ build, release, version }, started);
     h.artifact("update-build", { started });
   } finally {
     await h.stop();
