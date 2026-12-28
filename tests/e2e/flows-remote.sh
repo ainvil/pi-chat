@@ -244,7 +244,10 @@ PY
     ok "the same host ($HOST_T, pid $PID) ran on through the quit" || fail "host $(host_now), pid $(srv_reg "$CHAT" pid), before $HOST_T $PID"
   expect 'srv_hidden "$HOST_T" && [ "$(d "d[\"hostHidden\"]")" = true ]' "its pane is still hidden in the server's document" 15
   if needs_frames "the copies after the restart"; then
+    # A chat copies a file only once it draws it. In a small window, such as on GitHub's Macs, the answer with the diagram is above the turns that show.
+    until_ '[ "$(d "len(d[\"copies\"]) > 0")" = true ] || { cmd scroll:up; sleep 0.5; false; }' 20 || note "no file to copy came into view"
     expect '[ "$(d "len(d[\"copies\"]) > 0 and all(c[\"state\"] == \"here\" for c in d[\"copies\"])")" = true ]' "the reopened chat has the copies of the files it draws" 20
+    cmd click:latest
   fi
 
   step "remote: /tui runs pi's TUI on the server, and the chat offers it again after a restart of the app"
