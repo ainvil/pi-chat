@@ -9,15 +9,6 @@ import { PROTOCOL_VERSION } from "./server.ts";
 
 type Rec = Record<string, any>;
 
-/** A host that refused the client (protocol.md "Versions"). `v`: the protocol version that the host speaks. */
-export class Refused extends Error {
-  v: number;
-  constructor(rec: Rec) {
-    super(rec.reason);
-    this.v = rec.v;
-  }
-}
-
 export class ChatClient {
   socket!: Socket;
   state: any = {};
@@ -34,10 +25,10 @@ export class ChatClient {
   private listeners = new Set<() => void>();
   seqErrors: string[] = [];
 
-  /** `deltas`: ask the host for streaming items as deltas (protocol.md "Deltas"), as the mod does. `view`: the chat view's id, to reconnect as the same one. A host that refuses the client rejects with Refused. */
-  static async connect(port: number, token: string, kind = "test", timeoutMs = 5000, o: { deltas?: boolean; view?: string; openChat?: boolean } = {}): Promise<ChatClient> {
+  /** `deltas`: ask the host for streaming items as deltas (protocol.md "Deltas"), as the mod does. `view`: the chat view's id, to reconnect as the same one. */
+  static async connect(port: number, token: string, kind = "test", timeoutMs = 5000, o: { deltas?: boolean; view?: string } = {}): Promise<ChatClient> {
     const c = new ChatClient();
-    await c.open(port, token, kind, timeoutMs, o.deltas === true, o.view, o.openChat);
+    await c.open(port, token, kind, timeoutMs, o.deltas === true, o.view);
     return c;
   }
 
@@ -59,7 +50,7 @@ export class ChatClient {
     }
   }
 
-  private open(port: number, token: string, kind: string, timeoutMs: number, deltas: boolean, view?: string, openChat?: boolean): Promise<void> {
+  private open(port: number, token: string, kind: string, timeoutMs: number, deltas: boolean, view?: string): Promise<void> {
     return new Promise((resolve, reject) => {
       const s = connect(port, "127.0.0.1");
       this.socket = s;
@@ -72,10 +63,6 @@ export class ChatClient {
         const rec = JSON.parse(line) as Rec;
         this.records.push(rec);
         this.apply(rec);
-        if (rec.t === "refused") {
-          clearTimeout(timer);
-          reject(new Refused(rec));
-        }
         if (rec.t === "snapshot" && this.welcome) {
           clearTimeout(timer);
           resolve();
@@ -92,7 +79,7 @@ export class ChatClient {
         reject(new Error("Connection closed"));
         this.notify();
       });
-      s.on("connect", () => s.write(JSON.stringify({ t: "hello", v: PROTOCOL_VERSION, token, client: kind, ...(deltas ? { deltas: true } : {}), view, openChat }) + "\n"));
+      s.on("connect", () => s.write(JSON.stringify({ t: "hello", v: PROTOCOL_VERSION, token, client: kind, ...(deltas ? { deltas: true } : {}), view }) + "\n"));
     });
   }
 

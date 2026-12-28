@@ -97,8 +97,6 @@ export class Host {
   build: Build;
   /** The protocol version that the host speaks (protocol.md "Versions"). */
   v: number = PROTOCOL;
-  /** Whether it refuses a client too far from its version; hosts from before version checks don't. */
-  checksVersion = true;
   pid: number | null = 4242;
   startedAt = 1_000;
   port = 4100;
@@ -142,8 +140,8 @@ export class Host {
   private async receive(socket: Socket, rec: any): Promise<void> {
     if (rec.t === "hello") {
       if (rec.token !== "secret") return socket.end();
-      if (this.checksVersion && !(Math.abs(rec.v - this.v) <= 1)) {
-        socket.send(JSON.stringify({ t: "refused", v: this.v, reason: "another version" }));
+      if (rec.v !== this.v) {
+        socket.send(JSON.stringify({ t: "refused", v: this.v, reason: "The view and the host are from different builds." }));
         return socket.end();
       }
       this.socket = socket;

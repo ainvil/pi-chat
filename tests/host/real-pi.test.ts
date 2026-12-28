@@ -372,8 +372,8 @@ test("real pi: open_chat needs a view and sends the skill once through the new h
   assert.equal(h.items("tool")[0].status, "error");
   assert.match(h.items("tool")[0].output, /no chat view is connected/i);
 
-  const a = await h.connect("mod", { openChat: true });
-  const b = await h.connect("mod", { openChat: true });
+  const a = await h.connect("mod");
+  const b = await h.connect("mod");
   const result = ask(h, call);
   const requests = () => [...a.records, ...b.records].filter((r) => r.t === "open_chat");
   await a.waitFor(() => requests().length, 10_000, "the new tab");

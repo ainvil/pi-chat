@@ -2,8 +2,9 @@
 
 The contract between **herdr-chat-host** (Node, owns `pi --mode rpc`) and its
 clients (the Herdr mod `pi-chat` (folder `herdr-app/mods/chat`), the `herdr-chat-host inspect` CLI, tests).
-A Mac and a server can run different versions of pi-chat, so the two sides don't always change together.
-Raise `v` when a change breaks the previous version of the other side, as "Versions" below describes.
+A chat's view and its host are of the same release, because the launcher loads the view of the release that the host runs.
+So the two can change together, and neither handles an older or a newer peer.
+Only what [crosses releases](#what-crosses-releases) has to stay as it is.
 
 The sections from v3 on keep herdr-chat's version numbers, because the host and the chat view cite them.
 Numbers that are missing here belonged to parts of herdr-chat that we dropped.
@@ -50,22 +51,16 @@ On either transport:
 
 ## Versions
 
-The `v` of `hello` and `welcome` is the version of this protocol that each side speaks: `PROTOCOL_VERSION` in `host/server.ts`, and `PROTOCOL` in the mod's `connection.js`.
-Raise both together when a change breaks the previous version of the other side.
+The `v` of `hello` and `welcome` is the version of this protocol: `PROTOCOL_VERSION` in `host/server.ts`, and `PROTOCOL` in the mod's `connection.js`.
+Raise both together when a change breaks a peer from before it.
 
-The newer side serves a peer one version older.
-So a host at version N keeps working with a client at N-1, and a mod at N keeps working with a host at N-1.
-Each side checks the other's `v`:
+A view meets a host with another `v` only if somebody put the two together by hand, such as in a checkout or a build of `main`.
+As a safeguard, the host answers such a view with `refused`, its own `v` and a `reason` for the person, and closes the connection.
+It checks the token first, so a client with a wrong token learns nothing.
+The chat shows the reason and a button "Restart", and tries again with its usual backoff.
 
-- **The host** answers a `hello` whose `v` is within one of its own with `welcome`.
-  Otherwise, and if the `hello` has no `v`, it sends `refused` with its own `v` and a `reason` for the person, and closes the connection.
-  It checks the token first, so a client with a wrong token learns nothing.
-- **The mod** connects to a host whose `welcome.v` is within one of its own, and says in the chat which side runs the older pi-chat and how to update it.
-  If the host's `v` is further away, or the host refused the mod, the chat doesn't connect.
-  It then also says which side runs the older pi-chat and how to update it.
-  It tries again with its usual backoff, so it connects once someone updates the older side.
-
-Mods from before version checks ignore `refused`, and keep trying to connect without saying why.
+The host checks only the `v` of a view (`"client":"mod"`).
+Another host may be of another release, so the host serves it whatever its `v` is.
 
 ## Chat registry (discovery)
 
@@ -105,7 +100,12 @@ The host writes `<stateDir>/chats/<chat>.json` with mode 0600:
 - A client treats the host as alive only after a successful `hello`/`welcome`.
   A `pid` alone doesn't prove it.
 
-### What the launcher uses
+### What crosses releases
+
+An update leaves the open chats on their release, so programs of different releases meet.
+What they use of each other keeps its name and its meaning, as the next sections list it.
+
+#### What the launcher uses
 
 The mod `pi-chat` is a launcher, which loads the chat view of the release that a chat's host runs (`herdr-app/mods/launcher/main.js`).
 One launcher meets the hosts and the views of all releases that have a launcher, older and newer ones than its own.
@@ -124,6 +124,27 @@ So these things keep their names and their meaning:
 A host from before the launcher has no `release` in its entry.
 The chat then offers a restart on the installed release, which keeps the conversation.
 If `config.json` has no `release` either, the launcher first installs this Mac's release on the server.
+
+#### What an open chat uses of the installed release
+
+After an update, an open chat starts hosts of the new release: its own on a restart, and that of a chat that it opens in the background.
+Its view then lets go of the host, or hands over to the view of that release.
+So these things stay too:
+
+- In `config.json`: `host`, `node`, `pi`, `version`, `build`, `release`, `installedAt` and `installOptions` (`connection.js` `readConfig`).
+- The command line of `herdr-chat-host serve`, and the variables `HERDR_CHAT_NODE`, `PI_CHAT_HOST_ENV` and `PI_CHAT_SUGGESTIONS` (`connection.js` `ensureHost`).
+- The options `--version`, `--node` and `--pi` of `install.sh`, with the server after them (`releases.js`).
+
+#### What a host uses of another chat's host
+
+A host connects to the host of another chat to take its session over (`take_over`), and to send a new chat its first message (`open_chat`, `start_proposal`).
+So these things stay too:
+
+- In the registry entry: `pid`, `port` and `token`.
+- The records `hello`, `welcome`, `snapshot`, `patch`, `req` and `res` over TCP.
+- In the state: `phase`, `error` and the `name` of each of the `commands`.
+- The requests `send` with `text` and `from`, whose answer has a `disposition`, and `shutdown`.
+- The files of a [chat's claim](#one-host-per-chat-the-claim) and of a session's lock (`host/registry.ts`).
 
 ### One host per chat (the claim)
 
@@ -189,7 +210,7 @@ The `terminal` is the process's `$HC_TERMINAL_ID`, or null outside Herdr.
 ## Records: client → host
 
 ```jsonc
-{"t":"hello","v":2,"token":"…","client":"mod"|"cli"|"test","deltas":true,"view":"…","openChat":true}   // optional: deltas (see Deltas), view (see v3.13), openChat (see below)
+{"t":"hello","v":2,"token":"…","client":"mod"|"cli"|"test","deltas":true,"view":"…"}   // optional: deltas (see Deltas), view (see v3.13)
 {"t":"req","id":"r1","op":"<op>", ...args}          // see Ops
 {"t":"ack"}                                        // WebSocket only: one per message read (see Transport)
 ```
@@ -198,7 +219,7 @@ The `terminal` is the process's `$HC_TERMINAL_ID`, or null outside Herdr.
 
 ```jsonc
 {"t":"welcome","v":2,"chat":"c-…","host":{"pid":1,"version":"0.3.0","build":"9b33f09757a7","startedAt":1793700000000}}   // build, startedAt: v3.5
-{"t":"refused","v":2,"reason":"…"}                  // instead of welcome: the client's `v` is too far from the host's (see Versions)
+{"t":"refused","v":2,"reason":"…"}                  // instead of welcome: the view's `v` isn't the host's (see Versions)
 {"t":"snapshot","seq":12,"state":ChatState,"items":Item[],"hasOlder":false}
 {"t":"patch","seq":13,"state":{…partial ChatState},"upsert":[Item…],"remove":["id"]}
 {"t":"res","id":"r1","ok":true,"data":…}            // or {"ok":false,"error":"text"}
@@ -207,7 +228,7 @@ The `terminal` is the process's `$HC_TERMINAL_ID`, or null outside Herdr.
 {"t":"bye","reason":"…"}
 ```
 
-- `open_chat` asks one connected mod that sent `openChat: true` to open a new tab in this chat's space.
+- `open_chat` asks one connected mod to open a new tab in this chat's space.
   Several Macs can show the same chat, but they share the tab, so only one should open it.
   The host chooses the new chat's ID. It then waits for that chat's host in the same registry and sends it the first message with `send` (`host/firstmessage.ts`).
   The tab's props never hold the message, so restoring the tab cannot send it again.
@@ -407,7 +428,7 @@ type ToolDetail =
 
 | op | args | data | notes |
 |---|---|---|---|
-| `open_chat` | `cwd` (absolute folder path), `text` | `{chat, disposition}` | Asks a mod to open the tab, waits for the new chat and sends it `text`. Fails if no connected mod supports it, or if the new chat doesn't take the message. If the client disconnects first, the host doesn't send the message. The `disposition` is the one of the new chat's `send` |
+| `open_chat` | `cwd` (absolute folder path), `text` | `{chat, disposition}` | Asks a mod to open the tab, waits for the new chat and sends it `text`. Fails if no mod is connected, or if the new chat doesn't take the message. If the client disconnects first, the host doesn't send the message. The `disposition` is the one of the new chat's `send` |
 | `start_proposal` | `item` | `{chat}` | v3.17: starts a proposed chat. Answers once a mod is asked for the tab; the item then says how the first message goes. Fails if the proposal has been started or dismissed, or if the tab can't open |
 | `dismiss_proposal` | `item` | `{}` | v3.17: fails if the proposal has been started or dismissed |
 | `send` | `text`, `images?: string[]` (abs paths), `mode?: "auto"\|"steer"\|"followUp"` | `{disposition: "started"\|"queued"\|"handled"\|"pending"}` | `auto`: steer while working, else prompt. `followUp` while working: held by the host until the run settles (v3.2). A leading `/name` that is a host built-in runs that built-in. Pi's prompt reply can come late or never (an extension command waiting on a dialog or `custom()`), so the host answers with Pi's `disposition` if it arrives within 1.5 s, else `pending`. Later failures arrive as a toast + notice |
@@ -752,7 +773,7 @@ Several Macs can show one chat, and each has a composer of its own.
 So `state.editorText` differs per client: the host (`host/editortext.ts`) gives each text to one chat view only, in its patches and snapshots.
 
 - **The chat view's id.** The mod sends `view` in its `hello`: an id that it makes when the chat opens, and keeps when it reconnects.
-  For a client that sends none, such as an older mod, each connection counts as a view of its own.
+  For a client that sends none, such as `inspect`, each connection counts as a view of its own.
 - **Who gets a text.** Unsent text goes to the view that sent the message.
   If that view isn't connected, the text goes to the connected view that sent the last request.
   Text from an extension goes to that view too.
@@ -776,7 +797,6 @@ So `state.editorText` differs per client: the host (`host/editortext.ts`) gives 
 - **The mod.** While nothing is typed and no run works, the composer shows the suggestion in grey, in place of its placeholder.
   Tab puts it into the composer.
   Once the person has typed into the composer, the suggestion doesn't show again in that chat view.
-  An older host has no `suggestion`, and the composer shows its placeholder as before.
 
 ## v3.15: a closing question (additive)
 
@@ -792,7 +812,6 @@ So `state.editorText` differs per client: the host (`host/editortext.ts`) gives 
   A click sends the answer with `send`, as a typed message, and leaves the composer's text as it is.
   While the buttons show, the composer doesn't show the `suggestion`.
   The extension `pi-chat-suggestions.ts` asks for none after such a run.
-  An older host has no `closingQuestion`, and the chat shows no buttons.
 
 ## v3.16: jumping to any turn (additive)
 
@@ -819,9 +838,6 @@ So `state.editorText` differs per client: the host (`host/editortext.ts`) gives 
   Once the page reaches the newest items, the two become one list.
 - **After a lost connection**, the snapshot of the same host process has ids that the mod knows.
   The mod then keeps the earlier items it has, so the person keeps their place.
-- **An older host** has no `turns`, and the mod says that the jump failed.
-  It shows no minimap.
-  It can still go to prompts that are loaded.
 
 ## v3.17: a chat that the agent proposes (additive)
 
@@ -851,7 +867,6 @@ So `state.editorText` differs per client: the host (`host/editortext.ts`) gives 
   A call may also wait for the calls before it.
   Calls from the session's history have no `startedAt`.
 - **The mod** counts the seconds of a running call from `startedAt`, and names the call that started last if several run.
-- **An older host** doesn't send it, and the mod takes `ts`.
 
 ## v3.19: a subagent's conversation (additive)
 
@@ -893,16 +908,12 @@ A chat view can show the conversation of a subagent in place of the chat's own.
   If that happens later, the conversation ends with a notice that says so.
 - **A subagent that has ended** stays open, and leaves the list.
   The host remembers it until it stops, so that a client can open it again after a lost connection.
-- **Older versions.** A mod without this version ignores `opens` and shows the list as before.
-  An older host sends no `opens`, and its lines can't be clicked.
 
 ## v3.20: the summary behind a notice (additive)
 
 - **`summary`** on a notice item is what the agent wrote in place of messages that it no longer sees, as Markdown.
   The notice of a finished compaction has one, and so has "Continued from another branch.", if pi wrote a summary of the branch.
 - **The mod** shows it once the person clicks the notice, and hides it on another click.
-- **Older versions.** An older host doesn't send it, and the notice then has nothing to open.
-  An older mod ignores it.
 
 ## v3.21: an answer that closes the chat (additive)
 
@@ -913,5 +924,3 @@ A chat view can show the conversation of a subagent in place of the chat's own.
   If the tab also holds panes besides the chat's and its host's, the mod closes only the chat's pane with `pane.close`.
   The host then ends, as it does when the person closes the chat by hand.
   The mod doesn't pass `confirmed`, so Herdr asks first if the tab is the last one in its space.
-- **Older versions.** An older host doesn't send it.
-  An older mod sends the answer as a message, as for any other answer.

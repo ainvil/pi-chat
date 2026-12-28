@@ -134,9 +134,20 @@ test("subagents-processes extension: the chat lists a subagent that waits for a 
   await shows({ subagents: ["Explore · Find the session lock"] });
 });
 
+/** The registry of a chat, in which its host notes when the person sent a message. */
+function registryOf(t: TestContext) {
+  const stateDir = mkdtempSync(join(tmpdir(), "pi-chat-registry-"));
+  t.after(() => rmSync(stateDir, { recursive: true }));
+  const personSentAt = (lastMessageAt: number) => writeRegistry(stateDir, {
+    v: 1, chat: "c-a", pid: null, port: null, wsPort: null, token: "", cwd: stateDir, sessionFile: null, terminal: null, agentVersion: null, lastMessageAt,
+  });
+  return { env: { PI_CHAT_ID: "c-a", PI_CHAT_STATE_DIR: stateDir }, personSentAt };
+}
+
 test("subagents-processes extension: the chat lists failed subagents first, with the reason, until the person sends a message", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
-  const { events, start, message, shows } = await load(t);
+  const { env, personSentAt } = registryOf(t);
+  const { events, start, message, shows } = await load(t, env);
   const { subagent } = fakePiSubagents(events);
   start();
   const failed = { ...explore, error: "\n429 Too many requests\nretry-after: 60" };
@@ -149,6 +160,7 @@ test("subagents-processes extension: the chat lists failed subagents first, with
   message("extension");
   await shows({ subagents: ["Plan · Plan the fix · failed: reached its turn limit", "Explore · Find the session lock · failed: 429 Too many requests"] });
   t.mock.timers.tick(1);
+  personSentAt(Date.now());
   message("rpc");
   await shows({});
   // The same subagent is resumed, and fails again.
@@ -161,12 +173,8 @@ test("subagents-processes extension: the chat lists failed subagents first, with
 
 test("subagents-processes extension: a failed subagent stays in the list while Pi gets a message, until the host says that the person sent one", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
-  const stateDir = mkdtempSync(join(tmpdir(), "pi-chat-registry-"));
-  t.after(() => rmSync(stateDir, { recursive: true }));
-  const personSentAt = (lastMessageAt: number) => writeRegistry(stateDir, {
-    v: 1, chat: "c-a", pid: null, port: null, wsPort: null, token: "", cwd: stateDir, sessionFile: null, terminal: null, agentVersion: null, lastMessageAt,
-  });
-  const { events, start, message, shows } = await load(t, { PI_CHAT_ID: "c-a", PI_CHAT_STATE_DIR: stateDir });
+  const { env, personSentAt } = registryOf(t);
+  const { events, start, message, shows } = await load(t, env);
   const { subagent } = fakePiSubagents(events);
   start();
   personSentAt(900); // a follow-up, which the host holds

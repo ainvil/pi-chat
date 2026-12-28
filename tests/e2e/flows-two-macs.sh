@@ -188,29 +188,6 @@ PY
   expect same_items "A shows what it missed" 15
   [ "$(srv_hosts "$CHAT")" = 1 ] && ok "the chat still has one host" || fail "$(srv_hosts "$CHAT") hosts for the chat"
 
-  step "two-macs: A installs a host with a newer protocol version: B's chat works, and says that B has the older one"
-  NEW="$BASE_A/host-new"
-  mkdir -p "$NEW"; cp -R "$REPO/bin" "$REPO/host" "$REPO/package.json" "$NEW/"; ln -sfn "$REPO/node_modules" "$NEW/node_modules"
-  V=$(sed -nE 's/^export const PROTOCOL_VERSION = ([0-9]+);$/\1/p' "$REPO/host/server.ts")
-  # Raises the version in file $1 (constant $2) by one.
-  bump() { grep -q "^export const $2 = $V;" "$1" || fail "$1 has no $2 = $V"; sed "s/^export const $2 = $V;/export const $2 = $((V + 1));/" "$1" >"$1.new" && mv "$1.new" "$1"; }
-  bump "$NEW/host/server.ts" PROTOCOL_VERSION
-  python3 - "$SRV_STATE/config.json" "$NEW/bin/herdr-chat-host" <<'PY'
-import json, sys
-c = json.load(open(sys.argv[1])); c["host"] = sys.argv[2]; json.dump(c, open(sys.argv[1], "w"), indent=1)
-PY
-  mac a; PID=$(srv_reg "$CHAT" pid)
-  bump "$HERDR_APP_HOME/mods/pi-chat/.views/checkout/connection.js" PROTOCOL
-  echo "// reload" >>"$HERDR_APP_HOME/mods/pi-chat/main.js"
-  expect '[[ "$(d "d[\"connection\"][\"gap\"]")" == "The host on box runs an older pi-chat"* ]]' "A's new mod says that the host is older" 30
-  show; cmd click:protocol:restart
-  expect '[ "$(srv_reg "$CHAT" pid)" != "$PID" ] && connected && [ "$(d "d[\"connection\"][\"gap\"]")" = null ]' "A's chat restarted on the new host" 40
-  mac b
-  expect 'connected && [[ "$(d "d[\"connection\"][\"gap\"]")" == "This computer runs an older pi-chat than the host on box. The chat works."* ]]' "B's chat says that this Mac has the older version" 40
-  say "B on the new host"
-  both '[ "$(phase)" = idle ] && [[ "$(users)" == *"B on the new host\"]" ]]' "B's message reached the new host" 15
-  [ "$(srv_hosts "$CHAT")" = 1 ] && ok "the chat still has one host" || fail "$(srv_hosts "$CHAT") hosts for the chat"
-
   step "two-macs: pi has a session open in a terminal on the server: a chat doesn't open it"
   # The session of a chat that has been closed, in a pi with our lock extension.
   mac b; open_on_server third; show_on_both

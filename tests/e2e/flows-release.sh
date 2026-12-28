@@ -26,12 +26,16 @@ PY
   hc machine add box >>"$LOG" 2>&1 || fail "hc machine add box (through fake-ssh.mjs)"
   open_server_space && ok "the app opens a space on the server" || fail "the app opens a space on the server"
   SRV_T=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["terminal"])' "$BASE/server-space.json")
-  before=$(dumped_chats)
-  do_ pane.focus --terminal "$SRV_T"; sleep 0.4; keys shift
-  do_ mod.open --name new-pi-chat
-  expect '[ "$(dumped_chats)" != "$before" ]' "New pi chat opened a chat tab in the server's space" 15
-  CHAT=$(comm -13 <(echo "$before") <(dumped_chats) | head -1)
-  ready
+  open_box_chat() {
+    before=$(dumped_chats)
+    do_ pane.focus --terminal "$SRV_T"; sleep 0.4; keys shift
+    do_ mod.open --name new-pi-chat
+    expect '[ "$(dumped_chats)" != "$before" ]' "New pi chat opened a chat tab in the server's space" 15
+    CHAT=$(comm -13 <(echo "$before") <(dumped_chats) | head -1)
+    ready
+  }
+  show_tab() { do_ tab.select --id "$(d 'd["place"]["tab"]')"; sleep 0.5; }
+  open_box_chat
   expect '[ "$(release "[\"release\"][\"version\"]")" = 9.9.9 ]' "the chat found the newest release, 9.9.9" 15
   [ "$(release '["offer"]')" = null ] && ok "an older release isn't offered" || fail "offered: $(release)"
 
@@ -56,6 +60,15 @@ PY
   connected && [ "$(srv_reg "$CHAT" pid)" = "$PID" ] && ok "the chat goes on with its host" || fail "the chat after a failed install: $(d 'd["connection"]')"
   shot release-2-failed 0.5
 
+  step "release: another chat is open on the server"
+  UPDATED=$CHAT
+  open_box_chat
+  OTHER=$CHAT
+  send_text "quick: hello from the other chat"
+  expect '[ "$(phase)" = idle ] && [ "$(count_kind assistant)" -ge 1 ]' "a conversation" 40
+  OTHER_PID=$(srv_reg "$OTHER" pid); OTHER_SESSION=$(srv_reg "$OTHER" sessionFile); OTHER_USERS=$(count_kind user)
+  CHAT=$UPDATED; show_tab
+
   step "release: a click installs 9.9.9, and the chat comes back on the new host"
   # The archive of the release (bin/pack), with one changed line in the host and in the chat's code.
   TREE=$(release_tree 9.9.9)
@@ -73,5 +86,19 @@ PY
   expect '[ "$(count_kind user)" = "$USERS" ] && [ "$(phase)" = idle ]' "the conversation is still there" 15
   [ "$(release '["offer"]')" = null ] && ok "nothing more to offer" || fail "offered: $(release)"
   shot release-4-updated 0.5
-  do_ tab.close --id "$(d 'd["place"]["tab"]')"
+  [ "$(d 'd["release"]')" = 9.9.9 ] && ok "with the view of 9.9.9" || fail "the view: $(d 'd["release"]')"
+
+  step "release: the other chat goes on with its old release until its restart"
+  CHAT=$OTHER; show_tab
+  expect 'connected && [ "$(d "d[\"update\"][\"outdated\"]")" = true ]' "it offers a restart" 15
+  [ "$(srv_reg "$OTHER" pid)" = "$OTHER_PID" ] && [ "$(d 'd["release"]')" = checkout ] && ok "it has its old host and its old view" || fail "pid $OTHER_PID -> $(srv_reg "$OTHER" pid), view $(d 'd["release"]')"
+  ready
+  send_text "quick: still on the old release"
+  expect '[ "$(phase)" = idle ] && [ "$(count_kind user)" = $((OTHER_USERS + 1)) ] && [ "$(count_kind assistant)" -ge 2 ]' "pi answers there" 40
+  shot release-5-other 0.5
+  cmd click:update:restart
+  expect '[ -n "$(srv_reg "$OTHER" pid)" ] && [ "$(srv_reg "$OTHER" pid)" != "$OTHER_PID" ] && connected && [ "$(d "d[\"release\"]")" = 9.9.9 ]' "after the restart, it has the host and the view of 9.9.9" 40
+  [ "$(srv_reg "$OTHER" sessionFile)" = "$OTHER_SESSION" ] && ok "the same session" || fail "the session changed: $(srv_reg "$OTHER" sessionFile)"
+  expect '[ "$(count_kind user)" = $((OTHER_USERS + 1)) ]' "the conversation is still there" 15
+  for c in "$UPDATED" "$OTHER"; do do_ tab.close --id "$(dbg "$c" 'd["place"]["tab"]')"; done
 fi

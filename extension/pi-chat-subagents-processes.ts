@@ -66,15 +66,13 @@ function stillRuns(pid: number): boolean {
 /**
  * When the person sent their last message, as the chat's host wrote it in the chat's registry (host/registry.ts).
  * Pi can't tell: it gets a queued message only when the host sends it, and gets other senders' messages in the same way.
- * It is undefined in a chat of herdr-chat, or of a pi-chat whose host doesn't write it yet.
  */
-function lastMessageAt(): number | undefined {
+function lastMessageAt(): number {
   const { PI_CHAT_ID: chat, PI_CHAT_STATE_DIR: stateDir } = process.env;
-  if (!chat || !stateDir) return undefined;
   try {
-    return JSON.parse(readFileSync(join(stateDir, "chats", `${chat}.json`), "utf8")).lastMessageAt;
+    return JSON.parse(readFileSync(join(stateDir!, "chats", `${chat}.json`), "utf8")).lastMessageAt;
   } catch {
-    return undefined;
+    return 0; // the entry was removed, and the host writes it again within seconds
   }
 }
 
@@ -91,7 +89,6 @@ export default function piChatSubagentsProcesses(pi: ExtensionAPI) {
     ui?.setStatus(SUBAGENTS_KEY, data.length ? JSON.stringify(data) : undefined);
   };
 
-  let lastInputAt = 0; // when Pi last got a message, for a host that doesn't say when the person sent theirs
   let nextList: NodeJS.Timeout | undefined;
   const askForSubagents = () => pi.events.emit("subagents:rpc:list", { requestId: "pi-chat" });
   pi.events.on("subagents:rpc:list:reply:pi-chat", (reply) => {
@@ -99,7 +96,7 @@ export default function piChatSubagentsProcesses(pi: ExtensionAPI) {
     // A subagent with a parentAgentId or a workflowId reports to the subagent or workflow that started it, and not to the chat's session.
     const own = agents.filter((a) => !a.parentAgentId && !a.workflowId);
     // A resumed subagent keeps its ID, so the time tells a new failure from one that the person's message took off the list.
-    const since = lastMessageAt() ?? lastInputAt;
+    const since = lastMessageAt();
     const failed = own.filter((a) => hasFailed(a) && a.completedAt! > since);
     const active = own.filter((a) => a.status === "running" || a.status === "queued");
     // The failed ones come first, because a closed widget shows only its first line.
@@ -136,7 +133,6 @@ export default function piChatSubagentsProcesses(pi: ExtensionAPI) {
   pi.on("tool_execution_end", askForSubagents);
   pi.on("input", (event) => {
     if (event.source === "extension") return; // the message isn't the person's
-    lastInputAt = Date.now();
     askForSubagents();
   });
   for (const change of ["started", "settled"]) pi.events.on(`subagents:workflow_${change}`, askForWorkflows);
