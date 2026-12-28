@@ -122,6 +122,7 @@ test("installs the newest release on the server and in the app, without git or n
   assert.equal(config().version, VERSION);
   assert.equal(JSON.parse(execFileSync(config().host, ["build"], { encoding: "utf8", env: { ...process.env, HERDR_CHAT_NODE: process.execPath } })).build, config().build);
   assert.deepEqual(readdirSync(at("app/mods")).sort(), ["new-pi-chat", "pi-chat"]);
+  assert.equal(readFileSync(at("app/mods/pi-chat/VERSION"), "utf8").trim(), VERSION);
   assert.ok(existsSync(at("server/.pi/agent/extensions/pi-chat-subagents-processes.ts")));
   assert.ok(existsSync(at("server/.pi/agent/extensions/pi-chat-suggestions.ts")));
   assert.ok(existsSync(at("server/.pi/agent/extensions/pi-chat-ask-user.ts")));
@@ -129,6 +130,24 @@ test("installs the newest release on the server and in the app, without git or n
   assert.match(readFileSync(at("pi.log"), "utf8"), /^install .*herdr-chat-lock\.ts$/m);
   assert.ok(!existsSync(at("tools.log")), "the install ran git or npm");
   assert.deepEqual(readdirSync(at("tmp")), [], "the download is gone");
+});
+
+test("config.json keeps the options --node and --pi, and only those that were given", async () => {
+  assert.equal((await install(...server)).code, 0);
+  assert.deepEqual(config().installOptions, server.slice(0, 4));
+
+  // Without options, the script finds node and pi in a login shell.
+  script("login-shell", `case "$2" in *node) echo "${process.execPath}" ;; *pi) echo "${at("bin/pi")}" ;; esac`);
+  const { SHELL } = process.env;
+  process.env.SHELL = at("bin/login-shell");
+  try {
+    const { code, out } = await install("box");
+    assert.equal(code, 0, out);
+  } finally {
+    if (SHELL === undefined) delete process.env.SHELL;
+    else process.env.SHELL = SHELL;
+  }
+  assert.equal(config().installOptions, undefined);
 });
 
 test("the icons for pull requests join the user's programs.json, and a second install changes nothing", async () => {
@@ -220,6 +239,7 @@ test("--main in an older checkout installs main with main's own script", async (
   assert.equal(config().version, undefined);
   assert.match(config().host, /\/installs\/main-\d+\/bin\/herdr-chat-host$/);
   assert.ok(existsSync(at("server/.pi/agent/extensions/later.ts")));
+  assert.deepEqual(config().installOptions, server.slice(0, 4));
   assert.deepEqual(readdirSync(at("tmp")), [], "the build is gone");
 });
 

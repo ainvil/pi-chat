@@ -219,9 +219,11 @@ It runs on the Mac, from a checkout or from the archive of a release, and does t
    The chat names the update by `version`.
    The script takes it from the file `VERSION`, because `package.json` doesn't have it.
    For `main`, it leaves `version` out, and the chat calls the update "the new pi-chat".
+   If the script was given `--node` or `--pi`, it writes these options as `installOptions`, so that a chat updates pi-chat with the same ones.
    The script writes `config.json` after the earlier steps, so an install that fails leaves the chats on the previous install.
 7. It removes the earlier installs that no running process names in its command line.
 8. It copies `herdr-app/mods/chat/` to `mods/pi-chat/` in the app home, and `herdr-app/mods/new-chat/` to `mods/new-pi-chat/`, with [`bin/copy-mods`](../../bin/copy-mods).
+   It also copies the file `VERSION` to `mods/pi-chat/`, because the mods on the Mac can be older than the host on the server.
    The app home is `$HERDR_APP_HOME`, else `~/.config/herdr-app`.
    Herdr names a mod after its folder.
    The command palette lists "New pi chat", so the script does not bind a key.
@@ -230,9 +232,31 @@ It runs on the Mac, from a checkout or from the archive of a release, and does t
    An entry that is there already stays as it is.
    If the file isn't valid JSON, the script leaves it alone and says so.
 
+### An update from the chat
+
+A chat on a server looks for a new release, offers it and installs it ([`releases.js`](../../herdr-app/mods/chat/releases.js)):
+
+1. Once a day for all chats together, a chat asks GitHub's API for the newest release.
+   After a look that failed, it asks again an hour later.
+2. The chat offers the release if it is newer than the `version` in the server's `config.json`, or than the mods on the Mac.
+   A build of `main` has no `version`.
+   For such a build, the chat compares the date of the release's commit with `installedAt`.
+   The date of the release itself doesn't work, because the tests on macOS run between the commit and the release.
+3. A click, or the setting `"updates": "auto"`, downloads the `install.sh` of that release and runs it on the Mac.
+   Before that, it reads the server's `config.json` again, because another Mac may have installed a newer pi-chat meanwhile.
+   The app reloads the mods while the installer runs, so the installer runs in the background and writes to `data/pi-chat/install.log`.
+   Its last line says how the install ended.
+4. Two shared values of the app outlive the reload: `pi-chat.release` has what the last look found, and `pi-chat.install` has the install under way and how the last one ended for each server.
+   They also make sure that only one install runs at a time, and that `auto` tries each release once.
+5. After the install, the chat whose button was clicked restarts on the new host, as [`update.js`](../../herdr-app/mods/chat/update.js) does for the button "Restart".
+   The other chats offer the restart.
+
+The variables `PI_CHAT_API`, `PI_CHAT_RAW` and `PI_CHAT_RELEASES` name other addresses in place of GitHub's.
+The app tests set them to a folder ([`tests/e2e/lib.sh`](../../tests/e2e/lib.sh)).
+
 The app tests install the mods with `bin/copy-mods` too, from the function `install_mods` in [`tests/e2e/lib.sh`](../../tests/e2e/lib.sh).
 They write `mods/pi-chat/config.json` themselves, with this checkout's `bin/herdr-chat-host`, because they test the code as it is.
 The mod reads that file for a chat on the Mac.
-The flows `remote` and `two-macs` write the server's `config.json` for a second private herdr-core session that takes the place of a server ([`tests/e2e/server.sh`](../../tests/e2e/server.sh)).
+The flows `remote`, `two-macs` and `release` write the server's `config.json` for a second private herdr-core session that takes the place of a server ([`tests/e2e/server.sh`](../../tests/e2e/server.sh)).
 The flow `two-macs` also starts a second private app, which takes the place of a second Mac ([`tests/e2e/flows-two-macs.sh`](../../tests/e2e/flows-two-macs.sh)).
 [`tests/e2e/run.sh`](../../tests/e2e/run.sh) binds a key to `mod.open:new-pi-chat`.

@@ -59,8 +59,21 @@ The script `bin/install` does this:
 The command palette then lists "New pi chat".
 The script doesn't change the chat's `settings.json` or Herdr's `keys.json`.
 
-To update, run the same command again.
-An open chat keeps running the host that it started with, and offers a restart, which keeps the conversation.
+### Updates
+
+A chat on a server looks for a new release once a day.
+If there is one, a bar in the chat says so, with the button "Update".
+A click installs the release on the Mac and on the chat's server, with the `--node` and `--pi` of your last install.
+Once pi is done, the chat restarts on the new version and keeps its conversation.
+If the install fails, the bar shows the installer's message, and the chat goes on with the version that it has.
+
+If you use several servers, each one gets its update from a chat on that server.
+If you installed `main`, a chat offers a release only if its commit is later than your install.
+
+The key `updates` in the [settings](#configuration) on the Mac changes this: with `"auto"`, a chat installs a new release without asking, and with `"off"`, it doesn't look for one.
+
+You can also run the install command again.
+Any other open chat keeps running the host that it started with, and offers a restart, which keeps the conversation.
 
 ## A chat on a server
 
@@ -131,7 +144,8 @@ Every key is optional:
   "lineHeight": 24,
   "columnWidth": 720,
   "suggestions": "openai/gpt-6.1-terra",
-  "autocorrect": false
+  "autocorrect": false,
+  "updates": "notify"
 }
 ```
 
@@ -147,11 +161,13 @@ Every key is optional:
 | `columnWidth` | The largest width of the conversation in px, with its padding, from 400 to 2000. The default is 720. |
 | `suggestions` | A model, as `provider/id`. After a run that ends with a reply, the chat sends your last message and the reply to that model. The model suggests the prompt that you are likely to send next, and the empty composer shows it in grey. Tab puts it into the composer. Each suggestion costs a call to that model, so without this key the chat doesn't suggest prompts. |
 | `autocorrect` | The composer corrects a misspelled word when you end it, and Backspace right after the correction puts back what you typed. With `false`, the composer doesn't correct words. |
+| `updates` | What a chat on a server does about a [new release](#updates) of pi-chat. With `"notify"`, the default, it offers the release. With `"auto"`, it installs the release without asking, and open chats still ask before they restart. With `"off"`, it doesn't look for releases. |
 
 A change applies to the chats that you open or restart after it.
 
-The last three keys are about your screen, not about a server.
+The keys `textSize`, `lineHeight` and `columnWidth` are about your screen, not about a server.
 So the chat always reads them from the settings on the Mac, also for a chat on a server, and all open chats take them once one chat has read them.
+The chat reads `updates` from the settings on the Mac too.
 If a value is not a number or is out of range, the chat uses the default.
 
 The chat's keys, and how to change them, are in [herdr-app/mods/chat/KEYS.md](herdr-app/mods/chat/KEYS.md).

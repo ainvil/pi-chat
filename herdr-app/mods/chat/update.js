@@ -4,6 +4,7 @@
 // (config.json) and, once the person asks (its bar, /reload), restarts its host
 // on the same session as soon as the chat is quiet.
 // One try per install build: a host that comes back on another build is left.
+// Before that, releases.js offers a new release and installs it.
 //
 // The view (main.js) owns one Updater and calls it from its tick, its welcome,
 // /reload, the bar's button, its banner and its debug dump; replaceHost does
@@ -11,6 +12,7 @@
 
 import { terminals } from "herdr";
 import { readConfig } from "./connection.js";
+import { Releases } from "./releases.js";
 
 /**
  * Older than the install: other code, and started before the install (a host
@@ -35,10 +37,11 @@ export function quiet(s, hostAddress) {
 }
 
 export class Updater {
-  /** The view's log, and a function that gives the chat's machine (null: this computer), whose install counts. */
-  constructor({ log, machine = () => null }) {
+  /** The view's log, its chat, and a function that gives the chat's machine (null: this computer), whose install counts. */
+  constructor({ log, chat = null, machine = () => null }) {
     this.log = log;
     this.machine = machine;
+    this.releases = new Releases({ log, chat, machine });
     this.cfg = null; // config.json as of the last welcome
     this.wanted = false; // the person asked for this chat (its bar, /reload)
     this.triedFor = null; // the install build a restart was tried for
@@ -46,7 +49,27 @@ export class Updater {
   }
 
   async load() {
+    await this.releases.load();
     this.cfg = await readConfig(this.machine());
+  }
+
+  /** Looks for a release and follows an install (releases.js). After an install, the chat reads config.json again. */
+  tick(welcome, cx) {
+    if (this.releases.tick(this.cfg, cx)) {
+      cx.spawn(async (cx) => {
+        await this.load();
+        cx.notify();
+      });
+    }
+    if (this.releases.asked(this.cfg)) {
+      if (this.canRestart(welcome)) this.wanted = true;
+      else this.releases.used();
+    }
+  }
+
+  /** The person clicked the button for a release. */
+  install(cx) {
+    this.releases.install(this.cfg, this.releases.chat, cx);
   }
 
   /** The one rule: this chat can restart onto the install. */
@@ -72,6 +95,7 @@ export class Updater {
     if (!this.wanted || !quiet(state, host.address)) return false;
     this.log(`host ${host.address} runs ${welcome.host.build}, the install ${this.cfg.build}: restarting it`);
     this.triedFor = this.cfg.build;
+    this.releases.used();
     this.updatingTo = this.label();
     return true;
   }
@@ -90,15 +114,20 @@ export class Updater {
     return `Restarted on ${to}`;
   }
 
-  /** The bar: {text, button} or null. */
+  /** The bar: {text, button, failed} or null. The button is [id, label, control], or null. */
   bar(welcome) {
-    if (!this.canRestart(welcome)) return null;
-    if (this.wanted) return { text: `${this.label()}: this chat restarts when Pi is done. The conversation stays.`, button: false };
-    return { text: `${this.label()} is installed. This chat still runs the version from before. Restart it to update; the conversation stays.`, button: true };
+    const progress = this.releases.progress();
+    if (progress) return progress;
+    if (!this.canRestart(welcome)) {
+      const release = this.releases.bar(this.cfg);
+      return release && { ...release, button: release.button && ["update-install", release.button, "update:install"] };
+    }
+    if (this.wanted) return { text: `${this.label()}: this chat restarts when Pi is done. The conversation stays.`, button: null };
+    return { text: `${this.label()} is installed. This chat still runs the version from before. Restart it to update; the conversation stays.`, button: ["update-restart", "Restart", "update:restart"] };
   }
 
   dump(welcome) {
     return { outdated: older(welcome?.host, this.cfg), canRestart: this.canRestart(welcome), wanted: this.wanted, triedFor: this.triedFor,
-      hostBuild: welcome?.host?.build ?? null, build: this.cfg?.build ?? null };
+      hostBuild: welcome?.host?.build ?? null, build: this.cfg?.build ?? null, releases: this.releases.dump(this.cfg) };
   }
 }

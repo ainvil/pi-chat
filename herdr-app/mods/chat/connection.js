@@ -41,6 +41,8 @@ export const configPath = (machine = null) => (machine ? `${SERVER_STATE}/config
 export async function readConfig(machine = null) {
   const cfg = await readJson(configPath(machine), machine);
   const mine = await readJson(settingsPath(machine), machine);
+  // The setting `updates` is about this computer too, so it always comes from its own settings.json.
+  const { updates } = machine ? await readJson(settingsPath()) : mine;
   const list = (v) => (Array.isArray(v) ? v.map(String) : typeof v === "string" && v ? [v] : null);
   const a = mine.pi && typeof mine.pi === "object" ? mine.pi : {};
   const pi = {
@@ -53,7 +55,8 @@ export async function readConfig(machine = null) {
   // With `"suggestions": "<provider>/<model>"` the chat suggests the next prompt, which that model writes (extension/pi-chat-suggestions.ts).
   // With `"autocorrect": false` the composer leaves typos alone.
   const suggestions = typeof mine.suggestions === "string" && mine.suggestions.trim() ? mine.suggestions.trim() : null;
-  return { host: cfg.host ?? null, node: cfg.node ?? null, version: cfg.version ?? null, build: cfg.build ?? null, installedAt: cfg.installedAt ?? null, showCost: mine.cost !== false, suggestions, autocorrect: mine.autocorrect !== false, pi };
+  return { host: cfg.host ?? null, node: cfg.node ?? null, version: cfg.version ?? null, build: cfg.build ?? null, installedAt: cfg.installedAt ?? null, showCost: mine.cost !== false, suggestions, autocorrect: mine.autocorrect !== false,
+    updates: ["auto", "off"].includes(updates) ? updates : "notify", installOptions: list(cfg.installOptions) ?? [], pi };
 }
 
 /**

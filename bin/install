@@ -32,12 +32,13 @@ die() {
 MAIN=
 NODE=
 PI=
+OPTIONS=()
 SERVER=
 while [ $# -gt 0 ]; do
   case "$1" in
     --main) MAIN=1 ;;
-    --node) NODE=${2:?--node needs a path}; shift ;;
-    --pi) PI=${2:?--pi needs a path}; shift ;;
+    --node) NODE=${2:?--node needs a path}; OPTIONS+=(--node "$NODE"); shift ;;
+    --pi) PI=${2:?--pi needs a path}; OPTIONS+=(--pi "$PI"); shift ;;
     -h | --help) usage; exit 0 ;;
     -*) usage >&2; exit 2 ;;
     *) [ -z "$SERVER" ] || { usage >&2; exit 2; }; SERVER=$1 ;;
@@ -74,11 +75,8 @@ if [ ! -f "$REPO/VERSION" ]; then
   (cd "$TREE" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund >"$WORK/npm.log" 2>&1) ||
     { cat "$WORK/npm.log" >&2; die "npm ci failed. Nothing was changed."; }
   echo "$VERSION" >"$TREE/VERSION"
-  args=("$SERVER")
-  [ -z "$NODE" ] || args+=(--node "$NODE")
-  [ -z "$PI" ] || args+=(--pi "$PI")
-  # (Without exec, so that the trap still removes the build.)
-  "$TREE/bin/install" "${args[@]}"
+  # (Without exec, so that the trap still removes the build. In bash 3.2, an empty array counts as unset.)
+  "$TREE/bin/install" "$SERVER" ${OPTIONS[@]+"${OPTIONS[@]}"}
   exit
 fi
 
@@ -184,6 +182,8 @@ STAGE=".local/share/pi-chat/installs/.new-$STAMP"
 COPYFILE_DISABLE=1 tar -C "$REPO" -cf - bin host extension package.json node_modules |
   "$SSH" "$SERVER" "mkdir -p $STAGE && tar -xf - -C $STAGE" || die "Copying the host to $SERVER failed. Nothing was changed."
 
+options=
+for o in ${OPTIONS[@]+"${OPTIONS[@]}"}; do options+=" $(quote "$o")"; done
 "$SSH" "$SERVER" sh -s <<EOF || die "The install on $SERVER failed. The chats keep the previous install."
 set -e
 node=$(quote "$NODE")
@@ -209,16 +209,18 @@ done
 
 # The file config.json holds the build of the host as it runs here, and the time on this computer.
 # A chat compares both with what its host reports (herdr-app/mods/chat/update.js).
+# The options --node and --pi are there too, so that a chat installs a new release with them (herdr-app/mods/chat/releases.js).
 mkdir -p "\$HOME/.local/state/pi-chat"
 HERDR_CHAT_NODE="\$node" "\$node" -e '
 const fs = require("fs");
-const [file, host, node, pi, version] = process.argv.slice(1);
+const [file, host, node, pi, version, ...installOptions] = process.argv.slice(1);
 const { build } = JSON.parse(require("child_process").execFileSync(host, ["build"], { encoding: "utf8" }));
 const cfg = { host, node, pi, build, installedAt: Date.now() };
 if (version) cfg.version = version;
+if (installOptions.length) cfg.installOptions = installOptions;
 fs.writeFileSync(file + ".new", JSON.stringify(cfg, null, 1) + "\n");
 fs.renameSync(file + ".new", file);' \
-  "\$HOME/.local/state/pi-chat/config.json" "\$new/bin/herdr-chat-host" "\$node" "\$pi" "\$version" </dev/null
+  "\$HOME/.local/state/pi-chat/config.json" "\$new/bin/herdr-chat-host" "\$node" "\$pi" "\$version"$options </dev/null
 
 # The earlier installs go, except those that a running host still uses.
 # Folders younger than an hour stay too, because another install may be writing them now.
@@ -234,6 +236,8 @@ EOF
 
 # --- this computer -----------------------------------------------------------------------------------------------
 "$REPO/bin/copy-mods" "$REPO" "$APP_HOME"
+# The version of the mods, which a chat compares with the newest release (herdr-app/mods/chat/releases.js).
+cp "$REPO/VERSION" "$APP_HOME/mods/pi-chat/VERSION"
 
 # The icons for the state of a chat's pull request.
 # The server's Node adds them to the app's table of programs, because this computer may have none.
