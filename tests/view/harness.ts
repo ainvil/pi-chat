@@ -99,7 +99,7 @@ export class Host {
   v: number = PROTOCOL;
   /** Whether it refuses a client too far from its version; hosts from before version checks don't. */
   checksVersion = true;
-  pid = 4242;
+  pid: number | null = 4242;
   startedAt = 1_000;
   port = 4100;
   connections = 0;

@@ -15,7 +15,7 @@ block = dict(json.load(open(f"{scen}/dialogs.json"))["prompts"][0], match="^clea
 untimed = json.loads(json.dumps(dict(block, match="^answer the dialogs")))
 for step in untimed["steps"]:
     step.get("dialog", {}).pop("timeout", None)
-working = {"match": "^keep working", "steps": [
+working = {"match": "^keep working", "once": False, "steps": [
     {"assistant": {"text": "Started on the migration."}},
     {"wait": 8000},
     {"assistant": {"text": "Finished the migration while you were away."}}]}
@@ -277,6 +277,19 @@ PY
   do_ pi-chat.termbar:done
   expect '! srv_live "$TUI"' "Done ends the terminal" 10
   expect '[ "$(d "d[\"handoff\"]")" = null ] && [ "$(phase)" = idle ] && ! overlay_open layout' "back, Pi restarted, the dialog gone" 20
+
+  step "remote: the server's herdr-core restarts while pi works: the chat goes on without a click"
+  # (After the checks of the diagram: these messages push it out of view.)
+  HOST_T=$(host_now); PID=$(srv_reg "$CHAT" pid)
+  send_text "keep working"
+  expect '[ "$(phase)" = working ]' "pi on the server works" 10
+  srv hc server stop >>"$LOG" 2>&1
+  srv hc server start >>"$LOG" 2>&1
+  expect '[ -n "$(srv_reg "$CHAT" pid)" ] && [ "$(srv_reg "$CHAT" pid)" != "$PID" ]' "herdr-core started the host again" 30
+  expect 'connected && [ "$(phase)" = idle ]' "the chat connects to it by itself, and pi is idle" 90
+  host_listed
+  [ "$(host_now)" = "$HOST_T" ] && srv_live "$HOST_T" && ok "in the same terminal ($HOST_T)" || fail "host $(host_now), before $HOST_T"
+  shot remote-6-restarted 0.3
 
   step "remote: closing only the chat's pane ends its host on the server, and the tab stays with its other pane"
   CHAT1=$CHAT

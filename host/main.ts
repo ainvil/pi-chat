@@ -18,6 +18,7 @@ import type { Args } from "./args.ts";
 import { PaneWatch } from "./panewatch.ts";
 import { hostBuild } from "./build.ts";
 import { PullRequestWatch } from "./pullrequest.ts";
+import { resumeCommand, resumeReport, takeToken } from "./resume.ts";
 
 const USAGE = `herdr-chat-host serve   --chat <id> --cwd <dir> --state-dir <dir> [--session <file>] [--app-home <dir>] [--pi <cmd>] [-- <pi args>]
   (--app-home: the Herdr app's home; once its chat's pane is gone, the host asks that app to close its hidden pane and exits.
@@ -46,6 +47,7 @@ function defaultStateDir(): string {
 }
 
 async function serve(a: Args): Promise<void> {
+  const resumeToken = takeToken(); // before the host starts anything
   const chatId = a.flags.get("chat")?.[0] ?? die("serve needs --chat");
   if (!/^[\w.-]+$/.test(chatId)) die("--chat must be [A-Za-z0-9_.-]");
   const cwd = resolve(a.flags.get("cwd")?.[0] ?? process.cwd());
@@ -215,6 +217,12 @@ async function serve(a: Args): Promise<void> {
   term.start();
   watch?.start();
   chat.start(entry.sessionFile);
+  const resume = resumeToken ? resumeCommand(process.argv.slice(2)) : null;
+  if (resumeToken && resume) {
+    const report = resumeReport(resume, process.cwd(), { pid: process.pid, token: resumeToken, now: Date.now() });
+    if (report) process.stdout.write(report);
+    else log("herdr-core can't start this host again after a restart: its command is too long or has a control character");
+  }
 }
 
 async function withClient<T>(a: Args, fn: (c: ChatClient) => Promise<T>): Promise<T> {

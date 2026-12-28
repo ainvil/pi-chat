@@ -581,6 +581,9 @@ It passes them on once the change has ended:
 
 `HERDR_CHAT_HC` (hc binary, default `hc`), `HERDR_CHAT_GH` (gh binary, default `gh`), `HERDR_CHAT_PR_POLL_MS` (how often the host asks for the pull request, by default as `host/pullrequest.ts` says), `HERDR_CHAT_HANDOFF_POLL_MS` (2000), `HERDR_CHAT_HANDOFF_GRACE_MS` (60000), `HERDR_CHAT_PLATFORM` (the OS whose clipboard and image tools the host uses, default Node's `process.platform`: the tests run Linux's on any machine).
 
+The chat sets `PI_CHAT_HOST_ENV` to the names of the variables that it starts the host with, separated by commas.
+The host needs them for the command that starts it again (`host/resume.ts`), and reports no such command without this variable.
+
 ## Notes for the mod
 
 1. Send `handoff_started {terminal}` right after `hc run` returns the TUI's address, and again after a reload if `state.handoff` is set. You can drop the mod's own TUI watch and its `resume` on exit: the host resumes by itself.

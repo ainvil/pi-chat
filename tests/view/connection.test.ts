@@ -2,7 +2,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { answer, app, chatPane, openChat, pass, settle, tab, user } from "./harness.ts";
-import { failed } from "../fake-herdr/app.ts";
+import type { Chat } from "./harness.ts";
+import { failed, ok, startTerminal } from "../fake-herdr/app.ts";
+import type { Terminal } from "../fake-herdr/app.ts";
 
 const SETTINGS = `${app.appHome}/data/pi-chat/settings.json`;
 const hosts = () => app.hc.filter(([command]) => command === "run");
@@ -17,7 +19,8 @@ test("a new chat starts a host in its folder, with the settings of the person an
   assert.equal(after(args, "--label"), "pi-chat.chat=c-1");
   const program = args.slice(args.indexOf("--") + 1);
   const bin = program.indexOf("/opt/pi-chat/bin/herdr-chat-host");
-  assert.deepEqual(new Set(program.slice(0, bin)), new Set(["/usr/bin/env", "HTTPS_PROXY=http://proxy", "PI_REGION=eu", "FROM_PANE=1", "HERDR_CHAT_NODE=/opt/node"]));
+  assert.deepEqual(new Set(program.slice(0, bin)), new Set(["/usr/bin/env", "HTTPS_PROXY=http://proxy", "PI_REGION=eu", "FROM_PANE=1", "HERDR_CHAT_NODE=/opt/node",
+    "PI_CHAT_HOST_ENV=HTTPS_PROXY,PI_REGION,FROM_PANE,HERDR_CHAT_NODE"]));
   assert.equal(after(program, "--session"), "/sessions/old.jsonl");
   assert.deepEqual(program.slice(program.indexOf("--pi")), ["--pi", "pi", "--", "--no-extensions"]);
 
@@ -63,6 +66,100 @@ test("the host stops: the conversation stays, and Restart goes on with its sessi
   await chat.click("Restart");
   await pass(2_500);
   assert.equal(after(hosts()[0]!, "--session"), "/sessions/s1.jsonl");
+});
+
+/** herdr-core lost the host in a restart, and runs a shell in its terminal. The shell may become the host again (host/resume.ts). */
+function restartCore(chat: Chat): Terminal {
+  const terminal = app.terminals.find((t) => t.labels["pi-chat.chat"] === chat.host.chat)!;
+  Object.assign(terminal, { argv: ["/bin/bash"], pid: 90 });
+  chat.host.pid = null;
+  chat.host.start(terminal.address.replace(/^box\//, "")); // the host cleared its pid on its way out
+  app.servers.clear();
+  chat.host.hangUp();
+  return terminal;
+}
+
+for (const server of [undefined, "box"]) {
+  test(`the ${server ? "server" : "computer"} restarts: the chat goes on with the host that herdr-core started again, without a click`, async () => {
+    const chat = await openChat({ items: [user("the plan")], ...(server ? { server } : {}) });
+    const terminal = restartCore(chat);
+    await pass(3_000);
+    chat.host.pid = 90;
+    chat.host.start(terminal.address.replace(/^box\//, ""));
+    await pass(2_500);
+    assert.equal(chat.host.connections, 2);
+    assert.match(chat.text, /the plan/);
+    assert.doesNotMatch(chat.text, /stopped|Reconnecting/);
+    app.servers.clear(); // busy: the chat waits for this host, as for any other that runs
+    chat.host.hangUp();
+    await pass(100_000);
+    assert.match(chat.text, /Reconnecting…/);
+    assert.ok(app.terminals.includes(terminal), "the sweep leaves the host alone");
+    assert.deepEqual(hosts(), []);
+  });
+}
+
+test("the computer restarts, and herdr-core has only a shell in the host's place: the chat offers Restart, and the shell goes", async () => {
+  const chat = await openChat();
+  const terminal = restartCore(chat);
+  await pass(100_000);
+  assert.match(chat.text, /The chat's host stopped\. .*Restart/);
+  assert.ok(!app.terminals.includes(terminal));
+  assert.deepEqual(hosts(), []);
+});
+
+test("the sweep leaves the host of a chat in a background tab alone after a restart, and ends a shell there", async () => {
+  await openChat();
+  const terminals = ["c-8", "c-9"].map((id, i) => {
+    app.spaces[0]!.tabs.push(tab(`tab-${id}`, id, chatPane(`pane-${id}`, id)));
+    const terminal = startTerminal({ argv: ["/bin/bash"], pid: 90 + i, labels: { "pi-chat.chat": id } });
+    app.files.set(`${app.appHome}/data/pi-chat/chats/${id}.json`, JSON.stringify({ chat: id, pid: id === "c-8" ? 90 : null, terminal: terminal.address }));
+    return terminal;
+  });
+  await pass(100_000);
+  assert.deepEqual(terminals.map((t) => app.terminals.includes(t)), [true, false]);
+});
+
+test("somebody ends the host with hc kill: the chat offers Restart, whatever the exit code", async () => {
+  const chat = await openChat();
+  const terminal = app.terminals.find((t) => t.labels["pi-chat.chat"] === "c-1")!;
+  app.onHc = ([command, address]) => (command === "get" && address === terminal.address
+    ? ok(JSON.stringify({ ...terminal, state: "finished", exit_code: 129, reason: "killed" })) : undefined);
+  chat.host.stop();
+  await pass(60_000);
+  assert.match(chat.text, /The chat's host stopped\. .*Restart/);
+  assert.deepEqual(hosts(), []);
+});
+
+test("the sweep doesn't end what may be another chat's host while it can't read that chat's registry", async () => {
+  const chat = await openChat();
+  app.spaces[0]!.tabs.push(tab("tab2", "other", chatPane("p9", "c-9")));
+  const other = startTerminal({ argv: ["/bin/bash"], pid: 91, labels: { "pi-chat.chat": "c-9" } });
+  app.files.set(`${app.appHome}/data/pi-chat/chats/c-9.json`, "{");
+  await pass(100_000);
+  assert.ok(app.terminals.includes(other));
+  assert.equal(chat.host.connections, 1);
+});
+
+test("the computer restarts, and the host can't start again: the chat says why, and starts one on Retry", async () => {
+  const chat = await openChat({ items: [user("the plan")] });
+  const terminal = restartCore(chat);
+  await pass(1_000);
+  app.terminals = app.terminals.filter((t) => t !== terminal);
+  let asked = 0;
+  app.onHc = ([command, address]) => {
+    if (address !== terminal.address) return undefined;
+    if (command === "read") return ok("Cannot find module 'ws'\n");
+    return command === "get" ? (asked++, ok(JSON.stringify({ ...terminal, state: "finished", exit_code: 1, reason: "exited" }))) : undefined;
+  };
+  await pass(60_000);
+  assert.match(chat.text, /The chat's host failed to start \(code 1\):\s+Cannot find module 'ws' Retry/);
+  assert.match(chat.text, /the plan/);
+  assert.equal(asked, 1);
+  assert.deepEqual(hosts(), []);
+  await chat.click("Retry");
+  await pass(2_500);
+  assert.equal(hosts().length, 1);
 });
 
 test("the link breaks: the chat links up again, and shows what it missed", async () => {

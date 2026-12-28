@@ -877,7 +877,7 @@ export default class HerdrChat extends View {
   // - a duplicate: a second host of a chat whose registry names another live
   //   host (one that hung until the chat gave up on it and started another,
   //   connection.js START_MAX; one that somebody started by hand);
-  // - the shell herdr-core restored in a host's place.
+  // - a shell that herdr-core started in a host's place, and that didn't become the host again (host/resume.ts).
   // Each host is compared with the layout document of its own machine. A machine whose document can't be
   // read now is skipped: its hosts stay.
   sweepOrphans(cx) {
@@ -903,16 +903,15 @@ export default class HerdrChat extends View {
         const machine = machineOf(t.address);
         const chats = chatsOn.get(machine);
         if (!chats) continue;
+        const key = `${machine ?? ""}/${chat}`;
+        if (!registries.has(key)) registries.set(key, await readRegistry(chat, machine).catch(() => undefined));
+        const entry = registries.get(key);
+        const host = registeredHost(entry, machine);
         let why = null;
-        if (!runsHost(t)) why = `${t.address} is a shell restored in chat ${chat}'s host's place`;
-        else if (!chats.has(chat)) why = `orphan host ${t.address} (chat ${chat} has no pane)`;
-        else {
-          const key = `${machine ?? ""}/${chat}`;
-          // A registry that can't be read names no host: then the sweep ends no host of that chat.
-          if (!registries.has(key)) registries.set(key, await readRegistry(chat, machine).catch(() => null));
-          const host = registeredHost(registries.get(key), machine);
-          if (host && host.address !== t.address) why = `${t.address} is a second host of chat ${chat} (its registry names ${host.address})`;
-        }
+        if (!chats.has(chat)) why = `orphan host ${t.address} (chat ${chat} has no pane)`;
+        else if (entry === undefined) continue; // a registry that can't be read names no host: the sweep ends no host of that chat
+        else if (host && host.address !== t.address) why = `${t.address} is a second host of chat ${chat} (its registry names ${host.address})`;
+        else if (!host && !runsHost(t)) why = `${t.address} is a shell in the place of chat ${chat}'s host`;
         if (!why) continue;
         toEnd.set(t.address, why);
         if (this.orphans?.get(t.address) !== why) continue;
