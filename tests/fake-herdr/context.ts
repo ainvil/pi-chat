@@ -23,8 +23,16 @@ export const cx = {
       return { cancel: () => clearTimeout(timer) };
     },
     every(ms: number, fire: Task): Cancel {
-      const timer = setInterval(() => fire(cx), ms);
-      return { cancel: () => clearInterval(timer) };
+      // Like Herdr's, it fires once after a jump of the clock. Node's mocked setInterval fires for each interval missed.
+      let timer: ReturnType<typeof setTimeout>;
+      const again = () => {
+        timer = setTimeout(() => {
+          again();
+          fire(cx);
+        }, ms);
+      };
+      again();
+      return { cancel: () => clearTimeout(timer) };
     },
   },
   /** Like Herdr's, it refuses the whole list for one chord that it can't read. */
