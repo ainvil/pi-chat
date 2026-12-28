@@ -3,7 +3,7 @@
 # The tree is the unpacked archive of a release, or a checkout of this repo.
 # The launcher (herdr-app/mods/launcher/main.js) loads the view of the release that a chat's host runs.
 # Herdr doesn't reload the mod when a hidden folder gets a new view, so the open chats go on.
-# The views share nothing, so each one has its own icons, word list and default keys.
+# The views share no files, so each one has its own icons, word list and default keys.
 set -euo pipefail
 [ $# -eq 2 ] || { echo "usage: copy-view <tree> <app home>" >&2; exit 2; }
 src=$1/herdr-app/mods/chat
@@ -27,4 +27,5 @@ if [ "$release" = checkout ] && [ -d "$view" ]; then
   cp -R "$new/." "$view/"
 elif [ ! -d "$view" ]; then
   mv "$new" "$view" # in one step, so that a chat never loads half a view
+  rm -rf "$view/${new##*/}" # if another chat's download was faster, the folder went into its view
 fi

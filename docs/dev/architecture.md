@@ -83,7 +83,7 @@ The launcher ([`herdr-app/mods/launcher/main.js`](../../herdr-app/mods/launcher/
    Herdr lets a mod import only files of its own folder, and loads a mod again when one of its files changes, except in a hidden folder.
    So the views are in `.views/`, and a download leaves the open chats alone.
 4. If the chat gets a host of another release, such as after an update, the view tells the launcher.
-   The launcher then shows the view of that release, which takes over the draft.
+   The launcher then shows the view of that release, which takes over the draft and its images.
 5. It marks the view with `touch`, once a day while the chat is open, and an hour after it loaded, it removes the views without a mark for 30 days.
    It doesn't ask which chats need a view, because it can't read the chats of a server that it doesn't reach.
 

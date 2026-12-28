@@ -213,6 +213,8 @@ export type ChatOptions = {
   props?: Record<string, unknown>;
   /** What config.json says of the install on the chat's machine, where that isn't what the host runs. */
   installed?: { version?: string; release?: string; build?: string };
+  /** The host is gone, and its registry entry still names it. */
+  crashed?: boolean;
   /** With false, no host runs when the chat opens. */
   running?: boolean;
   /** With false, the test starts as the chat opens, not once it has drawn itself and its first timers are done. */
@@ -292,6 +294,7 @@ function placeChat(options: ChatOptions): Host {
     panes.push(terminalPane(here("p2"), terminal.address, true));
   }
   app.spaces = [{ id: here("s1"), name: "work", ...(server ? { machine: server } : {}), tabs: [tab(here("tab1"), "pi", ...panes)] }];
+  if (options.crashed) host.stop();
   return host;
 }
 

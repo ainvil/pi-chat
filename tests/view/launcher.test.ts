@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Screen, answer, app, cx, launchChat, pass, user } from "./harness.ts";
 import type { Build, Chat, ChatOptions } from "./harness.ts";
-import { failed, ok } from "../fake-herdr/app.ts";
+import { failed, ok, startTerminal } from "../fake-herdr/app.ts";
 
 const viewFile = (release: string) => `${app.appHome}/mods/pi-chat/.views/${release}/main.js`;
 /** This computer has the views of these releases. */
@@ -99,6 +99,31 @@ test("launcher: a host that names no release restarts on the installed one, and 
   assert.deepEqual(shows(chat), ["2.0.0"]);
 });
 
+test("launcher: the chat says what a restart of its old host would stop", async () => {
+  const idle = await launch(undefined, { installed: build("2.0.0") });
+  assert.doesNotMatch(idle.text, /subagents|working/);
+  startTerminal({ parent: `t${app.terminalsStarted + 2}` }); // (the next chat's host)
+  const chat = await launch(undefined, { chat: "c-2", installed: build("2.0.0") });
+  assert.match(chat.text, /subagents, still run, and a restart loses their reports/);
+});
+
+test("launcher: the entry of a host that crashed doesn't count, so the chat starts on the installed release", async () => {
+  have("2.0.0");
+  for (const [i, release] of [undefined, "1.0.0", "main-1a2b3c4"].entries()) {
+    const chat = await launch(release, { chat: `c-${i}`, installed: build("2.0.0"), crashed: true });
+    assert.deepEqual(shows(chat), ["2.0.0"]);
+  }
+  assert.deepEqual(downloads(), []);
+});
+
+test("launcher: a host that can't be ended: the chat says why", async () => {
+  const chat = await launch(undefined, { installed: build("2.0.0") });
+  app.onHc = ([command]) => (command === "kill" ? failed("the server is away") : undefined);
+  await chat.click("Restart");
+  await pass(1_000);
+  assert.match(chat.text, /can't end its old host: the server is away Try again/);
+});
+
 test("launcher: an install that names no release is too old, and a restart wouldn't help", async () => {
   const chat = await launch(undefined, { server: "box", installed: build() });
   assert.match(chat.text, /The pi-chat on box is too old for this computer's\. To install it, run this on your computer: curl .*install\.sh \| sh -s -- me@box/);
@@ -117,6 +142,7 @@ test("launcher: once the host runs another release, its view goes on with the dr
   have("1.0.0", "2.0.0");
   const chat = await launch("1.0.0", { installed: build("2.0.0") });
   await chat.type("half a sentence");
+  chat.view.view.composer.addChip("/state/attachments/c-1/shot.png");
   chat.host.stop();
   Object.assign(chat.host, { build: build("2.0.0"), pid: 5151, port: 4101 });
   const [terminal] = app.terminals.filter((t) => t.labels["pi-chat.chat"] === "c-1");
@@ -125,6 +151,7 @@ test("launcher: once the host runs another release, its view goes on with the dr
   assert.deepEqual(shows(chat), ["2.0.0"]);
   assert.match(chat.text, /the plan Here it is\./);
   assert.equal(chat.typed, "half a sentence");
+  assert.deepEqual(chat.view.view.composer.chips.map((c: { path: string }) => c.path), ["/state/attachments/c-1/shot.png"]);
 });
 
 test("launcher: an overlay gets the view of the chat that opened it", async () => {

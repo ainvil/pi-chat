@@ -2768,12 +2768,12 @@ export default class HerdrChat extends View {
     this.log(`the host runs ${release}, this view is ${ownRelease()}`);
     owners.delete(this.uid);
     this.conn.close();
-    this.launcher.changeTo(release, { draft: this.composer.value, pin: this.pin ?? null, updatingTo: this.updater.updatingTo });
+    this.launcher.changeTo(release, { draft: this.composer.value, images: this.composer.chips.filter((c) => c.path).map(({ path, size }) => ({ path, size })), pin: this.pin ?? null, updatingTo: this.updater.updatingTo });
   }
 
   // What the view before this one left (leaveTo), or null.
   takeOver(state) {
-    if (state?.draft) this.composer.set(state.draft);
+    if (state?.draft || state?.images?.length) this.toComposer(state.draft, state.images);
     if (state?.pin) this.pin = state.pin;
     if (state?.updatingTo) this.updater.updatingTo = state.updatingTo;
   }

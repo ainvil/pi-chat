@@ -117,7 +117,7 @@ So these things keep their names and their meaning:
 - The label `pi-chat.chat` on the host's terminal.
 - Of a view: `main.js` with a view as its default export, which has `init({launcher}, cx)` and `close(cx)`.
   The header of the launcher says what `launcher` holds.
-- What a view leaves for the next one when the host's release changes: `{draft, pin, updatingTo}` (`main.js` `leaveTo`).
+- What a view leaves for the next one when the host's release changes: `{draft, images: [{path, size}], pin, updatingTo}` (`main.js` `leaveTo`).
 - The prop `release` of an overlay that a view opens.
 - In the archive of a release: `bin/copy-view <tree> <app home>`, which `install.sh --view` runs.
 

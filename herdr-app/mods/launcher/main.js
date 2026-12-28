@@ -27,6 +27,7 @@ const LOADS = Symbol.for("pi-chat.loads");
 const LOAD = (globalThis[LOADS] = (globalThis[LOADS] ?? 0) + 1);
 
 const LOOK = 100; // ms between two looks for the chat's pane, which reaches the layout document a moment after the tab opens
+const LOOK_LATER = 1000; // ms between two looks once the chat has said that it waits (SLOW)
 const POLL = 250; // ms between two looks at whether there is something to do
 const AGAIN = 3000; // ms until the launcher looks again after a failure that can pass by itself
 const SLOW = 2000; // ms after which the chat says what it waits for
@@ -61,8 +62,9 @@ async function readDoc(machine) {
     { jsonrpc: "2.0", id: 2, method: "doc.get", params: { name: "herdr-app", ...(machine ? { on: machine } : {}) } },
   ].map((x) => quote(JSON.stringify(x)));
   const r = await exec("/bin/sh", ["-c", `printf '%s\\n' ${lines.join(" ")} | hc connect`]);
-  const answer = r.stdout.split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((x) => x.id === 2);
-  if (!answer || answer.error) throw new Error(answer?.error?.message ?? (r.stderr.trim() || "hc connect gave no answer"));
+  if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim() || `hc connect: exit ${r.code}`);
+  const answer = r.stdout.split("\n").filter((l) => l.startsWith("{")).map((l) => JSON.parse(l)).find((x) => x.id === 2);
+  if (!answer || answer.error) throw new Error(answer?.error?.message ?? "hc connect gave no answer");
   return answer.result?.value ?? null;
 }
 
@@ -100,6 +102,7 @@ export default class Launcher extends View {
         job = await this.asked(cx);
       } catch (e) {
         const buttons = e instanceof Stop ? e.buttons : [];
+        if (!(e instanceof Stop)) console.log(`pi-chat launcher, chat ${this.chat}, release ${job.release}: ${e?.stack ?? e}`);
         this.say(message(e), buttons, cx);
         const failed = job;
         job = await this.asked(cx, buttons.length ? Infinity : AGAIN) ?? { ...failed, restart: null };
@@ -141,7 +144,7 @@ export default class Launcher extends View {
 
   /** The machine of the chat's space: null for this computer. Its pane is in the layout document of that machine. */
   async findMachine(cx) {
-    for (const start = Date.now(); ; await cx.sleep(LOOK)) {
+    for (const start = Date.now(); ; await cx.sleep(Date.now() - start > SLOW ? LOOK_LATER : LOOK)) {
       const servers = (machines() ?? []).filter((m) => m.name && m.layout === "ready").map((m) => m.name);
       for (const machine of [null, ...servers]) {
         try {
@@ -171,47 +174,63 @@ export default class Launcher extends View {
       throw new Error(`The chat can't read its files${machine ? ` on ${machine}` : ""}: ${message(e)}`);
     }
     const installed = config?.release ?? null;
-    if (entry?.pid && isRelease(entry.release)) {
+    // (A host that crashed leaves its entry as it was. If the app lists its terminal only later, the view of the installed
+    // release finds the host, and changeTo() comes back to this one.)
+    const host = entry?.pid ? this.hostOf(entry, machine) : null;
+    const loses = host && [
+      entry.working && " Pi is working, and a restart stops that.",
+      terminals().some((t) => t.state === "live" && t.parent === host) && " Programs that Pi started, such as subagents, still run, and a restart loses their reports.",
+    ].filter(Boolean).join("");
+    const restart = { release: installed, restart: { entry, machine } };
+    if (host && isRelease(entry.release)) {
       if (await this.has(entry.release) || isDownload(entry.release)) return entry.release;
-      throw this.lacks(entry.release, machine, installed !== entry.release && isRelease(installed) ? { release: installed, restart: { entry, machine } } : null);
+      throw this.lacks(entry.release, machine, installed !== entry.release && isRelease(installed) ? { restart, loses } : null);
     }
     if (!config?.host) throw new Stop(`${machine ?? "This computer"} has no pi-chat. ${await this.installText(machine)}`);
     if (!isRelease(installed)) throw new Stop(`The pi-chat on ${machine ?? "this computer"} is too old for this computer's. ${await this.installText(machine)}`);
-    if (entry?.pid) {
-      throw new Stop(`This chat's host runs an older pi-chat, from before this computer's. Restart it to go on; the conversation stays.${entry.working ? " Pi is working, and a restart stops that." : ""}`,
-        [["Restart", { release: installed, restart: { entry, machine } }]]);
+    if (host) {
+      throw new Stop(`This chat's host runs an older pi-chat, from before this computer's. Restart it to go on; the conversation stays.${loses}`, [["Restart", restart]]);
     }
     if (await this.has(installed) || isDownload(installed)) return installed;
     throw this.lacks(installed, machine, null);
   }
 
-  /** This computer lacks the view of a build that GitHub doesn't have. */
-  lacks(release, machine, installed) {
+  /**
+   * This computer lacks the view of a build that GitHub doesn't have. The command brings the view of the newest build of main.
+   * A chat on an earlier build needs a restart, which `other` offers: {restart (what the button asks for), loses}.
+   */
+  lacks(release, machine, other) {
     const text = `This computer lacks the chat view of pi-chat ${release}, and there is no download for it. `
       + `Run bin/install --main ${machine ? `with the SSH address of ${machine} ` : ""}in a checkout of pi-chat on this computer.`;
     // (Without a restart, the launcher looks again by itself.)
-    return installed ? new Stop(`${text} Or restart the chat on the installed pi-chat; the conversation stays.`, [["Restart", installed], ["Try again", {}]]) : new Stop(text);
+    return other ? new Stop(`${text} Or restart the chat on the installed pi-chat; the conversation stays.${other.loses}`, [["Restart", other.restart], ["Try again", {}]]) : new Stop(text);
   }
 
   async installText(machine) {
     if (!machine) return "Open a space on a server and start the chat there.";
-    let address = machine;
+    let address = `<SSH address of ${machine}>`;
     try {
       const list = JSON.parse((await hc(["machine", "ls", "--json"])).stdout).machines;
-      address = list.find((m) => m.name === machine)?.target ?? machine;
+      address = list.find((m) => m.name === machine)?.target ?? address;
     } catch {}
     return `To install it, run this on your computer: curl -fsSL https://raw.githubusercontent.com/ainvil/pi-chat/main/install.sh | sh -s -- ${address}`;
   }
 
+  /** The terminal in which the chat's host runs, by its registry entry, or null. */
+  hostOf({ terminal }, machine) {
+    const address = terminal && (machine ? `${machine}/${terminal}` : terminal);
+    // The terminal's address can belong to another program after herdr-core restarted.
+    return terminals().some((t) => t.address === address && t.state === "live" && t.labels?.["pi-chat.chat"] === this.chat) ? address : null;
+  }
+
   /** Ends the chat's host. The view then starts a new one on the same session, which the registry names. */
   async endHost({ entry, machine }, cx) {
-    const address = entry.terminal && (machine ? `${machine}/${entry.terminal}` : entry.terminal);
-    // The terminal's address can belong to another program after herdr-core restarted.
-    const runs = () => terminals().some((t) => t.address === address && t.state === "live" && t.labels?.["pi-chat.chat"] === this.chat);
-    if (!address || !runs()) return;
+    const address = this.hostOf(entry, machine);
+    if (!address) return;
     this.say("Restarting the chat…", [], cx);
-    await hc(["kill", address]);
-    for (const until = Date.now() + END_MAX; runs(); await cx.sleep(LOOK)) {
+    const r = await hc(["kill", address]);
+    if (r.code !== 0 && this.hostOf(entry, machine)) throw new Stop(`The chat can't end its old host: ${(r.stderr || r.stdout).trim()}`, [["Try again", {}]]);
+    for (const until = Date.now() + END_MAX; this.hostOf(entry, machine); await cx.sleep(LOOK)) {
       if (Date.now() > until) throw new Stop("The chat's old host doesn't end.", [["Try again", {}]]);
     }
   }
