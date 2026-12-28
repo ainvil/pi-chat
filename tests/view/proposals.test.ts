@@ -111,6 +111,22 @@ test("a chat opened in the background gets its host from this chat, since Herdr 
   assert.equal(hosts().length, 1, "this chat let go of it");
 });
 
+test("after an update, the host of a chat opened in the background is of a newer release: this chat lets go of it once it answers", async () => {
+  const chat = await openChat();
+  chat.host.send(background({ background: true }));
+  await pass(1_000);
+  app.spaces[0]!.tabs.push(tab("tab2", "pi", chatPane("p9", "c-9")));
+  await pass(1_000);
+  const other = new Host({ chat: "c-9", build: { version: "2.0.0", release: "2.0.0", build: "b2" } });
+  other.port = 4200;
+  other.start(app.terminals.at(-1)!.address);
+  await pass(5_000);
+  const log = (chat.view.logLines as string[]).join("\n");
+  assert.doesNotMatch(log, /c-9: connection:/);
+  await pass(70_000);
+  assert.doesNotMatch((chat.view.logLines as string[]).join("\n"), /gave up on its host/);
+});
+
 /** Opens a chat in a background tab of this one's space, up to the point where its host has registered. */
 async function openInBackground(options: Parameters<typeof openChat>[0] = {}) {
   const chat = await openChat(options);

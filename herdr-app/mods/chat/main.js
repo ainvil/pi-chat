@@ -1860,7 +1860,9 @@ export default class HerdrChat extends View {
   startHostOf({ chat, cwd, hostEnv }, cx) {
     let place = null;
     const conn = new Connection({
-      chat, cwd, hostEnv, session: null, place: () => place, onRecord: () => {}, log: (m) => this.log(`${chat}: ${m}`),
+      chat, cwd, hostEnv, session: null, place: () => place, onRecord: () => {},
+      onRelease: () => conn.close(), // it answered: after an update, a new chat's host is of a newer release than this chat
+      log: (m) => this.log(`${chat}: ${m}`),
       onChange: (cx) => {
         if (conn.status === "failed") this.flash(`The new chat has no host yet: ${conn.error}`, cx);
         if (conn.status === "connected" || conn.status === "failed") conn.close();
