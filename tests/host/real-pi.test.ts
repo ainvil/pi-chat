@@ -6,13 +6,15 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { FIXTURES, Host, idle } from "./harness.ts";
+import { FIXTURES, Host, idle, ROOT } from "./harness.ts";
 import { agentDir, extension, PI, PI_ARGS, piEnv, piMissing, start } from "./real-pi.ts";
 import { PiProcess, type PiRecord } from "../../host/providers/pi/rpc.ts";
 import { piSkillBlock } from "../../host/providers/pi/skill.ts";
 
 // A machine where pi doesn't run skips these tests. In CI, they fail then.
 const real = { skip: piMissing(), timeout: 120_000 };
+/** The folder that the install registers with `pi install`. */
+const ASK_USER = join(ROOT, "extension", "ask-user");
 const THINKING = { piArgs: [...PI_ARGS, "--thinking", "low"] };
 
 /** What `promise` gives, or an error after 30 s. */
@@ -441,8 +443,31 @@ test("real pi: an image reaches the model, and the card shows an image that the 
   }
 });
 
+test("real pi: the host loads the extension that suggests the next prompt", real, async () => {
+  const h = await start("suggestion", {}, { env: { PI_CHAT_SUGGESTIONS: "fake/scripted" } });
+  try {
+    await h.client.req("send", { text: "hi" });
+    // The scripted model answers with the messages that it got, so its suggestion holds the message and the reply.
+    await h.client.waitFor((x) => /<message>.*hi.*<reply>/.test(x.state.suggestion ?? ""), 10_000, "the suggestion");
+  } finally {
+    await h.stop();
+  }
+});
+
+test("real pi: ask_user is gone once `pi config` has turned it off", real, async () => {
+  // This is what `pi config` writes.
+  const packages = [{ source: ASK_USER, extensions: ["-pi-chat-ask-user.ts"] }];
+  const h = await start("ask-user-off", { "settings.json": JSON.stringify({ packages }) });
+  try {
+    await ask(h, step("ask_user", { question: "Which branch?", options: [{ label: "main" }, { label: "stable" }] }));
+    assert.match(h.items("tool").at(-1).output, /ask_user not found/);
+  } finally {
+    await h.stop();
+  }
+});
+
 test("real pi: ask_user returns the label, a typed answer or no answer, and the model continues", real, async () => {
-  const h = await start("ask-user", {}, { piArgs: [...PI_ARGS, ...extension("extension", "pi-chat-ask-user.ts")] });
+  const h = await start("ask-user", { "settings.json": JSON.stringify({ packages: [ASK_USER] }) }, { piArgs: PI_ARGS });
   let sessionFile: string, before: unknown[];
   try {
     const c = h.client;

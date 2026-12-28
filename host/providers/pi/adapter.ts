@@ -355,7 +355,9 @@ export class PiAdapter {
     this.unechoed = [];
     this.queueOurs = false;
     const args = ["--mode", "rpc", ...this.opts.args, ...(session ? ["--session", session] : [])];
-    for (const name of ["open-chat.ts", "ask-closing-question.ts"]) args.push("-e", join(import.meta.dirname, "../../../extension", name));
+    // They come from the host's own install, so they always fit this adapter.
+    for (const name of ["open-chat.ts", "ask-closing-question.ts", "pi-chat-subagents-processes.ts", "pi-chat-suggestions.ts"])
+      args.push("-e", join(import.meta.dirname, "../../../extension", name));
     const { chat, stateDir } = this.opts.registry;
     const env = { ...process.env, HERDR_CHAT_HOST: "1", PI_CHAT_ID: chat, PI_CHAT_STATE_DIR: stateDir, PI_CHAT_SUBAGENTS: "1" };
     host.log(`spawn ${this.opts.command} ${args.join(" ")}`);

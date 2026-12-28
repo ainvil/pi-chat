@@ -173,7 +173,7 @@ echo "Installing $LABEL on $SERVER and in $APP_HOME"
 # Each install gets a folder of its own, because a running host loads some of its packages only when it first needs
 # them: an update must not change the files under it.
 # The link `current` names the newest install.
-# Pi loads the lock extension through it, because the extension uses the host's code
+# Pi loads the extensions for its own terminal UI through it. The lock extension uses the host's code
 # (docs/dev/architecture.md, "What an install has to do").
 # The script writes config.json last, so a failed install leaves the chats on the previous install.
 STAMP="${VERSION:-main}-$(date -u +%Y%m%d%H%M%S)"
@@ -200,12 +200,26 @@ export PATH="\$(dirname "\$node"):\$PATH"
   fs.symlinkSync(process.argv[1], process.argv[2]); fs.renameSync(process.argv[2], process.argv[3]);' \
   "installs/$STAMP" "\$base/.current.new" "\$base/current" </dev/null
 
-mkdir -p "\$HOME/.pi/agent/extensions"
-for file in pi-chat-subagents-processes.ts pi-chat-suggestions.ts pi-chat-ask-user.ts; do
-  cp "\$new/extension/\$file" "\$HOME/.pi/agent/extensions/.\$file.new"
-  mv "\$HOME/.pi/agent/extensions/.\$file.new" "\$HOME/.pi/agent/extensions/\$file"
+# An older install copied the extension for ask_user into pi's folder.
+# If the user turned that copy off with "pi config", the extension stays off under its new path.
+"\$node" -e '
+const fs = require("fs");
+const [dir, source] = process.argv.slice(1);
+const file = dir + "/settings.json";
+const old = "-extensions/pi-chat-ask-user.ts";
+const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+const settings = text.includes(old) ? JSON.parse(text.replace(/^\uFEFF/, "")) : {};
+if (settings.extensions?.includes(old)) {
+  // The copy goes first, so that a failed install does not turn it on again.
+  fs.rmSync(dir + "/extensions/pi-chat-ask-user.ts", { force: true });
+  settings.extensions = settings.extensions.filter((e) => e !== old);
+  settings.packages = [...(settings.packages ?? []), { source, extensions: ["-pi-chat-ask-user.ts"] }];
+  fs.writeFileSync(file, JSON.stringify(settings, null, 2) + "\n");
+}' "\$HOME/.pi/agent" "\$base/current/extension/ask-user" </dev/null
+# Pi can turn an extension off only if it comes from a folder, so ask_user has one of its own.
+for extension in herdr-chat-lock.ts ask-user; do
+  "\$pi" install "\$base/current/extension/\$extension" </dev/null >/dev/null
 done
-"\$pi" install "\$base/current/extension/herdr-chat-lock.ts" </dev/null >/dev/null
 
 # The file config.json holds the build and the release of the host as it runs here, and the time on this computer.
 # A chat compares them with what its host reports (herdr-app/mods/chat/update.js).
@@ -221,6 +235,11 @@ if (installOptions.length) cfg.installOptions = installOptions;
 fs.writeFileSync(file + ".new", JSON.stringify(cfg, null, 1) + "\n");
 fs.renameSync(file + ".new", file);' \
   "\$HOME/.local/state/pi-chat/config.json" "\$new/bin/herdr-chat-host" "\$node" "\$pi" "\$version"$options </dev/null
+
+# The copies of our extensions that an older install made in pi's folder.
+for file in pi-chat-subagents-processes.ts pi-chat-suggestions.ts pi-chat-ask-user.ts; do
+  rm -f "\$HOME/.pi/agent/extensions/\$file"
+done
 
 # The earlier installs go, except those that a running host still uses.
 # Folders younger than an hour stay too, because another install may be writing them now.

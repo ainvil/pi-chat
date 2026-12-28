@@ -178,7 +178,6 @@ Two of them must stay, because herdr-chat's host and its lock extension use them
   The user has to close the session in herdr-chat first.
 - **The variable `HERDR_CHAT_HOST`,** which a host sets for its own Pi.
   It tells herdr-chat's extension that this Pi runs in a chat, so the extension does nothing there.
-  Our extension `pi-chat-subagents-processes.ts` checks the same variable, so it also shows its lists in herdr-chat's chats.
 
 If both programs have installed their lock extension, Pi loads both, and each one asks for itself.
 So a person who starts Pi on a session that a chat has open, and who wants to keep Pi open, answers the same question twice.
@@ -225,18 +224,15 @@ It runs on the Mac, from a checkout or from the archive of a release, and does t
 3. It copies the host, its npm packages, `extension/` and the file `VERSION` to a new folder `~/.local/share/pi-chat/installs/<version>-<time>/` on the server.
    An update never changes the files of an earlier install, because a running host loads `highlight.js` and `beautiful-mermaid` only when it first needs them.
    The link `~/.local/share/pi-chat/current` names the newest install.
-4. It copies `extension/pi-chat-subagents-processes.ts` to `~/.pi/agent/extensions/`.
-   With it, a chat lists the running subagents and workflows of [pi-subagents](https://github.com/tintinweb/pi-subagents) and the running processes of [pi-processes](https://github.com/aliou/pi-processes) above the composer.
+4. It leaves the extensions that only a chat needs in that folder, because the host passes them to its Pi with `-e`.
+   So they always come from the same install as the host.
+   With `extension/pi-chat-subagents-processes.ts`, a chat lists the running subagents and workflows of [pi-subagents](https://github.com/tintinweb/pi-subagents) and the running processes of [pi-processes](https://github.com/aliou/pi-processes) above the composer.
    It also lists the subagents that wait for a free slot, and those that failed since the person's last message.
    A click on a subagent opens its conversation (protocol.md v3.19).
    For the subagents and workflows, the extension needs pi-subagents 0.26.2 or later.
    It asks pi-subagents for the two lists, and older versions don't answer.
-   If neither pi-subagents nor pi-processes is installed, the extension shows nothing, so the script always copies it.
-   It also copies `extension/pi-chat-suggestions.ts` there.
-   That extension suggests the next prompt in a chat, but only once the chat's settings name a model for it (README "Configuration").
-   It also copies `extension/pi-chat-ask-user.ts` there.
-   In a chat or in Pi's terminal, this extension registers `ask_user` unless another extension already provides it.
-   The tool calls `ctx.ui.select()` for the choices and `ctx.ui.input()` if the person picks “Other…”.
+   If neither pi-subagents nor pi-processes is installed, the extension shows nothing.
+   The extension `extension/pi-chat-suggestions.ts` suggests the next prompt in a chat, but only once the chat's settings name a model for it (README "Configuration").
 5. It runs `pi install ~/.local/share/pi-chat/current/extension/herdr-chat-lock.ts`.
    Pi then loads the extension from there, because the extension uses the host's code.
    A copy in `~/.pi/agent/extensions/` doesn't find that code, and Pi then refuses to start.
@@ -244,6 +240,12 @@ It runs on the Mac, from a checkout or from the archive of a release, and does t
    With the extension, a chat doesn't open a session that Pi has open in a terminal.
    Pi's TUI refuses to `/resume` a session that a chat or another Pi has open.
    If Pi starts on such a session (`pi --session <file>`, `-c`), it asks whether to quit.
+
+   In the same way, it installs the folder `extension/ask-user`.
+   In a chat or in Pi's terminal, the extension in it registers `ask_user` unless another extension already provides it.
+   The tool calls `ctx.ui.select()` for the choices and `ctx.ui.input()` if the person picks “Other…”.
+   The extension has a folder with a `package.json` of its own because `pi config` can't turn off an extension that was installed as a single file.
+   The script doesn't install the whole of `current` instead: an older release has no such `package.json`, and after its install Pi would refuse to start.
 6. It writes `~/.local/state/pi-chat/config.json` on the server, with the absolute paths of `host`, `node` and `pi`.
    It also writes `release`, which tells the launcher which chat view a new chat gets.
    To let open chats offer a restart after an update, it also writes `build` (both from `herdr-chat-host build`) and `installedAt` (ms; protocol.md v3.5).
@@ -253,6 +255,8 @@ It runs on the Mac, from a checkout or from the archive of a release, and does t
    For `main`, it leaves `version` out, and the chat calls the update "the new pi-chat".
    If the script was given `--node` or `--pi`, it writes these options as `installOptions`, so that a chat updates pi-chat with the same ones.
    The script writes `config.json` after the earlier steps, so an install that fails leaves the chats on the previous install.
+   After that, it removes the copies of our extensions that older versions of pi-chat made in `~/.pi/agent/extensions/`.
+   A host from such a version finds no copies when it starts Pi again, so its chat has no lists and no suggestions until it restarts on the new host.
 7. It removes the earlier installs that no running process names in its command line.
 8. It copies the launcher and `install.sh` to `mods/pi-chat/` in the app home, the chat view to `mods/pi-chat/.views/<release>/`, and `herdr-app/mods/new-chat/` to `mods/new-pi-chat/`, with [`bin/copy-mods`](../../bin/copy-mods).
    It removes the view that an install from before the launcher left in `mods/pi-chat/` itself.

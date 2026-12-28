@@ -5,7 +5,7 @@ import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
@@ -56,7 +56,7 @@ before(async () => {
   // An install from a release must not need these.
   for (const tool of ["git", "npm"]) script(tool, `echo ${tool} >>"${at("tools.log")}"; exit 1`);
 
-  // The repo that a checkout comes from: a release, then a commit of main whose bin/install copies one more extension.
+  // The repo that a checkout comes from: a release, then a commit of main whose bin/install writes one more file.
   mkdirSync(at("npm"));
   writeFileSync(at("npm/npm"), `#!/bin/sh\ncp -R "${join(tree, "node_modules")}" .\n`, { mode: 0o755 });
   for (const part of ["bin", "host", "extension", "herdr-app/mods", "package.json", "install.sh"]) cpSync(join(REPO, part), at("origin", part), { recursive: true });
@@ -65,10 +65,9 @@ before(async () => {
   git("tag", `v${VERSION}`);
   const path = at("origin/bin/install");
   const before = readFileSync(path, "utf8");
-  const later = before.replace("pi-chat-ask-user.ts; do", "pi-chat-ask-user.ts later.ts; do");
+  const later = before.replace('\necho "Installed $LABEL.', '\ntouch "$APP_HOME/later"$&');
   assert.notEqual(later, before);
   writeFileSync(path, later);
-  writeFileSync(at("origin/extension/later.ts"), "");
   commit("later");
 });
 after(() => void web.close());
@@ -129,13 +128,63 @@ test("installs the newest release on the server and in the app, without git or n
   assert.ok(existsSync(at("app/mods/pi-chat/.views", VERSION, "main.js")));
   assert.deepEqual(readdirSync(at("app/mods")).sort(), ["new-pi-chat", "pi-chat"]);
   assert.equal(readFileSync(at("app/mods/pi-chat/VERSION"), "utf8").trim(), VERSION);
-  assert.ok(existsSync(at("server/.pi/agent/extensions/pi-chat-subagents-processes.ts")));
-  assert.ok(existsSync(at("server/.pi/agent/extensions/pi-chat-suggestions.ts")));
-  assert.ok(existsSync(at("server/.pi/agent/extensions/pi-chat-ask-user.ts")));
   assert.equal(JSON.parse(readFileSync(at("app/programs.json"), "utf8")).programs["pi-pr-open"].icon, "mods/pi-chat/icons/pr/open.svg");
-  assert.match(readFileSync(at("pi.log"), "utf8"), /^install .*herdr-chat-lock\.ts$/m);
+  assert.match(readFileSync(at("pi.log"), "utf8"), /^install .*\/current\/extension\/herdr-chat-lock\.ts$/m);
+  assert.match(readFileSync(at("pi.log"), "utf8"), /^install .*\/current\/extension\/ask-user$/m);
+  assert.ok(existsSync(at("server/.local/share/pi-chat/current/extension/ask-user/package.json")));
+  assert.ok(!existsSync(at("server/.pi")), "the install leaves pi's folder to pi");
   assert.ok(!existsSync(at("tools.log")), "the install ran git or npm");
   assert.deepEqual(readdirSync(at("tmp")), [], "the download is gone");
+});
+
+/** Pi's folder on the server, as an older install left it: our three copies, a file of the user's own, and these settings. */
+function oldInstall(settings: object) {
+  mkdirSync(at("server/.pi/agent/extensions"), { recursive: true });
+  for (const name of ["pi-chat-subagents-processes.ts", "pi-chat-suggestions.ts", "pi-chat-ask-user.ts", "mine.ts"])
+    writeFileSync(at("server/.pi/agent/extensions", name), `// ${name}`);
+  writeFileSync(at("server/.pi/agent/settings.json"), JSON.stringify(settings));
+}
+const piSettings = () => JSON.parse(readFileSync(at("server/.pi/agent/settings.json"), "utf8"));
+
+test("removes the extensions that an older install copied into pi's folder, and nothing else there", async () => {
+  const settings = { theme: "dark", packages: ["npm:a"], extensions: ["-extensions/mine.ts"] };
+  oldInstall(settings);
+  const { code, out } = await install(...server);
+  assert.equal(code, 0, out);
+  assert.deepEqual(readdirSync(at("server/.pi/agent/extensions")), ["mine.ts"]);
+  assert.equal(readFileSync(at("server/.pi/agent/extensions/mine.ts"), "utf8"), "// mine.ts");
+  assert.deepEqual(piSettings(), settings);
+});
+
+test("ask_user stays off if it was turned off in an older install", async () => {
+  oldInstall({ theme: "dark", packages: ["npm:a"], extensions: ["-extensions/mine.ts", "-extensions/pi-chat-ask-user.ts"] });
+  assert.equal((await install(...server)).code, 0);
+  const { packages, ...rest } = piSettings();
+  assert.deepEqual(rest, { theme: "dark", extensions: ["-extensions/mine.ts"] });
+  assert.equal(packages.length, 2);
+  assert.equal(packages[0], "npm:a");
+  assert.deepEqual(packages[1].extensions, ["-pi-chat-ask-user.ts"]);
+  assert.equal(realpathSync(packages[1].source), realpathSync(at("server/.local/share/pi-chat/current/extension/ask-user")));
+
+  const after = piSettings();
+  assert.equal((await install(...server)).code, 0);
+  assert.deepEqual(piSettings(), after, "a second install changes nothing");
+});
+
+test("ask_user stays off if pi fails during the install", async () => {
+  oldInstall({ extensions: ["-extensions/pi-chat-ask-user.ts"] });
+  script("failing-pi", '[ "$1" = --version ] && echo 1.10.0');
+  const { code, out } = await install("--node", process.execPath, "--pi", at("bin/failing-pi"), "box");
+  assert.equal(code, 1, out);
+  assert.ok(!existsSync(at("server/.pi/agent/extensions/pi-chat-ask-user.ts")));
+  assert.deepEqual(piSettings().packages[0].extensions, ["-pi-chat-ask-user.ts"]);
+});
+
+test("an empty settings.json, which pi accepts, doesn't stop the install", async () => {
+  oldInstall({});
+  writeFileSync(at("server/.pi/agent/settings.json"), "");
+  const { code, out } = await install(...server);
+  assert.equal(code, 0, out);
 });
 
 test("config.json keeps the options --node and --pi, and only those that were given", async () => {
@@ -233,7 +282,7 @@ test("a checkout of main installs the newest release with the release's own scri
   assert.equal(code, 0, out);
   assert.match(out, /Installed pi-chat 9\.8\.7\./);
   assert.equal(config().version, VERSION);
-  assert.ok(!existsSync(at("server/.pi/agent/extensions/later.ts")));
+  assert.ok(!existsSync(at("app/later")));
   assert.deepEqual(readdirSync(at("app/mods")).sort(), ["new-pi-chat", "pi-chat"]);
   assert.deepEqual(readdirSync(at("tmp")), [], "the build is gone");
 });
@@ -246,7 +295,7 @@ test("--main in an older checkout installs main with main's own script", async (
   assert.equal(config().release, `main-${git("rev-parse", "--short", "main").trim()}`);
   assert.deepEqual(views(), [config().release]);
   assert.match(config().host, /\/installs\/main-\d+\/bin\/herdr-chat-host$/);
-  assert.ok(existsSync(at("server/.pi/agent/extensions/later.ts")));
+  assert.ok(existsSync(at("app/later")));
   assert.deepEqual(config().installOptions, server.slice(0, 4));
   assert.deepEqual(readdirSync(at("tmp")), [], "the build is gone");
 });

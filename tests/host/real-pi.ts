@@ -26,7 +26,7 @@ export const PI_ARGS = [...extension("tests", "real-pi", "scripted-model.ts"), .
 /** Starts a chat with the real pi, and waits for pi. Pi's agent directory holds these `files`, named by their path in it. */
 export async function start(name: string, files: Record<string, string> = {}, opts: Partial<HostOptions> = {}): Promise<Host> {
   const h = new Host({ name: `real-${name}`, pi: PI, piArgs: [...PI_ARGS, "--thinking", "off"], ...opts });
-  h.opts.env = piEnv(h.dir);
+  h.opts.env = { ...piEnv(h.dir), ...opts.env };
   for (const [path, text] of Object.entries(files)) {
     mkdirSync(dirname(join(agentDir(h.dir), path)), { recursive: true });
     writeFileSync(join(agentDir(h.dir), path), text);

@@ -15,7 +15,7 @@
 // A chat's host sets HERDR_CHAT_HOST=1 for its own Pi.
 // Without that variable, as in the TUI, this extension does nothing, because the TUI has the panels.
 //
-// It belongs in ~/.pi/agent/extensions/.
+// The host passes this extension to its Pi with -e (host/providers/pi/adapter.ts).
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

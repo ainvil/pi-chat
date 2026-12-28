@@ -124,7 +124,7 @@ function exitCode(result: unknown, isError: boolean, output: string): number | n
 }
 
 /**
- * The question and the answer in a result of extension/pi-chat-ask-user.ts, where null means that the person skipped it.
+ * The question and the answer in a result of extension/ask-user/pi-chat-ask-user.ts, where null means that the person skipped it.
  * The `ask_user` of another extension has a result of another shape, and its card stays generic.
  */
 function questionOf(result: unknown): ToolDetail | null {
