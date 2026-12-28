@@ -102,6 +102,9 @@ PY
     for p in $(pgrep -f '(hc|herdr-core) (serve|hold)'); do
       if env_of "$p" | grep -qx "XDG_STATE_HOME=$BASE/state"; then kill "$p" 2>/dev/null || true; fi
     done
+    # The port forwards of fake-ssh.mjs outlive the app.
+    # Their command lines name this Mac's state folder.
+    for p in $(pgrep -f "$STATE"); do kill "$p" 2>/dev/null || true; done
   }
   install_mods "$CONFIG"
   hc server start >>"$LOG" 2>&1
