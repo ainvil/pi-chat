@@ -11,7 +11,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { idle, sleep } from "./harness.ts";
-import { extension, PI_ARGS, piMissing, start } from "./real-pi.ts";
+import { piMissing, start } from "./real-pi.ts";
 
 const globalRoot = () => spawnSync("npm", ["root", "--global"], { encoding: "utf8" }).stdout?.trim() ?? "";
 const SUBAGENTS = process.env.PI_SUBAGENTS ?? join(globalRoot(), "@tintinweb", "pi-subagents");
@@ -31,11 +31,9 @@ const agent = (type: string, description: string, calls: Call[], more = {}): Cal
 const workflow = (name: string, description: string, ...prompts: string[]): Call =>
   ({ tool: "SubagentWorkflow", args: { script: `export const meta = ${JSON.stringify({ name, description })}\n${prompts.map((p) => `await agent(${JSON.stringify(p)})`).join("\n")}` } });
 
-/** A chat whose pi has our extension and these packages. */
+/** A chat whose pi has these packages. The host itself loads our extension. */
 async function chat(t: TestContext, packages = [SUBAGENTS, PROCESSES], files: Record<string, string> = {}) {
-  const h = await start("extensions", { "settings.json": JSON.stringify({ packages }), ...files }, {
-    piArgs: [...PI_ARGS, ...extension("extension", "pi-chat-subagents-processes.ts"), "--thinking", "off"],
-  });
+  const h = await start("extensions", { "settings.json": JSON.stringify({ packages }), ...files });
   t.after(() => h.stop());
   const c = h.client;
   const settled = () => c.waitFor(idle, 60_000, "idle");
