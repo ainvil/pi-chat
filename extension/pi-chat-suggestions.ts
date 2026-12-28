@@ -13,7 +13,7 @@
 // A chat's host sets HERDR_CHAT_HOST=1 for its own Pi.
 // Without that variable, as in the TUI, this extension does nothing.
 //
-// It belongs in ~/.pi/agent/extensions/.
+// The host passes this extension to its Pi with -e (host/providers/pi/adapter.ts).
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 

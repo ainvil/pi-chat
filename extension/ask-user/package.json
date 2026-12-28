@@ -1,0 +1,8 @@
+{
+  "name": "pi-chat-ask-user",
+  "private": true,
+  "type": "module",
+  "pi": {
+    "extensions": ["./pi-chat-ask-user.ts"]
+  }
+}

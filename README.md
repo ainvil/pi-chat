@@ -54,8 +54,8 @@ The script `bin/install` does this:
    If one is missing or too old, the script says so and changes nothing.
 3. It copies the host to a new folder in `~/.local/share/pi-chat/installs/` on the server, so the server doesn't need access to this repo.
    It writes `config.json` in `~/.local/state/pi-chat` there, and removes the earlier installs that no running host uses.
-4. It copies the pi extensions `pi-chat-subagents-processes.ts`, `pi-chat-suggestions.ts` and `pi-chat-ask-user.ts` to `~/.pi/agent/extensions/` on the server.
-   It registers the extension `herdr-chat-lock.ts` with `pi install`, which adds it to pi's settings there.
+4. It registers the pi extensions `herdr-chat-lock.ts` and `pi-chat-ask-user.ts` with `pi install`, which adds them to pi's settings on the server.
+   It removes the extensions that older versions of pi-chat copied to `~/.pi/agent/extensions/` there.
 5. It copies the mods into the Herdr app's `mods/` folder on the Mac, as `pi-chat` and `new-pi-chat`.
    It adds five icons, which show the state of a chat's pull request, to Herdr's `programs.json`.
 

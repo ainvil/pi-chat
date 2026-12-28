@@ -1,4 +1,4 @@
-// A question that the model asked with `ask_user` (extension/pi-chat-ask-user.ts): what the host makes of its result.
+// A question that the model asked with `ask_user` (extension/ask-user/pi-chat-ask-user.ts): what the host makes of its result.
 // The results here are made by hand. The test in real-pi.test.ts runs the tool itself.
 import { test } from "node:test";
 import assert from "node:assert/strict";
