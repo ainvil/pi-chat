@@ -7,16 +7,23 @@
 
 # The command that follows, run against the server's core, with the server's environment.
 srv() { env $(python3 -c 'import json,sys; print(" ".join(f"{k}={v}" for k, v in json.load(open(sys.argv[1])).items()))' "$SRV_ENV") "$@"; }
+# The server's own core and holder processes: their pids.
+srv_cores() {
+  local p
+  for p in $(pgrep -f '(hc|herdr-core) (serve|hold)'); do
+    if env_of "$p" | grep -qx "XDG_STATE_HOME=$SRV/state"; then echo "$p"; fi
+  done
+}
+# Ends the server. The app keeps running, so its core first forgets the server.
+# Otherwise that core connects again, and `hc connect` starts the server's core.
 srv_cleanup() {
+  hc machine rm box >>"$LOG" 2>&1 || true
   rm -f "$SRV_ENV.down"
   for t in $(srv hc ls --json 2>/dev/null | python3 -c 'import json,sys; print(" ".join(t["address"] for t in json.load(sys.stdin)["terminals"]))' 2>/dev/null); do
     srv hc kill "$t" >/dev/null 2>&1
   done
   srv hc server stop >/dev/null 2>&1
-  # (Under run.sh's set -e, the function must not return the status of a process that belongs to another core.)
-  for p in $(pgrep -f '(hc|herdr-core) (serve|hold)'); do
-    if env_of "$p" | grep -qx "XDG_STATE_HOME=$SRV/state"; then kill "$p" 2>/dev/null || true; fi
-  done
+  for p in $(srv_cores); do kill "$p" 2>/dev/null || true; done
 }
 # The server's own document of the app's layout, and its terminal $1's panes there: "<tab> <pane> hidden|shown".
 srv_doc() {
