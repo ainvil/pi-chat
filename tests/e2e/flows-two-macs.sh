@@ -246,5 +246,7 @@ PY
 
   mac b; expect no_mod_errors "no mod errors on Mac B" 3
   stop_mac_b; mac a; srv_cleanup
+  sleep 3 # A Mac that still knew the server would connect again in this time, and start its core.
+  [ -z "$(srv_cores)" ] && ok "the server stays stopped" || fail "the server runs again: $(srv_cores)"
   trap cleanup EXIT
 fi
